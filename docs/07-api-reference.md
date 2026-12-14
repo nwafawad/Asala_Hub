@@ -15,8 +15,10 @@ The generated schema at `GET /openapi.json` includes `CourseReadWithModules.modu
 | Method | Path | Who | Description |
 | :--- | :--- | :--- | :--- |
 | GET | `/health` | public | Liveness: `{"status": "ok"}`. Used by the client sync preflight |
-| GET | `/healthz` | public | Readiness: DB check + `last_backup` `{status: ok|stale|missing|invalid|failed|unverified|error, timestamp, age_hours, stale, size_bytes}`. 503 if DB is down. Used by Docker health checks |
+| GET | `/healthz` | public | Database readiness. Returns 503 for a disconnected database. Check `last_backup.stale` separately even on HTTP 200. |
 | GET | `/uploads/...` | public | Static media files (`uploads/modules/{module_id}/original.ext`, `audio.mp3`) |
+
+`last_backup.status` reports `ok`, `stale`, `missing`, `invalid`, `failed`, `unverified` or `error`. A valid report includes `timestamp`, `age_hours` and `size_bytes`. Database receipts also include `source` set to `database`. See [backup monitoring](08-deployment.md#backups-and-health).
 
 ## Auth (`backend/app/routers/auth.py`)
 
@@ -100,14 +102,14 @@ All require role `admin` unless noted.
 | Method | Path | Body / query | Response |
 | :--- | :--- | :--- | :--- |
 | GET | `/admin/conflicts` | `skip`, `limit` | Unresolved conflicts with student, assignment and stored `conflict_payload` |
-| POST | `/admin/conflicts/{submission_id}/resolve` | `{strategy: keep_server|accept_client|manual_merge, content?, grade?, resolution_note?}` | `ConflictSubmissionRead`; 400 if not in unresolved conflict |
+| POST | `/admin/conflicts/{submission_id}/resolve` | `{strategy: keep_server\|accept_client\|manual_merge, content?, grade?, resolution_note?}` | `ConflictSubmissionRead` on success. Returns 400 if the submission has no unresolved conflict. |
 | GET | `/admin/health` | | `{status, database, total_transaction_logs, unresolved_conflicts, max_server_sequence, users_count{role: n}}` |
 | GET | `/admin/dashboard-stats` | | `{total_students, total_educators, active_accounts, suspended_accounts, unresolved_conflicts, pending_sync_items, recent_audit_events[]}` |
-| POST | `/admin/users` | `{full_name, email, role=student, preferred_language, mode: generate|custom, custom_password?}` | 201 `{user, temporary_password, message}`; sets `must_change_password`; audit `account_created` |
+| POST | `/admin/users` | `{full_name, email, role=student, preferred_language, mode: generate\|custom, custom_password?}` | 201 `{user, temporary_password, message}`. Sets `must_change_password` and records `account_created`. |
 | POST | `/admin/users/bulk-import` | multipart `file` (CSV with `full_name`, `email`, optional `role`, `preferred_language`/`language`) | `{total_rows, success_count, skipped_count, created_users[{..., temporary_password}], errors[{row_number, email, reason}], message}`; audit `bulk_accounts_created` |
 | GET | `/admin/users` | `skip`, `limit`, `role?`, `status?`, `search?` | `AdminUserRead[]` with `course_count`, `submission_count`, `pending_sync_count` |
 | GET | `/admin/users/{user_id}` | | `AdminUserDetail` (+ `courses`, `recent_submissions`, `active_session_count`) |
-| POST | `/admin/users/{user_id}/reset-password` | `{mode: generate|custom, custom_password?}` | `{success, temporary_password?, message}`; revokes sessions; audit `password_reset` |
+| POST | `/admin/users/{user_id}/reset-password` | `{mode: generate\|custom, custom_password?}` | `{success, temporary_password?, message}`. Revokes sessions and records `password_reset`. |
 | POST | `/admin/users/{user_id}/suspend` | | `{success, had_unsynced_work, message}`; revokes sessions; audit `account_suspended` |
 | POST | `/admin/users/{user_id}/reactivate` | | `{status: "active", message}`; audit `account_reactivated` |
 | POST | `/admin/users/{user_id}/force-logout` | | `{status: "logged_out", message}`; audit `force_logout` |

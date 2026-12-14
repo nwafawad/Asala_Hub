@@ -26,18 +26,19 @@ sequenceDiagram
     participant B as Browser (AuthContext + api.ts)
     participant A as FastAPI /auth
     participant DB as Postgres
-    B->>B: key = PBKDF2(password, salt+email, 310k) → AES-GCM (memory only)
+    B->>B: Derive AES-GCM key from password and email salt (PBKDF2, 310k iterations)
     B->>A: POST /auth/login (form)
     A->>DB: user by email, bcrypt check, status check
     A->>DB: insert RefreshToken(sha256)
     A-->>B: {access, refresh} + Set-Cookie x2
     B->>A: GET /auth/me (Bearer)
-    B->>B: Encrypt access token and verifier, keep live tokens in memory
+    B->>B: Encrypt tokens and verifier, seal key material for this tab
     Note over B,A: ...15 minutes later...
     B->>A: GET /courses/ → 401
     B->>A: POST /auth/refresh with the session refresh token
     A->>DB: revoke old, insert new
     A-->>B: new pair + cookies
+    B->>B: Re-encrypt the rotated tokens in IndexedDB
     B->>A: retry original request
 ```
 
@@ -60,8 +61,8 @@ Guards: `backend/app/core/dependencies.py`. Ownership helpers in `routers/module
 
 | Element | Implementation | File |
 | :--- | :--- | :--- |
-| Key derivation | PBKDF2-SHA256, 310,000 iterations, salt = constant `AsalaHub_Salt_v2_2026_Intranet_Sec` + `:` + lower-cased email; AES-GCM 256, non-extractable, kept in a module variable, zeroed on logout | `frontend/src/lib/crypto.ts` |
-| Encrypted at rest | Session token, offline verifier, transaction payloads, submission snapshots including files, grades, history and remote conflict text | `AuthContext.tsx`, `lib/offline.ts` |
+| Key derivation | PBKDF2-SHA256, 310,000 iterations, salt `AsalaHub_Salt_v2_2026_Intranet_Sec` + `:` + lower-cased email. The active AES-GCM 256-bit key is non-extractable. The tab stores a separate random key to reopen sealed key material on reload. | `frontend/src/lib/crypto.ts`, `frontend/src/lib/tabSession.ts` |
+| Encrypted at rest | Session and refresh tokens, offline verifier, transaction payloads, submission snapshots including files, grades, history and remote conflict text | `AuthContext.tsx`, `lib/offline.ts` |
 | Visible database fields | Lookup and delivery metadata, course and module caches, user profiles, cohorts and PIN. Older v7 shared data stays isolated in the original store. | `lib/db.ts` |
 | Re-auth | Idle timer (educator 30 min, student 60 min) opens `ReAuthModal`; unlock with a 4-digit PIN (stored in plain text in `userSession.pinCode`) or the password (validated by trying to decrypt the token) | `useIdleTimer.ts`, `ReAuthModal.tsx` |
 | XSS | Educator HTML passed through DOMPurify (`lib/sanitize.ts`); no CSP header is set | |
@@ -69,7 +70,11 @@ Guards: `backend/app/core/dependencies.py`. Ownership helpers in `routers/module
 
 ### Offline login
 
-An online login creates a verifier by encrypting the authenticated UUID under the password-derived key. Offline login must decrypt it to the matching UUID. Accounts without a verifier must first sign in online. A reload of the same tab resumes the session: the key is sealed under a random tab key kept in `sessionStorage` and the sealed copy sits in IndexedDB, so neither store opens the data alone. Closing the tab or browser drops the tab key, and the next visit requires the password. An inactivity or expiry lock survives a reload. The opt-in remember setting only saves the email. An offline session can queue changes until an online login succeeds. Protect unsent work before resetting passwords because the encryption key depends on the password.
+An online login creates a verifier by encrypting the authenticated UUID under the password-derived key. Offline login must decrypt it to the matching UUID. Accounts without a verifier must first sign in online. Remembering the email is optional. Offline changes can queue until an online login succeeds. Protect unsent work before resetting passwords because the encryption key depends on the password.
+
+On reload, `restoreSession` in `frontend/src/context/AuthContext.tsx` checks the session expiry. It uses the random key in `sessionStorage` to open `userSession.tabSeal` in IndexedDB and recover the key needed to decrypt the token. A missing or mismatched tab key requires a fresh sign-in. Inactivity and expiry locks survive a reload.
+
+Signing out clears the tab key and session, leaving local coursework on the device. [Clearing local data](03-frontend.md#storage-warnings-and-local-data) also deletes the active account database, including drafts and unsent transactions.
 
 The PWA keeps live tokens in memory and stores them only encrypted under the password-derived key. A late refresh cannot attach a previous account’s token to a new session. `/sync` checks the supplied actor and the browser pins read requests with `X-Asala-Actor`. The service worker excludes API responses from shared caches. Campus relay uses a separate backend secret and retains the original actor’s permissions.
 
@@ -88,7 +93,7 @@ Security headers on every response (`core/middleware.py`): `X-Frame-Options: DEN
 | S-1 | Critical | Public `POST /auth/register` accepts `role: "admin"` (or educator) | `schemas/auth.py`, `crud/user.py` | Force `student` on public registration or disable it; admins provision accounts |
 | S-2 | High | `POST /auth/switch-role` lets any student become an educator | `routers/auth.py` | Remove, or restrict to admins / users with multiple granted roles |
 | S-3 | High | Some non-sync routes still accept a suspended user’s unexpired access token | `core/dependencies.py` | Check account status for all protected routes |
-| S-5 | Medium | UI role inferred from email substrings (`educator`, `prof`, `teacher`) and session role rewritten | `lib/utils.ts`, `lib/db.ts` | Use the server role only |
+| S-5 | Medium | Email substrings can affect educator routing and the post-login fallback when a cached role is unavailable | `frontend/src/lib/utils.ts`, `frontend/src/components/auth/LoginForm.tsx` | Use the authenticated role only |
 | S-7 | Medium | The quick PIN and several local caches remain readable and the salt prefix is fixed | client | Protect PIN storage and review remaining cached fields |
 | S-8 | Medium | Default secrets in Compose (`asala_hub_dev_secret_key_...`, `asala_hub_prod_secret_key_...`), default DB password, seeded admin password in docs | Compose, README | Fail fast at startup in production if defaults are detected |
 | S-9 | Medium | `render.yaml` sets `ALLOWED_HOSTS="*"` → any HTTPS origin may make credentialed CORS requests | `render.yaml`, `core/middleware.py` | Exact origins only |

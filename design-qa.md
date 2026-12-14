@@ -2,6 +2,8 @@
 
 14 December 2026 · Local production build · English and Arabic · Signed out
 
+This report records the original landing page review. For the later viewport animations, tree motion, responsive typography and browser measurements, see [the current frontend guide](docs/03-frontend.md#artwork-and-motion) and [landing page checks](docs/10-testing.md#landing-page-checks).
+
 final result: passed
 
 ## Evidence

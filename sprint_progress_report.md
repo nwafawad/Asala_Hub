@@ -1,6 +1,6 @@
 # Asala Hub — Sprint Progress Report
 
-> **Historical record.** This report is a snapshot of Sprints 1 to 3 (13 Jul to 2 Aug 2026). The frontend was restructured afterwards, so several file links below (for example `frontend/app/login`, `LayoutShell.tsx`, `StudentDashboard.tsx`) no longer exist. For the current code map see [docs/02-architecture.md](docs/02-architecture.md) and for open work see [docs/12-roadmap-and-known-gaps.md](docs/12-roadmap-and-known-gaps.md).
+> **Historical record.** This report is a snapshot of Sprints 1 to 3 (13 Jul to 2 Aug 2026). The frontend links below point to the earlier layout preserved in commit `02ff0ba` before the app was restructured. For the current code map see [docs/02-architecture.md](docs/02-architecture.md) and for open work see [docs/12-roadmap-and-known-gaps.md](docs/12-roadmap-and-known-gaps.md).
 
 **Date of Report:** July 29, 2026
 **Current Phase:** Sprint 3 (Grading Loop & UI Polish) 100% Completed
@@ -76,24 +76,24 @@ As of today (Wednesday, July 29, 2026), **Sprint 1 (Foundation)**, **Sprint 2 (O
 
 
 ### Frontend Client
-*   **Root Layout:** [layout.tsx](frontend/app/layout.tsx)
-*   **Layout Shell:** [LayoutShell.tsx](frontend/components/LayoutShell.tsx)
-*   **Web App Manifest:** [manifest.ts](frontend/app/manifest.ts)
-*   **SW Registration Component:** [ServiceWorkerRegister.tsx](frontend/components/ServiceWorkerRegister.tsx)
-*   **Connectivity context:** [connectivity-context.tsx](frontend/lib/connectivity-context.tsx)
-*   **API Client:** [api.ts](frontend/lib/api.ts)
-*   **Auth Context:** [auth-context.tsx](frontend/lib/auth-context.tsx)
-*   **Login Page:** [login/page.tsx](frontend/app/login/page.tsx)
-*   **Register Page:** [register/page.tsx](frontend/app/register/page.tsx)
-*   **Dashboard Router:** [dashboard/page.tsx](frontend/app/dashboard/page.tsx)
-*   **Home Redirect View:** [page.tsx](frontend/app/page.tsx)
-*   **Educator Dashboard:** [EducatorDashboard.tsx](frontend/components/EducatorDashboard.tsx)
-    *   [CourseOutline.tsx](frontend/components/educator/CourseOutline.tsx)
-    *   [ModuleEditor.tsx](frontend/components/educator/ModuleEditor.tsx)
-    *   [CourseConfig.tsx](frontend/components/educator/CourseConfig.tsx)
-    *   [ContentBlock.tsx](frontend/components/shared/ContentBlock.tsx)
-*   **Student Dashboard:** [StudentDashboard.tsx](frontend/components/StudentDashboard.tsx)
-    *   [CourseCatalog.tsx](frontend/components/student/CourseCatalog.tsx)
-    *   [CourseViewer.tsx](frontend/components/student/CourseViewer.tsx)
-    *   [LessonNav.tsx](frontend/components/student/LessonNav.tsx)
-    *   [LessonContent.tsx](frontend/components/student/LessonContent.tsx)
+*   **Root Layout:** [layout.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/app/layout.tsx)
+*   **Layout Shell:** [LayoutShell.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/components/LayoutShell.tsx)
+*   **Web App Manifest:** [manifest.ts](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/app/manifest.ts)
+*   **SW Registration Component:** [ServiceWorkerRegister.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/components/ServiceWorkerRegister.tsx)
+*   **Connectivity context:** [connectivity-context.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/lib/connectivity-context.tsx)
+*   **API Client:** [api.ts](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/lib/api.ts)
+*   **Auth Context:** [auth-context.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/lib/auth-context.tsx)
+*   **Login Page:** [login/page.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/app/login/page.tsx)
+*   **Register Page:** [register/page.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/app/register/page.tsx)
+*   **Dashboard Router:** [dashboard/page.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/app/dashboard/page.tsx)
+*   **Home Redirect View:** [page.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/app/page.tsx)
+*   **Educator Dashboard:** [EducatorDashboard.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/components/EducatorDashboard.tsx)
+    *   [CourseOutline.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/components/educator/CourseOutline.tsx)
+    *   [ModuleEditor.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/components/educator/ModuleEditor.tsx)
+    *   [CourseConfig.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/components/educator/CourseConfig.tsx)
+    *   [ContentBlock.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/components/shared/ContentBlock.tsx)
+*   **Student Dashboard:** [StudentDashboard.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/components/StudentDashboard.tsx)
+    *   [CourseCatalog.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/components/student/CourseCatalog.tsx)
+    *   [CourseViewer.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/components/student/CourseViewer.tsx)
+    *   [LessonNav.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/components/student/LessonNav.tsx)
+    *   [LessonContent.tsx](https://github.com/nwafawad/Asala_Hub/blob/02ff0ba655375f4fc1b3944eb407c0c467c822c8/frontend/components/student/LessonContent.tsx)
