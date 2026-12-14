@@ -58,7 +58,7 @@ The browser calls the backend directly at `NEXT_PUBLIC_API_URL` (default `http:/
 | Offline shell | **Hand-written** service worker (not Workbox / `next-pwa`) | `frontend/public/sw.js` |
 | API framework | FastAPI, Uvicorn (`uvicorn[standard]`) | `backend/requirements.txt` |
 | ORM / models | SQLModel on SQLAlchemy 2.0, Pydantic v2, `pydantic-settings` | `backend/requirements.txt` |
-| Migrations | Alembic, 11 revisions through `j8e49fa1234b`, run at container startup | `backend/alembic/versions/`, `backend/entrypoint.sh` |
+| Migrations | Alembic, linear revisions, run at container startup | `backend/alembic/versions/`, `backend/entrypoint.sh` |
 | Auth | `python-jose` HS256 JWT, `bcrypt`, SHA-256 hashed refresh tokens | `backend/app/core/security.py` |
 | Database | PostgreSQL 16 Alpine. Most tests use SQLite, with opt-in PostgreSQL tests for migrations and concurrency. | `docker-compose.yml`, `backend/tests/conftest.py`, `backend/tests/test_sync_postgres.py` |
 | Media | FFmpeg subprocess (optional, falls back to placeholder) | `backend/app/services/media_service.py` |
@@ -86,7 +86,7 @@ asala_hub/
 ├── docs/                      # This documentation set
 ├── backend/
 │   ├── Dockerfile, entrypoint.sh, requirements.txt, alembic.ini
-│   ├── alembic/versions/      # 11 linear migrations through j8e49fa1234b
+│   ├── alembic/versions/      # linear migrations
 │   ├── app/
 │   │   ├── main.py            # App factory, middleware, /health, /healthz, routers, /uploads
 │   │   ├── core/              # config, database, security, dependencies (RBAC), middleware, exceptions

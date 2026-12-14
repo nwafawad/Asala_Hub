@@ -8,6 +8,7 @@ from fastapi import Response
 from jose import jwt
 import bcrypt
 from app.core.config import settings
+from app.core.exceptions import DomainException
 
 # Precomputed dummy bcrypt hash (hashed "dummy_password" with 12 rounds) to mitigate timing attacks
 DUMMY_HASH = "$2b$12$/hszLSxtjKS5P/ZByeR/t.YuIYIWLHEaVEcIChZCyrnKmcwuzZR/O"
@@ -20,6 +21,8 @@ def verify_password(plain_password: str, hashed_password: Optional[str]) -> bool
     Returns:
         bool: True if password matches, False otherwise.
     """
+    if len(plain_password.encode("utf-8")) > 72:
+        return False
     if hashed_password is None:
         bcrypt.checkpw(plain_password.encode("utf-8"), DUMMY_HASH.encode("utf-8"))
         return False
@@ -41,6 +44,8 @@ def get_password_hash(password: str) -> str:
     Returns:
         str: The hashed password string.
     """
+    if len(password.encode("utf-8")) > 72:
+        raise DomainException("Password exceeds the 72-byte limit", status_code=422)
     salt = bcrypt.gensalt()
     return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
 

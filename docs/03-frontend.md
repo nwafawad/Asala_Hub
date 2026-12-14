@@ -42,7 +42,7 @@ Sign-in uses a fragment on `/`. There are no separate `/login`, `/register` or `
 
 On initial entry, `HomeContent.tsx` uses `?tab=` if supplied, otherwise it restores `asala_student_tab` or `asala_educator_tab` from `localStorage` before falling back to the role default. Selecting a tab sets a local override and uses `router.replace`. Browser Back does not replay every tab change. The selected assignment lives only in component state. Educator views use `next/dynamic`.
 
-> **Role detection (S-5).** `src/lib/utils.ts` treats an educator role or an email containing `educator`, `prof` or `teacher` as an educator. `auth/LoginForm.tsx` consults the cached user record and can also infer a role from the email when the record is missing. These shortcuts can send users to the wrong screen. The server enforces the authenticated role.
+> **Role detection (S-5).** Online login uses the role from `/auth/me`. Offline login uses the verified local profile. `frontend/src/lib/utils.ts` and `frontend/src/components/auth/LoginForm.tsx` route users by role.
 
 ## Assignments and grading
 

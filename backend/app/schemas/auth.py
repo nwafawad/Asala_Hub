@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, EmailStr, ConfigDict
 from app.models import UserRole
 
@@ -13,10 +13,10 @@ class UserRegister(BaseModel):
     full_name: str
     email: EmailStr
     password: str
-    role: UserRole = UserRole.student
+    role: Literal[UserRole.student] = UserRole.student
     preferred_language: str = "en"
     requires_guardian_consent: bool = False
-    guardian_email: Optional[str] = None
+    guardian_email: Optional[EmailStr] = None
 
 class UserLogin(BaseModel):
     """

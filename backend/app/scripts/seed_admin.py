@@ -21,9 +21,6 @@ logging.basicConfig(level=logging.INFO)
 
 
 def seed_admin_and_users():
-    from sqlmodel import SQLModel
-    SQLModel.metadata.create_all(engine)
-
     admin_email = os.getenv("ADMIN_EMAIL", "admin@asalahub.org").strip().lower()
     admin_password = os.getenv("ADMIN_PASSWORD", "AdminPassword123!").strip()
 

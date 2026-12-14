@@ -78,7 +78,7 @@ Only a subset of these are passed by the Compose files (see [08-deployment.md](0
 
 - `get_token_from_request` prefers an explicit bearer header, then checks the access cookie. `X-Asala-Actor` can pin a request to the expected account.
 - `get_current_user_claims`: decodes the JWT (`sub`, `role`, `iat`, `exp`) without hitting the DB.
-- `get_current_user`: loads the `User` row. It does **not** check `status == suspended` (gap S-3).
+- `get_current_user`: loads the `User` row and rejects suspended users with 403, including users holding an unexpired access token.
 - `require_role(*roles)` / `RoleChecker`: 403 unless the DB role is in the list. `require_admin` is `require_role(admin)`.
 - `get_valid_course`, `get_valid_course_for_educator`: 404 for missing or soft-deleted courses; 403 if the educator is not the owner.
 - Ownership of modules/assignments is checked in the router helpers `_get_module_or_raise` and `_get_assignment_or_raise`.
@@ -89,7 +89,7 @@ Full flow and the token lifecycle: [09-security.md](09-security.md).
 
 | Router | Prefix | Highlights |
 | :--- | :--- | :--- |
-| `routers/auth.py` | `/auth` | register, login (OAuth2 form), refresh (rotation), logout (revoke), me, switch-role |
+| `routers/auth.py` | `/auth` | student registration, login (OAuth2 form), refresh (rotation), logout (revoke), me. The deprecated switch-role endpoint returns 403. |
 | `routers/courses.py` | `/courses` | Educator CRUD on own courses; list/get for any authenticated user; delete is **soft** |
 | `routers/modules.py` | `/courses/{course_id}/modules` | Educator CRUD; syllabus list; `POST .../{module_id}/media` multipart upload + background transcoding; delete is hard |
 | `routers/assignments.py` | none (paths start `/courses/...` and `/assignments/...`) | Assignment CRUD under a course; `PUT /assignments/{aid}/submissions/{sid}/grade`; SSE `GET /assignments/my-submissions-stream` |
@@ -108,6 +108,8 @@ Endpoint-by-endpoint reference: [07-api-reference.md](07-api-reference.md).
 
 ### `services/auth_service.py`
 `register_new_user`, `authenticate_user` (constant-time-ish via dummy bcrypt hash; blocks `suspended`), `refresh_tokens` (revokes old refresh token, issues a new pair, logs reuse of revoked tokens), `logout_user`, and the shared `_issue_tokens_and_session` that writes the `RefreshToken` row and sets both cookies.
+
+Registration persists the guardian fields and commits the user with the first session. Login rechecks the password hash and active status after locking the user. Refresh locks the account before its token row, then commits revocation and replacement together before setting cookies.
 
 ### `services/sync_service.py`
 The [sync service](06-sync-engine.md) checks schema versions and durable receipts, acquires PostgreSQL locks, assigns unique sequence values and commits per-item outcomes in one outer transaction.
@@ -148,10 +150,13 @@ Linear Alembic history in `backend/alembic/versions/`:
 | 9 | `h6c27d89012f` | Rich module fields (`title_ar`, quiz/assignment schema, media variants, ...) |
 | 10 | `i7d38e90123a` | Submission ownership uniqueness, resolution metadata, feedback, attachments, module mirrors, receipt versions and unique sequences |
 | 11 | `j8e49fa1234b` | Singleton external backup receipt |
+| 12 | `k9f50ab2345c` | Create or adopt `refreshtoken` with existing sessions intact |
 
 After a model change, run `alembic revision --autogenerate -m "..."`, review it and exercise the upgrade with the [PostgreSQL tests](10-testing.md). Check sequences and enum changes manually.
 
-Note: `scripts/seed_admin.py` also calls `SQLModel.metadata.create_all(engine)`, which can create tables outside Alembic's knowledge if run against an empty DB before migrations.
+Run `alembic upgrade head` against the database before seeding. Alembic and the app both normalize `postgres://` URLs. On PostgreSQL, `backend/alembic/env.py` supplies temporary defaults only while upgrading from `d2e83f45678b` through `467567e12720`. Existing courses and submissions start at version 1 with `is_deleted=false`. The hook removes these defaults before the next revision.
+
+Revision `k9f50ab2345c` checks the shape of an existing session table from an older seeder, keeps its rows and adds missing indexes. A downgrade keeps that table because earlier app versions also rely on it. Its foreign key prevents a full downgrade to an empty database. Use a verified pre-upgrade backup for a full rollback. See `backend/tests/test_auth_postgres.py` for upgrade and session tests.
 
 ## Seeding
 

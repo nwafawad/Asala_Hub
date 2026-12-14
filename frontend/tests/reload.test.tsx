@@ -6,7 +6,7 @@ import { decryptText, deriveKeyFromPassword, encryptText, zeroKey } from '@/lib/
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 
 const { post, get, setAuthToken } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn(), setAuthToken: vi.fn() }));
-vi.mock('@/lib/api', () => ({ api: { get, post }, setAuthToken }));
+vi.mock('@/lib/api', () => ({ api: { get, post }, endAuthSession: vi.fn(), setAuthToken }));
 vi.mock('@/context/OverlayContext', () => ({ useOverlay: () => ({ showToast: vi.fn() }) }));
 vi.mock('@/hooks/useIdleTimer', () => ({ useIdleTimer: () => ({ updateLastActive: vi.fn() }) }));
 

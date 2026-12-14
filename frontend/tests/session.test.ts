@@ -1,7 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { afterEach, expect, it, vi } from 'vitest';
-import { api, setAuthToken } from '@/lib/api';
+import { api, endAuthSession, setAuthToken } from '@/lib/api';
+
+import { isEducatorUser } from '@/lib/utils';
+
+it('uses the account role even when the address suggests another role', () => {
+  expect(isEducatorUser({ role: 'student', email: 'teacher-prof@educator.org' })).toBe(false);
+  expect(isEducatorUser({ email: 'teacher@example.org' })).toBe(false);
+  expect(isEducatorUser({ role: 'educator' })).toBe(true);
+});
 
 const adapter = api.defaults.adapter;
 afterEach(() => {
@@ -45,11 +53,11 @@ it('discards a late token rotation when the shared device has changed accounts',
     attempts.push(config.url!);
     if (config.url === '/sync') throw { config, response: { status: 401 } };
     if (config.url === '/auth/refresh') setAuthToken('student-b', 'refresh-b');
-    return { data: { access_token: 'new-a' }, config, status: 200, statusText: 'OK', headers: {} };
+    return { data: { access_token: 'new-a', refresh_token: 'late-a' }, config, status: 200, statusText: 'OK', headers: {} };
   };
   await expect(api.post('/sync', {})).rejects.toThrow('Session changed');
   expect(api.defaults.headers.common.Authorization).toBe('Bearer student-b');
-  expect(attempts).toEqual(['/sync', '/auth/refresh']);
+  expect(attempts).toEqual(['/sync', '/auth/refresh', '/auth/logout']);
 });
 
 it('serves a cached shell on repeat visits without storing landing art with course assets', async () => {
@@ -72,4 +80,17 @@ it('serves a cached shell on repeat visits without storing landing art with cour
   await expect(receive.mock.calls[0][0]).resolves.toBe('offline shell');
   expect(fetch).not.toHaveBeenCalled();
   expect(caches.open).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('clears local access immediately on logout when online is %s', async online => {
+  vi.stubGlobal('navigator', { onLine: online });
+  const requests: unknown[] = [];
+  api.defaults.adapter = async config => {
+    requests.push([config.url, JSON.parse(config.data)]);
+    throw new Error('unreachable');
+  };
+  setAuthToken('student-a', 'current-refresh');
+  endAuthSession();
+  expect(api.defaults.headers.common.Authorization).toBeUndefined();
+  expect(requests).toEqual(online ? [['/auth/logout', { refresh_token: 'current-refresh' }]] : []);
 });

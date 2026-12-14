@@ -129,7 +129,7 @@ Use synthetic accounts on a disposable deployment. Author a course and assignmen
 
 1. Run the migrated PostgreSQL cases automatically in CI and rehearse upgrades on populated databases.
 2. Exercise the smoke test in a real browser with controlled packet loss and the production service worker.
-3. Add registration role checks (S-1) and contract tests covering all activity types.
+3. Add contract tests covering all activity types.
 4. Measure performance and resilience.
    - NFR 3: Playwright timing of the language toggle to the `dir` change and layout settle.
    - NFR 4: measure `.next/static` + precached assets size in CI.

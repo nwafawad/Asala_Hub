@@ -13,7 +13,7 @@ import { AssignmentWorkspace } from '@/components/student/AssignmentWorkspace';
 import type { SyncTransactionInDTO } from '@/types/api';
 
 const { post, get, toast } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn(), toast: vi.fn() }));
-vi.mock('@/lib/api', () => ({ api: { get, post }, setAuthToken: vi.fn() }));
+vi.mock('@/lib/api', () => ({ api: { get, post }, endAuthSession: vi.fn(), setAuthToken: vi.fn() }));
 vi.mock('@/lib/compress', () => ({ compressGzipStream: async () => null }));
 vi.mock('@/lib/sanitize', () => ({ sanitizeHtml: (value: string) => value }));
 vi.mock('@/context/OverlayContext', () => ({ useOverlay: () => ({ showToast: toast }) }));

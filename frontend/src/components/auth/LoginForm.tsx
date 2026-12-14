@@ -3,7 +3,6 @@
 import { BrandMark } from '@/components/BrandMark';
 import React, { useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
-import { identities as db } from '@/lib/db';
 import { useI18n } from '@/context/I18nContext';
 import { useTheme } from 'next-themes';
 import { Lock, Mail, AlertCircle, CheckSquare, Square, LogIn, Languages, Sun, Moon } from 'lucide-react';
@@ -42,12 +41,7 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
     try {
       const result = await login(email, password, rememberMe);
       if (result.success) {
-        const cleanEmail = email.trim().toLowerCase();
-        const userObj = await db.users.where('email').equalsIgnoreCase(cleanEmail).first();
-        const isEducatorEmail = cleanEmail.includes('educator') || cleanEmail.includes('prof') || cleanEmail.includes('teacher');
-        const isAdminEmail = cleanEmail.includes('admin');
-        const role = userObj?.role || (isAdminEmail ? 'admin' : isEducatorEmail ? 'educator' : 'student');
-        onSuccess(role);
+        onSuccess(result.role);
       } else {
         if (result.error === 'OFFLINE_LOCKED') {
           setError(t.syncStatus.locked);

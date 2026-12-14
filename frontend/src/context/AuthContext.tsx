@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
-import { api, setAuthToken } from '@/lib/api';
+import { api, endAuthSession, setAuthToken } from '@/lib/api';
 import { identities as db, activateAccount, type IndexedDBUser, type UserSession } from '@/lib/db';
 import { deriveKeyFromPassword, deriveKeyMaterial, importAesKey, setInMemoryKey, getInMemoryKey, zeroKey, encryptText, decryptText } from '@/lib/crypto';
 import { isTabLocked, openTabSeal, sealForTab, setTabLocked } from '@/lib/tabSession';
@@ -14,6 +14,8 @@ import { useIdleTimer } from '@/hooks/useIdleTimer';
 
 export type ReAuthReason = 'inactivity' | 'session_expired' | 'manual';
 
+type LoginResult = { success: true; role: IndexedDBUser['role'] } | { success: false; error: string };
+
 interface AuthContextType {
   user: IndexedDBUser | null;
   token: string | null;
@@ -23,14 +25,13 @@ interface AuthContextType {
   reAuthReason: ReAuthReason;
   isRestoring: boolean;
   hasPinConfigured: boolean;
-  login: (email: string, pass: string, rememberMe: boolean) => Promise<{ success: boolean; error?: string }>;
+  login: (email: string, pass: string, rememberMe: boolean) => Promise<LoginResult>;
   logout: () => Promise<void>;
   renewSession: (pinOrPassword: string) => Promise<boolean>;
   setQuickPin: (pin: string | null) => Promise<void>;
   extendSession: () => Promise<void>;
   openReAuthModal: (reason?: ReAuthReason) => void;
   closeReAuthModal: () => void;
-  switchRole: (newRole: 'student' | 'educator') => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -167,7 +168,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Login handler connecting to FastAPI REST API with IndexedDB fallback
   const login = useCallback(
-    async (emailInput: string, passInput: string, rememberMe: boolean) => {
+    async (emailInput: string, passInput: string, rememberMe: boolean): Promise<LoginResult> => {
       // Strip invisible Unicode directional markers (e.g. \u200E, \u200F, \u202A-\u202E) attached by RTL keyboards
       const cleanEmail = emailInput
         .replace(/[\u200B-\u200D\uFEFF\u200E\u200F\u202A-\u202E]/g, '')
@@ -249,7 +250,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setAuthToken(accessToken, refreshToken);
             setIsOfflineSession(false);
             notifyStorageUpdated();
-            return { success: true };
+            return { success: true, role: profile.role };
           } catch (apiErr: any) {
             // Intercept 403 ACCOUNT_SUSPENDED error from backend
             if (apiErr?.response?.status === 403 && (apiErr?.response?.data?.detail?.includes('suspended') || apiErr?.response?.data?.error_code === 'ACCOUNT_SUSPENDED')) {
@@ -300,7 +301,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setIsOfflineSession(true);
           showToast('Signed in Offline', 'warning', `Signed in as ${matchUser.role} (${matchUser.fullName}).`);
           notifyStorageUpdated();
-          return { success: true };
+          return { success: true, role: matchUser.role };
         }
 
         return { success: false, error: 'Invalid email or password.' };
@@ -315,7 +316,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const logout = useCallback(async () => {
-    setAuthToken(null);
+    endAuthSession();
     purgeAllSessionStorage();
     zeroKey(); // Zero in-memory crypto key on logout (BR-7)
     activateAccount(null);
@@ -427,42 +428,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsReAuthModalOpen(false);
   }, []);
 
-  const switchRole = useCallback(
-    async (newRole: 'student' | 'educator') => {
-      if (!user) return;
-
-      if (typeof window !== 'undefined' && navigator.onLine) {
-        try {
-          const res = await api.post('/auth/switch-role', { role: newRole });
-          const newToken = res.data.access_token;
-          setToken(newToken);
-          setAuthToken(newToken);
-          await persistTokens(newToken);
-        } catch (err) {
-          console.warn('Online role switch API call failed, updating local state only:', err);
-        }
-      }
-
-      const updatedUser: IndexedDBUser = {
-        ...user,
-        role: newRole,
-      };
-      setUser(updatedUser);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('asala_role', newRole);
-      }
-      await db.users.put(updatedUser);
-
-      const activeSession = await db.userSession.get('current_session');
-      if (activeSession) {
-        activeSession.user = updatedUser;
-        await db.userSession.put(activeSession);
-      }
-      showToast('Role Switched', 'info', `Active profile role updated to ${newRole}.`);
-    },
-    [user, showToast]
-  );
-
   const value = useMemo(
     () => ({
       user,
@@ -480,7 +445,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       extendSession,
       openReAuthModal,
       closeReAuthModal,
-      switchRole,
     }),
     [
       user,
@@ -497,7 +461,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       extendSession,
       openReAuthModal,
       closeReAuthModal,
-      switchRole,
     ]
   );
 
