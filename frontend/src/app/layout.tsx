@@ -23,11 +23,13 @@ const loraSerif = Lora({
 const notoSansArabic = Noto_Sans_Arabic({
   variable: '--font-arabic',
   subsets: ['arabic'],
+  preload: false,
 });
 
 export const metadata: Metadata = {
-  title: 'Asala Hub — Offline-First Campus LMS',
-  description: 'Robust offline LMS platform for educational campuses',
+  title: 'Asala Hub — A classroom that travels with you.',
+  icons: { icon: '/icon-32.png', apple: '/icon-180.png' },
+  description: 'Open lessons online, study and teach offline, and sync submissions when you reconnect.',
   manifest: '/manifest.json',
 };
 

@@ -20,7 +20,7 @@ Environment: only `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). It is
 
 | Route | File | Notes |
 | :--- | :--- | :--- |
-| `/` | `src/app/page.tsx` → `components/HomeContent.tsx` (dynamic, `ssr: false`) | Shows `LoginForm` when unauthenticated, otherwise `AppShell` with the tab view for the user's role. Admins are redirected to `/admin` |
+| `/` | `src/app/page.tsx` → `components/HomeContent.tsx` (dynamic, `ssr: false`) | Shows the public page for guests and `LoginForm` at `/#sign-in`, otherwise `AppShell` with the tab view for the user's role. Admins are redirected to `/admin` |
 | `/admin` | `src/app/admin/page.tsx` → `components/admin/AdminContent.tsx` | Admin console inside `AdminShell` |
 
 There are **no** `/login`, `/register`, `/dashboard` routes or `app/manifest.ts` any more (the old README and sprint report still mention them). Self-registration has no UI; accounts are created by admins or through the API.
@@ -43,6 +43,23 @@ There are **no** `/login`, `/register`, `/dashboard` routes or `app/manifest.ts`
 The last tab is persisted per role in `localStorage` (`asala_student_tab` / `asala_educator_tab`). Educator views are code-split with `next/dynamic`.
 
 > **Role detection caveat:** `isEducatorUser()` in `src/lib/utils.ts` treats a user as an educator if the role is `educator` **or the email contains `educator`, `prof` or `teacher`**, and `initializeDatabase()` in `src/lib/db.ts` rewrites the cached session role to `educator` on the same heuristic. This is a prototype convenience; the server still enforces the real role, but the UI can show educator screens to a student. Tracked as gap S-5.
+
+## Public landing page
+
+After session restoration, `frontend/src/components/HomeContent.tsx` mounts `landing/GuestEntry.tsx` only for signed-out visitors without a cached user. Session restoration, the re-auth flow and admin redirects take precedence. The `#sign-in` fragment opens the existing login form without another document request. Direct login and dashboard entry skip the landing illustrations. The small shared mark in `frontend/src/components/BrandMark.tsx` is also used in the app. The footer links to the project and the author's GitHub profile. Pilot figures describe objectives.
+
+### Artwork and motion
+
+- The visitor can use the navigation, sign-in and audience controls independently of the artwork. `Hero.tsx` uses a native picture with Next Image and pre-encoded sources under `frontend/public/landing/`. The browser selects one poster at a time. Through 759 CSS pixels it uses a portrait crop, otherwise a landscape crop. Each has AVIF and WebP versions. The Next optimizer is bypassed to preserve art direction and avoid a second encode. Both posters already include the complete stationary scene, figures, boats and vegetation.
+- On eligible visible devices, one transparent 512 × 512 WebP atlas per layout supplies the moving portions and clean patches under the boats and leaves. The coordinates in `Hero.tsx` map each region to the poster. Keep the posters, atlas and coordinate table aligned when replacing art. No animated scene appears until the entire atlas decodes. Failed layers leave the poster intact. If the poster itself fails, the heading and actions stay available.
+- `landing.module.css` uses asynchronous transforms and opacity. The river runs on a 10.5 s cycle, reflected light 5.6 s, leaves 7.8 s, palm tips 13 s and boats 23 s and 29 s. The figures, buildings and mountains never animate. The Arabic layout reverses controls while the art keeps its coordinates. The pause control stores only the preference `asala_pause_scenery` on the device.
+- Seven additional foliage regions sample the selected poster's `currentSrc`. Fixed radial masks restrict rotation to the canopy, hanging leaves, fronds, two riverside palms and two foreground plants. Their independent 6.6 to 12.4 second cycles share the same pause control as the other six layers. Update both `foliage` coordinate lists in `Hero.tsx` if the poster crops change. Browsers without CSS masks skip these regions. The walkthrough and mission branches sway once for 4.4 seconds and the final sign-in leaves for 3.8 seconds as they enter view. These effects reuse the existing illustrations.
+- `frontend/src/components/landing/useMotion.ts` shares document visibility, connection and accessibility preferences across the guest page. The scenery and walkthrough each track their own visibility and pause off-screen or in a hidden tab. Offline mode, reduced motion, reduced data and Save-Data keep the page static. The same fallback applies when media queries or Intersection Observer are unavailable.
+- One additional Intersection Observer handles one-time entrances. Elements marked with `data-reveal` are readable before JavaScript runs. On first entry the observer sets `data-entered` and stops observing that element. The hero copy, audience controls, walkthrough artwork, features, mission, pilot goals, FAQ, sign-in prompt and footer use short opacity and transform animations. Desktop rows stagger in reading order. Keyboard focus skips the delay. Opening the sign-in screen disconnects the observer.
+- The hero offers **Play motion** instead of downloading the atlas automatically on 2G or slower, on 3G with unknown throughput, below 1 Mbps, or on devices reporting at most two CPU threads or 2 GB of memory. A 3G label with adequate reported throughput allows autoplay. The visitor can pause or resume the scenery independently of the walkthrough. A native image load listener tracks changes to the selected picture source when the viewport crosses the mobile breakpoint.
+- The walkthrough in `GuestEntry.tsx` starts when at least 35% of the section is visible. **See how it works** restarts it. Each six-second CSS progress animation advances one step on completion, so pausing preserves the remaining time. The illustration shows a saved lesson, a queued submission and a delivery receipt. Playback stops at the receipt until replay. Choosing a step stops automatic progression. All steps work manually with motion disabled. The transitions use local CSS and icons, require no motion download and never write data or call the sync API. English and Arabic labels live in `frontend/src/lib/dictionary.ts`.
+- Landing typography is scoped to `landing.module.css`. At the default 16 px root size, the English hero heading caps at 60 px on desktop and 44 px in the portrait layout. Supporting text caps at 18 px and section headings at 40 px. The sign-in form and course screens use their own styles.
+- Supporting illustrations wait until within 100 pixels of the viewport where observation is available. The Arabic font loads on demand. `frontend/next.config.ts` allows ordinary HTTP caching for one day. Decorative files stay outside the service worker shell cache and IndexedDB, so they can be absent offline. See [landing checks](10-testing.md#landing-page-checks).
 
 ## Provider tree
 
@@ -96,7 +113,7 @@ flowchart LR
         UserManagementView --> UserDetailDrawer & CreateUserModal & BulkUserImportModal & PasswordResetModal & SuspendConfirmModal
     end
     subgraph auth["components/auth"]
-        LoginForm
+        GuestEntry --> LoginForm
         ReAuthModal
     end
     subgraph ui["components/ui"]
@@ -136,7 +153,7 @@ flowchart LR
 
 | Event | Behaviour |
 | :--- | :--- |
-| `install` | Precache `/`, `/favicon.ico` and `/manifest.json` individually in `asala-lms-v2`. |
+| `install` | Precache `/`, `/icon-32.png`, `/asala.webp` and `/manifest.json` individually in `asala-lms-v4`. |
 | `activate` | Remove obsolete `asala-lms-*` caches, including old private responses, and claim clients. |
 | API GET or Authorization header | Network only with `no-store`. IndexedDB provides the account-specific offline copy. |
 | Public shell and same-origin static chunks | Cache first. |
@@ -146,7 +163,7 @@ flowchart LR
 
 Audio lectures are cached separately by `lib/audioCache.ts` in `asala-audio-v1` and played from object URLs.
 
-`public/manifest.json` declares `standalone` display, theme `#1b4d3e`, background `#faf9f6`, and only a favicon icon. Installability on Android needs 192 px and 512 px PNG icons (gap P-2).
+`public/manifest.json` declares `standalone` display, theme `#1b4d3e`, background `#faf9f6`, 192 px and 512 px PNG icons and a separate 512 px maskable icon. The root layout supplies favicon and Apple touch icon links.
 
 ## Authentication on the client
 

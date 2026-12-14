@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     MEDIA_STORAGE_BACKEND: str = "local"
 
     # Backup & Disaster Recovery Configurations
+    BACKUP_STATUS_SOURCE: Literal["file", "database"] = (
+        "database" if os.getenv("RENDER_SERVICE_ID") else "file"
+    )
     BACKUP_STATUS_FILE: str = "backups/last_backup_status.json"
 
 

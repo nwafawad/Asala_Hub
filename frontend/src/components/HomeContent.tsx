@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { AppShell } from '@/components/shell/AppShell';
+import { GuestEntry } from '@/components/landing/GuestEntry';
 import { LoginForm } from '@/components/auth/LoginForm';
 import { AppShellSkeleton, SkeletonCard } from '@/components/ui/Skeletons';
 import { CourseBrowser } from '@/components/student/CourseBrowser';
@@ -87,17 +88,19 @@ export function HomeContent() {
 
   if (!isAuthenticated && !user) {
     return (
-      <LoginForm
-        onSuccess={role => {
-          showToast('Authentication Successful', 'success', 'Welcome back!');
-          if (role === 'admin') {
-            router.replace('/admin', { scroll: false });
-          } else {
-            const targetTab = role === 'student' ? 'courses' : 'curriculum';
-            router.replace(`/?tab=${targetTab}`, { scroll: false });
-          }
-        }}
-      />
+      <GuestEntry>
+        <LoginForm
+          onSuccess={role => {
+            showToast(t.auth.success, 'success', t.auth.welcome);
+            if (role === 'admin') {
+              router.replace('/admin', { scroll: false });
+            } else {
+              const targetTab = role === 'student' ? 'courses' : 'curriculum';
+              router.replace(`/?tab=${targetTab}`, { scroll: false });
+            }
+          }}
+        />
+      </GuestEntry>
     );
   }
 

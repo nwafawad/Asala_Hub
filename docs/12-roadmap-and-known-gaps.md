@@ -51,10 +51,11 @@ Before a pilot, review [account and deployment risks](09-security.md#known-weakn
 
 ## PWA and frontend (P)
 
+P-2 was addressed with 192 px, 512 px and maskable PNG icons in `frontend/public/manifest.json`. Verify installation on physical Android devices before the pilot.
+
 | ID | Issue | Fix |
 | :--- | :--- | :--- |
-| P-1 | Only 3 URLs pre-cached; first offline load after install depends on what was visited | Generate a precache manifest at build time (Serwist / Workbox `injectManifest`), keep custom fetch logic |
-| P-2 | Manifest only has a favicon; not installable on Android | Add 192/512 PNG and maskable icons |
+| P-1 | Only 4 URLs pre-cached. first offline load after install depends on what was visited | Generate a precache manifest at build time (Serwist / Workbox `injectManifest`), keep custom fetch logic |
 | P-5 | No admin UI for conflict resolution (FR 6.2) although the API exists | Add a Conflicts view to the admin console |
 | P-6 | No self-registration or "must change password" flow in the UI, though the API sets `must_change_password` | Add first-login password change |
 | P-7 | Role inferred from email substrings (S-5) | Use server role |
@@ -87,6 +88,10 @@ Before a pilot, review [account and deployment risks](09-security.md#known-weakn
 | T-3 | Expand the Vitest client tests to cover browser compression and device-specific storage limits |
 | T-4 | Playwright offline E2E (submit offline → reconnect → server has it), with 15% loss via netem/Toxiproxy (NFR 6) |
 | T-5 | k6/Locust 500 concurrent `/sync` (NFR 5); bundle size budget (NFR 4); RTL switch timing (NFR 3); memory profile (NFR 2, 256 MB client) |
+
+## Backup operations
+
+- **B-1** Verify recurring external backups and separate recovery key custody for each hosted installation. Alert on `last_backup.stale` and rehearse a restore on an isolated host. See [disaster recovery](disaster-recovery.md#external-backup-runner).
 
 ## Documentation and housekeeping (H)
 

@@ -15,7 +15,7 @@ flowchart TB
         CTX["React contexts<br/>Auth, Sync, I18n, Storage, Overlay"]
         DEX[("IndexedDB 'AsalaHubDB'<br/>Dexie 4: frontend/src/lib/db.ts")]
         SW["Service worker<br/>frontend/public/sw.js"]
-        CACHE[("Cache Storage<br/>asala-lms-v2, asala-audio-v1")]
+        CACHE[("Cache Storage<br/>asala-lms-v4, asala-audio-v1")]
         UI <--> CTX
         CTX <--> DEX
         SW <--> CACHE
@@ -86,7 +86,7 @@ asala_hub/
 ├── docs/                      # This documentation set
 ├── backend/
 │   ├── Dockerfile, entrypoint.sh, requirements.txt, alembic.ini
-│   ├── alembic/versions/      # 10 linear migrations through i7d38e90123a
+│   ├── alembic/versions/      # 11 linear migrations through j8e49fa1234b
 │   ├── app/
 │   │   ├── main.py            # App factory, middleware, /health, /healthz, routers, /uploads
 │   │   ├── core/              # config, database, security, dependencies (RBAC), middleware, exceptions

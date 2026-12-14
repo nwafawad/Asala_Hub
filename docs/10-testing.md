@@ -4,8 +4,8 @@
 
 | Suite | Command | Result |
 | :--- | :--- | :--- |
-| Backend | `PYTHONPATH=. pytest -q` from `backend/` | 49 ordinary tests plus 4 opt-in PostgreSQL cases. All 53 passed with PostgreSQL enabled. |
-| Frontend | `npm test` from `frontend/` | 11 passed using Vitest and fake IndexedDB |
+| Backend | `PYTHONPATH=. pytest -q` from `backend/` | 56 ordinary tests plus 4 opt-in PostgreSQL cases. All 60 passed with PostgreSQL enabled. |
+| Frontend | `npm test` from `frontend/` | 27 passed using Vitest and fake IndexedDB |
 | Frontend verification | `npx tsc --noEmit --incremental false`, `npm run lint` and `npm run build` | Passed locally |
 
 ## Running the suites
@@ -48,23 +48,58 @@ The production build fetches Google Fonts. The non-incremental type check leaves
 | File | Tests | What it covers |
 | :--- | ---: | :--- |
 | `test_auth.py` | 9 | Register, duplicate email, login ok/bad, `/me`, refresh rotation, logout revocation, expired token, switch role |
-| `test_courses.py` | 4 | Educator create, student forbidden, list, 404 |
+| `test_courses.py` | 5 | OpenAPI module references, Educator create, student forbidden, list, 404 |
 | `test_modules.py` | 1 | Module lifecycle (create, read, update, delete) |
 | `test_assignments.py` | 1 | Assignment CRUD and REST grading |
 | `test_sync.py` | 9 | Empty batch, gzip body, submission create + idempotency, BR-6 clean merge, BR-6 conflict, BR-4 educator grade, student grade rejection, offline course/module authoring, student course creation rejected |
 | `test_admin.py` | 3 | Admin RBAC, `/admin/health`, conflict resolution |
 | `test_admin_user_management.py` | 7 | Directory, detail, password reset, suspend/reactivate, dashboard stats, create user, CSV bulk import |
 | `test_media.py` | 2 | Upload RBAC, upload → transcoding pipeline (placeholder audio without FFmpeg) |
-| `test_backup_health.py` | 3 | `/healthz` with missing, fresh, stale backup status |
+| `test_backup_health.py` | 9 | External receipt lifecycle, failed dumps, invalid sizes and times, `/healthz` with missing, fresh, stale backup status |
 | `test_campus_sync.py` | 5 | Separate campus and cloud test databases, preserved actor and action, credentials, retries and receipts |
 | `test_sync_integrity.py` | 5 | Assignment identity, scoped reads, two students, attachment validation, ownership, missing and stale grades, conflicts, rollback and schema compatibility |
 | `test_sync_postgres.py` | 4 | Fresh and populated upgrades, duplicate detection, simultaneous replay, both orders of grade and edit, eight workers allocating 64,000 distinct sequence values |
-| **Backend total** | **53** | |
+| **Backend total** | **60** | |
 
 ## Client regressions
 
 - `frontend/tests/sync.test.tsx` mounts real React providers and the assignment workspace with a mock transport. It verifies encrypted drafts, rollback after a failed insert, account switching, incorrect offline passwords, automatic delivery, manual retries below newer successes, a 151-item queue, health failures, receipt validation, file hashes, conflicts and refresh protection.
 - `frontend/tests/session.test.ts` exercises the worker’s cache policy during an outage and a late Axios refresh during an account switch.
+
+## Landing page checks
+
+Run `npm test` in `frontend/`. The landing suite mounts the actual guest entry with simulated browser signals. It checks route guards, offline sign-in navigation, motion preference changes, visibility, asset errors, playback completion and file budgets. The session suite checks repeat shell loads and excludes decorative art from worker storage.
+
+Use a production build with a fresh profile. Check English and Arabic at narrow and desktop widths. Exercise the menu, roles, FAQ, walkthrough and sign-in. Verify restored student, educator and admin sessions request no files under `/landing/`. Revisit after the worker controls the page with networking disabled. Repeat with motion disabled, data saving, low CPU and a blocked motion file. Confirm that a queued submission is distinct from a delivered one.
+
+For motion testing, wait for the matching atlas to load. Sample the frame cadence and resource timeline with a stationary viewport, then scroll away, hide the tab, return and test manual pause. The expected steady-state artwork transfer is zero. Compare cold mobile and desktop Lighthouse reports, including the actual transfer sizes and a throttled run. See [the loading policy](03-frontend.md#artwork-and-motion).
+
+- Check the 759/760 px breakpoint in both directions. The boats and foliage should follow the new poster, the walkthrough illustration should leave room for Arabic labels and neither language should scroll horizontally. Check that **Pause motion** stops all 13 hero layers. The branches in the walkthrough and mission and the leaves around the final sign-in link should sway once on entry.
+- Scroll to the footer and back. Check that feature cards, pilot goals and FAQ rows animate on first entry only. Test a direct `#faq` link and keyboard focus during an entrance. Confirm that all sections remain readable with reduced motion or without Intersection Observer. The landing tests cover one-time entry, hidden tabs, sign-in cleanup and the static fallback.
+- With a 3G estimate of 1.4 Mbps the scenery should play on a capable device. At 0.5 Mbps the poster stays static until **Play motion**. Save-Data and reduced motion suppress the optional download and playback controls.
+- Scroll to **How it works** without pressing the hero link. Check that the progress bar starts once 35% of the section is visible, freezes off-screen and resumes from the same position. Verify both six-second transitions, manual selection, pause, replay and the final receipt. The component tests simulate animation completion. Check real timing and right-to-left progress in the browser.
+
+#### Landing page performance budgets
+
+Local production builds, 14 December 2026. Decimal KB. Poster and atlas rows count the selected files on disk, excluding HTTP headers. The Lighthouse 13.8.0 scores and initial transfers below are the earlier static-artwork baseline. Browser checks after the motion changes sampled frame callbacks and repeat artwork requests separately.
+
+| Check | Target | Result |
+| --- | --- | --- |
+| Mobile poster plus motion | ≤250 KB | 134.6 KB with AVIF, 144.7 KB with WebP |
+| Desktop poster plus motion | ≤400 KB | 151.2 KB with AVIF, 170.2 KB with WebP |
+| Optional motion | ≤100 KB | 31.5 KB mobile, 39.0 KB desktop |
+| Initial page transfer | ≤1 MB | 499 KB mobile and 568 KB desktop |
+| Steady-state animation downloads | 0 KB | No new art requests in a seven-second stationary sample on each layout |
+| Frame rate | 30–60 fps | With all 13 effects running, the browser reported 60 Hz on desktop and 59 Hz in the mobile layout. The samples used simulated device hints. Frame callbacks approximate smoothness and do not measure a physical phone's GPU. |
+| Restored dashboard illustration requests | 0 KB | Component tests confirmed the guest tree never mounts. Confirm with a signed-in browser network trace during the pilot. |
+
+| Lighthouse profile | Performance | Accessibility | First contentful paint | Largest contentful paint |
+| --- | ---: | ---: | ---: | ---: |
+| Desktop, 1448 × 1086 | 100 | 100 | 0.2 s | 0.7 s |
+| Mobile, 390 × 844 | 92 | 100 | 0.8 s | 3.1 s |
+| 400 kbps, 400 ms latency, 4× CPU slowdown and reduced motion | 57 | 100 | 9.6 s | 11.8 s |
+
+The constrained cold load is still slow. Deferring the Arabic font on English pages and delaying lower illustrations reduced its largest paint from 17.2 to 11.8 seconds. Session restoration and application JavaScript still precede the guest screen. These measurements do not establish WCAG conformance, physical low-end device performance or live deployment speeds.
 
 ## Pilot smoke test
 

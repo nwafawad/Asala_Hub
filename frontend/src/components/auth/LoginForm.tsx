@@ -1,11 +1,12 @@
 'use client';
 
+import { BrandMark } from '@/components/BrandMark';
 import React, { useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { identities as db } from '@/lib/db';
 import { useI18n } from '@/context/I18nContext';
 import { useTheme } from 'next-themes';
-import { Layers, Lock, Mail, AlertCircle, CheckSquare, Square, LogIn, Languages, Sun, Moon } from 'lucide-react';
+import { Lock, Mail, AlertCircle, CheckSquare, Square, LogIn, Languages, Sun, Moon } from 'lucide-react';
 
 interface LoginFormProps {
   onSuccess: (role: 'student' | 'educator' | 'admin') => void;
@@ -51,7 +52,7 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
         if (result.error === 'OFFLINE_LOCKED') {
           setError(t.syncStatus.locked);
         } else if (result.error === 'ACCOUNT_SUSPENDED') {
-          setError('Your account has been suspended. Contact your administrator.');
+          setError(t.auth.suspended);
         } else {
           setError(result.error || t.auth.invalidCredentials);
         }
@@ -70,7 +71,7 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
         <button
           onClick={toggleLanguage}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer shadow-xs"
-          title="Switch Language"
+          title={t.actions.switchLanguage}
         >
           <Languages className="w-3.5 h-3.5 text-primary" />
           <span>{t.actions.switchLanguage}</span>
@@ -92,9 +93,7 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
       <div className="w-full max-w-md bg-card border border-border rounded-2xl shadow-xl p-8 flex flex-col gap-6 animate-in fade-in-0 zoom-in-95 duration-200">
         {/* Brand Header */}
         <div className="flex flex-col items-center text-center gap-2">
-          <div className="p-3 rounded-2xl bg-primary text-primary-foreground shadow-md">
-            <Layers className="w-8 h-8" />
-          </div>
+          <BrandMark className="h-16" />
           <h1 className="text-2xl font-bold font-heading text-foreground mt-2">
             {t.auth.loginTitle}
           </h1>
@@ -165,7 +164,7 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
               ) : (
                 <Square className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
               )}
-              <span>I agree to the Asala Hub Offline Data Policy & Terms</span>
+              <span>{t.auth.policy}</span>
             </button>
           </div>
 
