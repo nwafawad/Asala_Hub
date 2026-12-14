@@ -103,7 +103,7 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
 
         {/* Inline Non-Blocking Credential Error Alert */}
         {error && (
-          <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-medium flex items-center gap-2.5 animate-in slide-in-from-top-2">
+          <div role="alert" className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-medium flex items-center gap-2.5 animate-in slide-in-from-top-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
@@ -112,13 +112,15 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
         {/* Form Inputs */}
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-semibold text-foreground">
+            <label htmlFor="login-email" className="text-xs font-semibold text-foreground">
               {t.auth.emailLabel}
             </label>
             <div className="relative">
-              <Mail className="w-4 h-4 absolute left-3 rtl:left-auto rtl:right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+              <Mail className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
               <input
+                id="login-email"
                 type="email"
+                autoComplete="username"
                 required
                 dir="ltr"
                 value={email}
@@ -130,13 +132,15 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-semibold text-foreground">
+            <label htmlFor="login-password" className="text-xs font-semibold text-foreground">
               {t.auth.passwordLabel}
             </label>
             <div className="relative">
-              <Lock className="w-4 h-4 absolute left-3 rtl:left-auto rtl:right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+              <Lock className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
               <input
+                id="login-password"
                 type="password"
+                autoComplete="current-password"
                 required
                 dir="ltr"
                 value={password}
@@ -151,6 +155,8 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
           <div className="flex flex-col gap-2 pt-1 border-t border-border/60">
             <button
               type="button"
+              role="checkbox"
+              aria-checked={hasAcceptedConsent}
               onClick={() => setHasAcceptedConsent(!hasAcceptedConsent)}
               className="flex items-start gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer text-left"
             >
@@ -166,6 +172,8 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
           {/* Remember Me Checkbox */}
           <button
             type="button"
+            role="checkbox"
+            aria-checked={rememberMe}
             onClick={() => setRememberMe(!rememberMe)}
             className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer self-start"
           >
