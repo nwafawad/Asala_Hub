@@ -1,6 +1,6 @@
 'use client';
 
-import { readSubmissions } from '@/lib/offline';
+import { hasConfirmedGrade, readSubmissions } from '@/lib/offline';
 
 import React, { useState, useEffect } from 'react';
 import { db } from '@/lib/db';
@@ -52,7 +52,7 @@ export const PerformanceDashboard: React.FC = () => {
         const calculateAndSetStats = (currentEnrollments: typeof enrollments, currentSubs: typeof submissions, currentMods: typeof modules) => {
           if (!isMounted) return;
           const totalStudents = currentEnrollments.length;
-          const graded = currentSubs.filter(s => s.score !== undefined && s.score !== null);
+          const graded = currentSubs.filter(hasConfirmedGrade);
           const pending = currentSubs.length - graded.length;
 
           let aCount = 0, bCount = 0, cCount = 0, fCount = 0;

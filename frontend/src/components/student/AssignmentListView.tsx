@@ -112,7 +112,7 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
         }
 
         // 2. Background sync with server API if online (throttled & parallel)
-        if (typeof window !== 'undefined' && navigator.onLine) {
+        if (triggerRefresh === 0 && navigator.onLine) {
           await rehydrateStorage();
           if (isMounted) {
             const updatedSubs = await readSubmissions();

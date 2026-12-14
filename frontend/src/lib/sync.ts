@@ -29,9 +29,11 @@ export async function retryItem(store: AsalaHubDatabase, item: TransactionLogIte
   if (store === db) window.dispatchEvent(new Event(QUEUE_CHANGED));
 }
 
-function validReceipt(result: Outcome, payload: Payload) {
+function validReceipt(item: Entry, result: Outcome, payload: Payload) {
   if (result?.status !== 'accepted' || !Number.isSafeInteger(result.server_sequence) ||
       (result.server_sequence ?? 0) < 1) return false;
+  if (item.entityType.toLowerCase() === 'submission' && (item.schemaVersion ?? 2) >= 3 &&
+      (!Number.isSafeInteger(result.submission_version) || (result.submission_version ?? 0) < 1)) return false;
   const files = payload.attachments as SubmissionFileDTO[] | undefined;
   if (!files?.length) return true;
   return files.length === result.attachment_refs?.length &&
@@ -39,9 +41,11 @@ function validReceipt(result: Outcome, payload: Payload) {
 }
 
 async function record(store: AsalaHubDatabase, item: Entry, payload: Payload, result?: Outcome) {
-  const accepted = validReceipt(result, payload);
+  const accepted = validReceipt(item, result, payload);
   const rejected = result?.status === 'unsupported_schema_version' ||
     (result?.status === 'rejected' && !result.retryable);
+  const errorMessage = result?.status === 'unsupported_schema_version' ? 'upgrade' :
+    result?.status === 'accepted' ? 'unconfirmed' : result?.code ?? result?.status ?? 'unconfirmed';
   const retries = (item.retryCount || 0) + 1;
   const status = accepted ? 'synced' : rejected ? 'failed' : 'pending';
   const delay = Math.min(60000, 2000 * 2 ** Math.min(5, retries - 1) + Math.random() * 500);
@@ -54,8 +58,7 @@ async function record(store: AsalaHubDatabase, item: Entry, payload: Payload, re
     if (current?.offlineId !== item.offlineId || current.status !== 'pending') return;
     await store.transactionLogs.update(item.id, {
       status, serverSeqNum: accepted ? result!.server_sequence! : undefined,
-      errorMessage: accepted ? undefined : result?.status === 'unsupported_schema_version'
-        ? 'upgrade' : result?.code ?? result?.status ?? 'unconfirmed',
+      errorMessage: accepted ? undefined : errorMessage,
       nextRetryAt: status === 'pending' ? new Date(Date.now() + delay).toISOString() : undefined,
       retryCount: accepted ? 0 : retries,
     });

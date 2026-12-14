@@ -17,7 +17,7 @@ export function useDashboardData() {
   const [assignments, setAssignments] = useState<CachedModule[]>([]);
   const [recentLogs, setRecentLogs] = useState<TransactionLogItem[]>([]);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (localOnly = false) => {
     try {
       await seedInitialMockData();
       // 1. Instant Load from IndexedDB cache
@@ -44,7 +44,7 @@ export function useDashboardData() {
       });
 
       // 2. Background sync with backend API if online
-      if (typeof window !== 'undefined' && navigator.onLine) {
+      if (!localOnly && navigator.onLine) {
         try {
           await rehydrateStorage();
           // Re-fetch updated IndexedDB data for UI
@@ -74,7 +74,7 @@ export function useDashboardData() {
     loadData();
   }, [loadData]);
 
-  useStorageUpdateListener(loadData);
+  useStorageUpdateListener(useCallback(() => { void loadData(true); }, [loadData]));
 
   return {
     isLoading,
