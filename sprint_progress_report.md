@@ -1,5 +1,7 @@
 # Asala Hub — Sprint Progress Report
 
+> **Historical record.** This report is a snapshot of Sprints 1 to 3 (13 Jul to 2 Aug 2026). The frontend was restructured afterwards, so several file links below (for example `frontend/app/login`, `LayoutShell.tsx`, `StudentDashboard.tsx`) no longer exist. For the current code map see [docs/02-architecture.md](docs/02-architecture.md) and for open work see [docs/12-roadmap-and-known-gaps.md](docs/12-roadmap-and-known-gaps.md).
+
 **Date of Report:** July 29, 2026
 **Current Phase:** Sprint 3 (Grading Loop & UI Polish) 100% Completed
 
@@ -24,7 +26,7 @@ As of today (Wednesday, July 29, 2026), **Sprint 1 (Foundation)**, **Sprint 2 (O
 - [x] **Tue 7/14**: Auth: JWT register/login, bcrypt hashing, role field (**FR 5.1 / RBAC Auth Guards**)
 - [x] **Wed 7/15**: Course + Module CRUD (**FR 1.2 Offline Course Navigation**, **FR 5.1 Offline Lesson Compiling**); seed script
 - [x] **Thu 7/16**: Next.js scaffold (App Router + Tailwind CSS); layout shell with persistent Sync Status indicator
-- [x] **Fri 1/17**: Educator dashboard (**FR 5.1**) + student dashboard (**FR 1.2**), wired end to end
+- [x] **Fri 7/17**: Educator dashboard (**FR 5.1**) + student dashboard (**FR 1.2**), wired end to end
 - [x] **Sat 7/18**: PWA manifest + Workbox service worker registration — app-shell precache (**FR 1.1 Local Static Asset Caching**, **NFR 4 Lightweight Storage Footprint**)
 - [x] **Sun 7/19**: Sprint Review & Online Demo Flow
 
@@ -63,35 +65,35 @@ As of today (Wednesday, July 29, 2026), **Sprint 1 (Foundation)**, **Sprint 2 (O
 
 ### Backend Services
 *   **Infrastructure (Core Config, DB Connection, Security):**
-    *   Database Engine Setup: [database.py](file:///Users/nawafawad/Desktop/Asala_Hub/backend/app/core/database.py)
-    *   System Configurations: [config.py](file:///Users/nawafawad/Desktop/Asala_Hub/backend/app/core/config.py)
-    *   Security & JWT Cryptography: [security.py](file:///Users/nawafawad/Desktop/Asala_Hub/backend/app/core/security.py)
-    *   Auth Guards & Dependencies: [dependencies.py](file:///Users/nawafawad/Desktop/Asala_Hub/backend/app/core/dependencies.py)
-*   **Database Models Package:** [models/](file:///Users/nawafawad/Desktop/Asala_Hub/backend/app/models) (including `user.py`, `course.py`, `module.py`, `assignment.py`, `transaction.py`)
-*   **API Router Controllers:** [routers/](file:///Users/nawafawad/Desktop/Asala_Hub/backend/app/routers) (including `auth.py`, `courses.py`, `modules.py`)
-*   **Pydantic Validation Schemas:** [schemas/](file:///Users/nawafawad/Desktop/Asala_Hub/backend/app/schemas) (including `auth.py`, `courses.py`, `modules.py`)
-*   **Database CRUD Services:** [crud/](file:///Users/nawafawad/Desktop/Asala_Hub/backend/app/crud) (including `user.py`, `courses.py`, `modules.py`)
+    *   Database Engine Setup: [database.py](backend/app/core/database.py)
+    *   System Configurations: [config.py](backend/app/core/config.py)
+    *   Security & JWT Cryptography: [security.py](backend/app/core/security.py)
+    *   Auth Guards & Dependencies: [dependencies.py](backend/app/core/dependencies.py)
+*   **Database Models Package:** [models/](backend/app/models) (including `user.py`, `course.py`, `module.py`, `assignment.py`, `transaction.py`)
+*   **API Router Controllers:** [routers/](backend/app/routers) (including `auth.py`, `courses.py`, `modules.py`)
+*   **Pydantic Validation Schemas:** [schemas/](backend/app/schemas) (including `auth.py`, `courses.py`, `modules.py`)
+*   **Database CRUD Services:** [crud/](backend/app/crud) (including `user.py`, `courses.py`, `modules.py`)
 
 
 ### Frontend Client
-*   **Root Layout:** [layout.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/app/layout.tsx)
-*   **Layout Shell:** [LayoutShell.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/components/LayoutShell.tsx)
-*   **Web App Manifest:** [manifest.ts](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/app/manifest.ts)
-*   **SW Registration Component:** [ServiceWorkerRegister.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/components/ServiceWorkerRegister.tsx)
-*   **Connectivity context:** [connectivity-context.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/lib/connectivity-context.tsx)
-*   **API Client:** [api.ts](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/lib/api.ts)
-*   **Auth Context:** [auth-context.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/lib/auth-context.tsx)
-*   **Login Page:** [login/page.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/app/login/page.tsx)
-*   **Register Page:** [register/page.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/app/register/page.tsx)
-*   **Dashboard Router:** [dashboard/page.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/app/dashboard/page.tsx)
-*   **Home Redirect View:** [page.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/app/page.tsx)
-*   **Educator Dashboard:** [EducatorDashboard.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/components/EducatorDashboard.tsx)
-    *   [CourseOutline.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/components/educator/CourseOutline.tsx)
-    *   [ModuleEditor.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/components/educator/ModuleEditor.tsx)
-    *   [CourseConfig.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/components/educator/CourseConfig.tsx)
-    *   [ContentBlock.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/components/shared/ContentBlock.tsx)
-*   **Student Dashboard:** [StudentDashboard.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/components/StudentDashboard.tsx)
-    *   [CourseCatalog.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/components/student/CourseCatalog.tsx)
-    *   [CourseViewer.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/components/student/CourseViewer.tsx)
-    *   [LessonNav.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/components/student/LessonNav.tsx)
-    *   [LessonContent.tsx](file:///Users/nawafawad/Desktop/Asala_Hub/frontend/components/student/LessonContent.tsx)
+*   **Root Layout:** [layout.tsx](frontend/app/layout.tsx)
+*   **Layout Shell:** [LayoutShell.tsx](frontend/components/LayoutShell.tsx)
+*   **Web App Manifest:** [manifest.ts](frontend/app/manifest.ts)
+*   **SW Registration Component:** [ServiceWorkerRegister.tsx](frontend/components/ServiceWorkerRegister.tsx)
+*   **Connectivity context:** [connectivity-context.tsx](frontend/lib/connectivity-context.tsx)
+*   **API Client:** [api.ts](frontend/lib/api.ts)
+*   **Auth Context:** [auth-context.tsx](frontend/lib/auth-context.tsx)
+*   **Login Page:** [login/page.tsx](frontend/app/login/page.tsx)
+*   **Register Page:** [register/page.tsx](frontend/app/register/page.tsx)
+*   **Dashboard Router:** [dashboard/page.tsx](frontend/app/dashboard/page.tsx)
+*   **Home Redirect View:** [page.tsx](frontend/app/page.tsx)
+*   **Educator Dashboard:** [EducatorDashboard.tsx](frontend/components/EducatorDashboard.tsx)
+    *   [CourseOutline.tsx](frontend/components/educator/CourseOutline.tsx)
+    *   [ModuleEditor.tsx](frontend/components/educator/ModuleEditor.tsx)
+    *   [CourseConfig.tsx](frontend/components/educator/CourseConfig.tsx)
+    *   [ContentBlock.tsx](frontend/components/shared/ContentBlock.tsx)
+*   **Student Dashboard:** [StudentDashboard.tsx](frontend/components/StudentDashboard.tsx)
+    *   [CourseCatalog.tsx](frontend/components/student/CourseCatalog.tsx)
+    *   [CourseViewer.tsx](frontend/components/student/CourseViewer.tsx)
+    *   [LessonNav.tsx](frontend/components/student/LessonNav.tsx)
+    *   [LessonContent.tsx](frontend/components/student/LessonContent.tsx)

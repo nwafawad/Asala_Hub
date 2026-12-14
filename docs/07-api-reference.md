@@ -1,0 +1,120 @@
+# 07. API Reference
+
+Base URL: the backend origin, e.g. `http://localhost:8000`. **There is no `/api/v1` prefix**; paths below are exact. Interactive docs: `/docs` (Swagger) and `/redoc`, generated from the code and always authoritative.
+
+**Auth:** send `Authorization: Bearer <access_token>` or rely on the HttpOnly `access_token` cookie (cookie wins if both are present). Access tokens last 15 minutes; refresh with `POST /auth/refresh`.
+
+**Errors:** JSON `{"detail": "message"}`; validation errors are FastAPI's 422 array format. Common codes: 401 missing/expired token, 403 role or ownership, 404 not found (also for soft-deleted courses), 409 duplicate email.
+
+Legend for "Who": `any` = any authenticated user, `public` = no auth, `edu-owner` = educator who owns the parent course.
+
+## System
+
+| Method | Path | Who | Description |
+| :--- | :--- | :--- | :--- |
+| GET | `/health` | public | Liveness: `{"status": "ok"}`. Used by the client sync preflight |
+| GET | `/healthz` | public | Readiness: DB check + `last_backup` `{status: ok|stale|missing|invalid|error, timestamp, age_hours, stale, size_bytes}`. 503 if DB is down. Used by Docker health checks |
+| GET | `/uploads/...` | public | Static media files (`uploads/modules/{module_id}/original.ext`, `audio.mp3`) |
+
+## Auth (`backend/app/routers/auth.py`)
+
+| Method | Path | Who | Body | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| POST | `/auth/register` | public | `UserRegister {full_name, email, password, role=student, preferred_language="en", requires_guardian_consent=false, guardian_email?}` | 201 `TokenResponse {access_token, refresh_token, token_type}` + cookies. **Accepts any role, including `admin`** (gap S-1) |
+| POST | `/auth/login` | public | form-urlencoded `username` (email), `password` | `TokenResponse` + cookies. 401 bad credentials, 403 suspended |
+| POST | `/auth/refresh` | public | optional `{refresh_token}`; else `refresh_token` cookie | New token pair; old refresh token revoked. 401 if missing/expired/revoked |
+| POST | `/auth/logout` | public | optional `{refresh_token}` | Revokes the refresh token, clears cookies |
+| GET | `/auth/me` | any | | `UserRead {id, full_name, email, role, status, must_change_password, preferred_language, requires_guardian_consent, guardian_email, created_at, updated_at}` |
+| POST | `/auth/switch-role` | any | `{role}` | Persists the new role and reissues tokens. Blocks switching **to** admin unless already admin; **allows student → educator** (gap S-2) |
+
+Example login:
+
+```bash
+curl -s -X POST http://localhost:8000/auth/login \
+  -H 'Content-Type: application/x-www-form-urlencoded' \
+  -d 'username=admin@asalahub.org&password=AdminPassword123!'
+```
+
+## Courses (`routers/courses.py`)
+
+| Method | Path | Who | Body / query | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| POST | `/courses/` | educator | `CourseCreate {title (1-200), description (≤2000)}` | 201 `CourseRead` |
+| GET | `/courses/` | any | `skip=0`, `limit=100`, `educator_id?` | `CourseRead[]` (not deleted, newest first) |
+| GET | `/courses/{course_id}` | any | | `CourseReadWithModules` (includes full `ModuleRead[]`) |
+| PUT | `/courses/{course_id}` | edu-owner | `CourseUpdate {title?, description?}` | `CourseRead` |
+| DELETE | `/courses/{course_id}` | edu-owner | | 204; soft delete |
+
+`CourseRead`: `{id, title, description, educator_id, created_at, updated_at}`.
+
+## Modules (`routers/modules.py`)
+
+| Method | Path | Who | Body | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| POST | `/courses/{course_id}/modules` | edu-owner | `ModuleCreate` | 201 `ModuleRead` |
+| GET | `/courses/{course_id}/modules` | any | | `ModuleSyllabusRead[]` (no `content`, no schemas) ordered by `order_index` |
+| GET | `/courses/{course_id}/modules/{module_id}` | any | | `ModuleRead` |
+| PUT | `/courses/{course_id}/modules/{module_id}` | edu-owner | `ModuleUpdate` (all optional) | `ModuleRead` |
+| DELETE | `/courses/{course_id}/modules/{module_id}` | edu-owner | | 204; hard delete |
+| POST | `/courses/{course_id}/modules/{module_id}/media` | edu-owner | multipart `file` | 202 `{status: "processing", message, module_id, original_filename}`; background job fills `media_variants` |
+
+`ModuleCreate`: `title`, `title_ar?`, `content_type` (`text|reading|audio|video|quiz|assignment|pdf`), `content=""`, `order_index ≥ 0`, `duration_minutes=15`, `points=100`, `due_date?`, `media_url?`, `video_offline_text?`, `quiz_schema? {questions[{id, type, prompt, prompt_ar?, options?[{id, text, text_ar?, is_correct}], correct_answer?, points, explanation?}], passing_score_percentage=70, time_limit_minutes?, allow_retries=true}`, `assignment_schema? {instructions, instructions_ar?, allowed_file_types?, max_file_size_mb=10, rubric_criteria?}`.
+
+`ModuleRead` adds `id`, `course_id`, `media_variants {original, audio, summary}`, timestamps.
+
+Note: the `GET` list endpoint has `skip`/`limit` parameters but ignores them.
+
+## Assignments and grading (`routers/assignments.py`)
+
+| Method | Path | Who | Body | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| POST | `/courses/{course_id}/assignments` | edu-owner | `AssignmentCreate {title, description="", due_date}` | 201 `AssignmentRead` |
+| GET | `/courses/{course_id}/assignments` | any | `skip`, `limit` | `AssignmentRead[]` |
+| GET | `/courses/{course_id}/assignments/{assignment_id}` | any | | `AssignmentRead` |
+| PUT | `/courses/{course_id}/assignments/{assignment_id}` | edu-owner | `AssignmentUpdate` | `AssignmentRead` |
+| DELETE | `/courses/{course_id}/assignments/{assignment_id}` | edu-owner | | 204; cascades to submissions |
+| PUT | `/assignments/{assignment_id}/submissions/{submission_id}/grade` | edu-owner | `GradeUpdate {grade 0-100, feedback?}` | `SubmissionRead`. `feedback` is not persisted |
+| GET | `/assignments/my-submissions-stream` | any | | `text/event-stream`: `grade_update` events with `[{id, grade, updated_at}]` and `heartbeat` every 15 s |
+
+There is **no** REST endpoint to create a submission or list "my submissions"; submissions are written through `/sync`. The frontend calls `GET /assignments/my-submissions`, which returns 404 (gap G-2).
+
+`SubmissionRead`: `{id, assignment_id, student_id, content, submitted_at, sync_status, grade, version, is_deleted, created_at, updated_at}`.
+
+## Sync (`routers/sync.py`)
+
+| Method | Path | Who | Body | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| POST | `/sync` | any | `SyncBatchRequest`; may be gzip with `Content-Encoding: gzip` | 200 `SyncBatchResponse` |
+
+Full contract, semantics and examples: [06-sync-engine.md](06-sync-engine.md#wire-contract-backendappschemassyncpy).
+
+## Admin (`routers/admin.py`)
+
+All require role `admin` unless noted.
+
+| Method | Path | Body / query | Response |
+| :--- | :--- | :--- | :--- |
+| GET | `/admin/conflicts` | `skip`, `limit` | `ConflictSubmissionRead[]` (conflict, not resolved, not deleted) with assignment title and student name/email |
+| POST | `/admin/conflicts/{submission_id}/resolve` | `{strategy: keep_server|accept_client|manual_merge, content?, grade?, resolution_note?}` | `ConflictSubmissionRead`; 400 if not in unresolved conflict |
+| GET | `/admin/health` | | `{status, database, total_transaction_logs, unresolved_conflicts, max_server_sequence, users_count{role: n}}` |
+| GET | `/admin/dashboard-stats` | | `{total_students, total_educators, active_accounts, suspended_accounts, unresolved_conflicts, pending_sync_items, recent_audit_events[]}` |
+| POST | `/admin/users` | `{full_name, email, role=student, preferred_language, mode: generate|custom, custom_password?}` | 201 `{user, temporary_password, message}`; sets `must_change_password`; audit `account_created` |
+| POST | `/admin/users/bulk-import` | multipart `file` (CSV with `full_name`, `email`, optional `role`, `preferred_language`/`language`) | `{total_rows, success_count, skipped_count, created_users[{..., temporary_password}], errors[{row_number, email, reason}], message}`; audit `bulk_accounts_created` |
+| GET | `/admin/users` | `skip`, `limit`, `role?`, `status?`, `search?` | `AdminUserRead[]` with `course_count`, `submission_count`, `pending_sync_count` |
+| GET | `/admin/users/{user_id}` | | `AdminUserDetail` (+ `courses`, `recent_submissions`, `active_session_count`) |
+| POST | `/admin/users/{user_id}/reset-password` | `{mode: generate|custom, custom_password?}` | `{success, temporary_password?, message}`; revokes sessions; audit `password_reset` |
+| POST | `/admin/users/{user_id}/suspend` | | `{success, had_unsynced_work, message}`; revokes sessions; audit `account_suspended` |
+| POST | `/admin/users/{user_id}/reactivate` | | `{status: "active", message}`; audit `account_reactivated` |
+| POST | `/admin/users/{user_id}/force-logout` | | `{status: "logged_out", message}`; audit `force_logout` |
+| GET | `/admin/audit-events` | `limit=50` | `AuditEventRead[]` newest first |
+| POST | `/admin/consent/guardian-notify` | **educator** role; `{student_id, guardian_email, consent_notes?}` | Logs only, no email is sent (stub) |
+
+Note: several docstrings say "Requires elevated admin re-auth"; no re-auth is enforced server-side (only the client asks for it).
+
+## Adding an endpoint
+
+1. Pydantic schemas in `backend/app/schemas/<area>.py` (separate `Create`, `Update`, `Read`).
+2. Data access in `backend/app/crud/<area>.py`, business logic in `services/` if multi-step.
+3. Route in `backend/app/routers/<area>.py` with an explicit `response_model`, `status_code` and a guard (`require_role`, `get_valid_course_for_educator`, `require_admin`).
+4. Tests in `backend/tests/test_<area>.py` using the fixtures in `conftest.py`.
+5. Update this file and, if the frontend uses it, the DTO types in `frontend/src/types/api.ts` and the mapper in `frontend/src/lib/mappers.ts`.

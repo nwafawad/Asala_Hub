@@ -1,0 +1,151 @@
+# 04. Backend (FastAPI)
+
+Location: `backend/`. Python 3.11, FastAPI, SQLModel/SQLAlchemy 2.0, Pydantic v2, Alembic, PostgreSQL 16. Entry point `app.main:app`.
+
+## Commands
+
+```bash
+cd backend
+python3.11 -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
+# Until requirements are pinned (gap D-1), also run:
+pip install "sqlmodel==0.0.24" "sqlalchemy<2.1" "fastapi<0.116"
+
+export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/asalahub
+export JWT_SECRET_KEY=dev-only-secret
+alembic upgrade head
+python -m app.scripts.seed_admin          # creates admin@asalahub.org
+uvicorn app.main:app --reload --port 8000 # Swagger UI at /docs
+
+PYTHONPATH=. pytest -q                     # 43 tests, in-memory SQLite
+```
+
+## Layering
+
+```mermaid
+flowchart TB
+    R["routers/*<br/>HTTP shape, Depends() guards"] --> S["services/*<br/>business workflows"]
+    R --> C["crud/*<br/>data access"]
+    S --> C
+    C --> M["models/*<br/>SQLModel tables"]
+    S --> M
+    R -. DTOs .-> SC["schemas/*<br/>Pydantic models"]
+    S -. DTOs .-> SC
+    CORE["core/<br/>config · database · security · dependencies · middleware · exceptions"] --- R & S & C
+```
+
+Rules of thumb used in the codebase:
+
+- **Routers** validate input with schemas, resolve the user and resource with dependencies, call a service or CRUD function, and return a schema. No raw SQL.
+- **Services** hold multi-step logic (`auth_service`, `sync_service`, `media_service`, `campus_sync_service`).
+- **CRUD** modules are pure data access with a `commit: bool = True` parameter so callers can compose transactions.
+- Raise `DomainException` subclasses (`ResourceNotFoundError`, `PermissionDeniedError`, `ResourceConflictError`, `AuthenticationError`) instead of `HTTPException`; the global handler in `core/exceptions.py` turns them into `{"detail": message}`.
+
+## Application startup (`app/main.py`)
+
+1. `lifespan` creates `MEDIA_UPLOAD_DIR` and `backups/`; if `CAMPUS_MODE` is true, starts `run_campus_sync_loop()` as an asyncio task and cancels it on shutdown.
+2. Registers `DomainException` handler.
+3. Middleware (outermost last added): CORS → security headers + access log → gzip request decompression → `GZipMiddleware(minimum_size=500)`.
+4. `GET /health` (liveness) and `GET /healthz` (DB `SELECT 1` + backup freshness).
+5. Includes routers: `auth`, `courses`, `modules`, `assignments`, `sync`, `admin`. **No `/api/v1` prefix.**
+6. Mounts `StaticFiles` at `/uploads` (module media).
+
+In Docker, `entrypoint.sh` first waits up to 30 s for Postgres, runs `alembic upgrade head`, optionally runs `seed_admin` when `AUTO_SEED=true`, then `exec`s the command (`uvicorn ... --port ${PORT:-8000}`; prod Compose overrides with `--workers 4`).
+
+## Configuration (`app/core/config.py`)
+
+| Setting | Default | Purpose |
+| :--- | :--- | :--- |
+| `ENVIRONMENT` | `development` | `production`/`prod` forces Secure cookies |
+| `DATABASE_URL` | `postgresql://postgres:postgres@db:5432/asalahub` | `postgres://` is normalised to `postgresql://`; `sqlite...` disables pooling |
+| `ALLOWED_HOSTS` | `http://localhost:3000,http://127.0.0.1:3000` | CORS origins, comma-separated. `*` switches to `allow_origin_regex=https://.*`; otherwise `https://*.vercel.app` is always allowed too |
+| `JWT_SECRET_KEY` | `CHANGE-ME-IN-PRODUCTION-DEFAULT-SECRET-KEY` | HS256 signing key |
+| `JWT_ALGORITHM` | `HS256` | |
+| `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | `15` | |
+| `JWT_REFRESH_TOKEN_EXPIRE_DAYS` | `7` | |
+| `POOL_SIZE` / `MAX_OVERFLOW` / `POOL_RECYCLE` / `POOL_TIMEOUT` / `POOL_PRE_PING` | 20 / 10 / 1800 / 30 / true | SQLAlchemy pool |
+| `COOKIE_MAX_AGE`, `COOKIE_SECURE`, `COOKIE_SAMESITE` | 7 days, false, `lax` | Auth cookies |
+| `CAMPUS_MODE` | false | Enables upstream push loop |
+| `CLOUD_SYNC_ENDPOINT` | `http://localhost:8000/sync` | Where a campus node pushes |
+| `CAMPUS_SERVICE_ACCOUNT_TOKEN` | empty | Bearer token for the cloud; if empty a self-signed admin JWT for UUID `...0001` is minted |
+| `CAMPUS_SYNC_INTERVAL_SECONDS` / `_BATCH_SIZE` / `_MAX_RETRIES` | 30 / 50 / 3 | Push loop tuning |
+| `MEDIA_UPLOAD_DIR` | `uploads` | Media storage root |
+| `MEDIA_STORAGE_BACKEND` | `local` | Declared but unused |
+| `BACKUP_STATUS_FILE` | `backups/last_backup_status.json` | Falls back to `/backups/last_backup_status.json` |
+
+Only a subset of these are passed by the Compose files (see [08-deployment.md](08-deployment.md#environment-variables)). Others must be added to the `environment:` block or a `.env` inside the backend working directory.
+
+## Authentication and RBAC (`core/security.py`, `core/dependencies.py`)
+
+- `get_token_from_request`: token from the `access_token` cookie **or** the `Authorization: Bearer` header (cookie wins).
+- `get_current_user_claims`: decodes the JWT (`sub`, `role`, `iat`, `exp`) without hitting the DB.
+- `get_current_user`: loads the `User` row. It does **not** check `status == suspended` (gap S-3).
+- `require_role(*roles)` / `RoleChecker`: 403 unless the DB role is in the list. `require_admin` is `require_role(admin)`.
+- `get_valid_course`, `get_valid_course_for_educator`: 404 for missing or soft-deleted courses; 403 if the educator is not the owner.
+- Ownership of modules/assignments is checked in the router helpers `_get_module_or_raise` and `_get_assignment_or_raise`.
+
+Full flow and the token lifecycle: [09-security.md](09-security.md).
+
+## Routers
+
+| Router | Prefix | Highlights |
+| :--- | :--- | :--- |
+| `routers/auth.py` | `/auth` | register, login (OAuth2 form), refresh (rotation), logout (revoke), me, switch-role |
+| `routers/courses.py` | `/courses` | Educator CRUD on own courses; list/get for any authenticated user; delete is **soft** |
+| `routers/modules.py` | `/courses/{course_id}/modules` | Educator CRUD; syllabus list; `POST .../{module_id}/media` multipart upload + background transcoding; delete is hard |
+| `routers/assignments.py` | none (paths start `/courses/...` and `/assignments/...`) | Assignment CRUD under a course; `PUT /assignments/{aid}/submissions/{sid}/grade`; SSE `GET /assignments/my-submissions-stream` |
+| `routers/sync.py` | `/sync` | `POST /sync` batch processor, telemetry background task |
+| `routers/admin.py` | `/admin` | Conflicts, health, dashboard stats, user lifecycle, CSV import, audit events, guardian-consent stub |
+
+Endpoint-by-endpoint reference: [07-api-reference.md](07-api-reference.md).
+
+## Services
+
+### `services/auth_service.py`
+`register_new_user`, `authenticate_user` (constant-time-ish via dummy bcrypt hash; blocks `suspended`), `refresh_tokens` (revokes old refresh token, issues a new pair, logs reuse of revoked tokens), `logout_user`, and the shared `_issue_tokens_and_session` that writes the `RefreshToken` row and sets both cookies.
+
+### `services/sync_service.py`
+The offline sync engine: schema-version gate, LRU + DB idempotency, block allocation of server sequence numbers, per-transaction savepoints, BR-4 grade rules, BR-6 three-way merge, course/module/assignment upserts. Documented in depth in [06-sync-engine.md](06-sync-engine.md).
+
+### `services/media_service.py`
+`save_uploaded_file_chunked` (1 MB copy chunks) → `process_media_transcoding` (FastAPI `BackgroundTasks`): runs `ffmpeg -vn -acodec libmp3lame -ab 64k -ar 22050 -ac 1` with a 60 s timeout, writes `uploads/modules/{id}/audio.mp3`, generates a **placeholder** text summary string, stores `{"original", "audio", "summary"}` in `Module.media_variants`. If FFmpeg is missing or fails, it writes the bytes `AUDIO_TRACK_PLACEHOLDER` as the MP3 and still reports success. The backend Dockerfile does **not** install FFmpeg. Status: prototype (FR 4.1/4.2 partial).
+
+### `services/campus_sync_service.py`
+Background loop for on-campus nodes: every `CAMPUS_SYNC_INTERVAL_SECONDS`, select up to 50 `TransactionLog` rows with `synced_at IS NULL`, post them as a `SyncBatchRequest` to `CLOUD_SYNC_ENDPOINT` with exponential backoff (0.5 s, 1 s, ...), and mark accepted ones `synced_at=now`. See the known issue in [06-sync-engine.md](06-sync-engine.md#campus-mode-cloud-push).
+
+## Middleware (`core/middleware.py`)
+
+| Middleware | Behaviour |
+| :--- | :--- |
+| `gzip_request_decompression_middleware` | If `Content-Encoding: gzip`, replaces the request body with the decompressed bytes. Errors are logged and the raw body is passed on |
+| `security_and_logging_middleware` | Adds `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, HSTS, `Referrer-Policy`, `Permissions-Policy`; logs `[METHOD] path -> status (ms)` |
+| `setup_cors` | `allow_credentials=True`, all methods and headers; origins from `ALLOWED_HOSTS` plus `*.vercel.app` (or any `https://` origin if `*` is present) |
+| `GZipMiddleware` | Compresses responses ≥ 500 bytes |
+
+## Server-Sent Events
+
+`GET /assignments/my-submissions-stream` returns `text/event-stream`. Every 15 s it queries the current user's submissions with a non-null grade updated since the last check, emits `event: grade_update` with `[{id, grade, updated_at}]`, and always emits `event: heartbeat`. It reuses the request's sync DB session for the lifetime of the stream, which holds a pool connection per connected student; with `POOL_SIZE=20 + MAX_OVERFLOW=10` per worker that caps concurrent streams. The frontend does not consume this stream yet (gap G-2).
+
+## Migrations
+
+Linear Alembic history in `backend/alembic/versions/`:
+
+| Order | Revision | Change |
+| :--- | :--- | :--- |
+| 1 | `16da51baf570` | Initial schema |
+| 2 | `b2b899c8275e` | Indexes and optimisations |
+| 3 | `c1f92e34567a` | `transactionlog.schema_version` |
+| 4 | `d2e83f45678b` | `transactionlog.server_sequence` + `tx_log_server_seq` |
+| 5 | `467567e12720` | Course `version`, `is_deleted` |
+| 6 | `e3f94a56789c` | Guardian consent fields on user |
+| 7 | `f4a05b67890d` | Admin fields (`status`, `must_change_password`) and `adminauditevent` table |
+| 8 | `g5b16c78901e` | `transactionlog.action` |
+| 9 | `h6c27d89012f` | Rich module fields (`title_ar`, quiz/assignment schema, media variants, ...) |
+
+To add one: change the model, then `alembic revision --autogenerate -m "..."`, review the generated file (autogenerate misses sequences and enum changes), and test `alembic upgrade head` against a real Postgres. Tests use `SQLModel.metadata.create_all` and therefore do **not** exercise migrations.
+
+Note: `scripts/seed_admin.py` also calls `SQLModel.metadata.create_all(engine)`, which can create tables outside Alembic's knowledge if run against an empty DB before migrations.
+
+## Seeding
+
+`python -m app.scripts.seed_admin` creates one admin from `ADMIN_EMAIL` (default `admin@asalahub.org`) and `ADMIN_PASSWORD` (default `AdminPassword123!`) if it does not exist. It does **not** create demo educators or students, despite its docstring and older README text. Create those through the admin console or `POST /admin/users`.

@@ -1,5 +1,7 @@
 # Asala Hub — Disaster Recovery & Backup Operating Procedures
 
+> **Note (Dec 2026):** requirement IDs in this document predate SRS v3.0. "NFR-16" here corresponds to **FR 7.1 Automated Database Backup** in SRS v3.0. See [11-requirements-traceability.md](11-requirements-traceability.md) and the operations overview in [08-deployment.md](08-deployment.md#backups-and-health).
+
 ## 1. Executive Summary & Traceability Objectives
 
 This document establishes the official Disaster Recovery (DR) standard operating procedures for **Asala Hub**, traced directly to **SRS §2.5** (*Offline Intranet Communication*), **SRS §3.4** (*Communications Interfaces*), **NFR 1** (*Local Offline Data Security*), and **NFR 7** (*Multi-Environment Dockerization*). The system architecture is designed to meet strict non-functional recovery requirements across both Cloud and On-Campus edge deployments.
