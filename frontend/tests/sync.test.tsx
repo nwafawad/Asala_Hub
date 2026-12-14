@@ -1,9 +1,10 @@
 import React, { act } from 'react';
 import { create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { activateAccount, db, identities, type CachedSubmission, type TransactionLogItem } from '@/lib/db';
+import Dexie from 'dexie';
+import { activateAccount, AsalaHubDatabase, db, identities, type CachedSubmission, type TransactionLogItem } from '@/lib/db';
 import { setInMemoryKey, zeroKey } from '@/lib/crypto';
-import { canPrintReceipt, enqueue, queueSubmission, readSubmissions, saveDraft, submissionId, unseal } from '@/lib/offline';
+import { canPrintReceipt, enqueue, openSubmissionForEditing, queueSubmission, readSubmissions, saveDraft, submissionId, unseal } from '@/lib/offline';
 import { nextDue, retryItem, syncPage } from '@/lib/sync';
 import { rehydrateStorage } from '@/lib/rehydrate';
 import { dictionary } from '@/lib/dictionary';
@@ -272,7 +273,9 @@ it('reopens a draft, keeps A’s offline work out of B’s session and drains au
     const requests = post.mock.calls.filter(([p]) => p === '/sync');
     expect(requests).toHaveLength(1);
     expect(requests[0][1].actor_id).toBe(first);
-    expect(requests[0][1].transactions[0].payload.content).toBe('private answer');
+    expect(requests[0][1].transactions[0]).toMatchObject({
+      schema_version: 3, payload: { content: 'private answer', version: 0 },
+    });
     expect((await readSubmissions())[0].syncStatus).toBe('synced');
     expect(localStorage.getItem('asala_token')).toBeNull();
     await act(async () => { await enqueue(db, item()); });
@@ -284,3 +287,121 @@ it('reopens a draft, keeps A’s offline work out of B’s session and drains au
     await act(async () => root.unmount());
   }
 }, 15000);
+
+
+it('sends the reviewed revision on an edit and retains old transaction versions', async () => {
+  const sub = submission();
+  await queueSubmission(db, sub);
+  await syncPage(db);
+  const reviewed = (await readSubmissions())[0];
+  expect(reviewed.version).toBe(1);
+  await queueSubmission(db, { ...reviewed, content: 'edited' });
+  await syncPage(db);
+  expect(post.mock.calls[1][1].transactions[0]).toMatchObject({
+    schema_version: 3, payload: { content: 'edited', version: 1 },
+  });
+
+  const old = item();
+  await enqueue(db, old);
+  await db.transactionLogs.where('offlineId').equals(old.offlineId).modify({ schemaVersion: 2 });
+  await syncPage(db);
+  expect(post.mock.calls[2][1].transactions[0].schema_version).toBe(2);
+});
+
+it.each([1, 2, undefined])('preserves schema %s on retry but lets a failed first attempt start fresh', async schemaVersion => {
+  const sub = { ...submission(), version: 1 };
+  await queueSubmission(db, sub);
+  const [log] = await db.transactionLogs.toArray();
+  await db.transactionLogs.update(log.id!, { schemaVersion });
+  const reopen = async () => openSubmissionForEditing(db, (await db.cachedSubmissions.get(sub.id))!);
+  expect((await reopen()).version).toBe(1);
+
+  const failure = { data: { results: [{ transaction_id: log.offlineId, status: 'rejected', code: 'invalid' }] } };
+  post.mockResolvedValueOnce(failure).mockResolvedValueOnce(failure);
+  await syncPage(db);
+  expect(await reopen()).toMatchObject({ version: 0, content: sub.content });
+  await retryItem(db, log);
+  await syncPage(db);
+  expect(post.mock.calls[1][1].transactions[0]).toEqual(post.mock.calls[0][1].transactions[0]);
+  expect(post.mock.calls[1][1].transactions[0]).toMatchObject({
+    transaction_id: log.offlineId, schema_version: schemaVersion ?? 2, payload: { version: 1 },
+  });
+
+  await queueSubmission(db, { ...await reopen(), content: 'corrected' });
+  await syncPage(db);
+  const fresh = post.mock.calls[2][1].transactions[0];
+  expect(fresh.transaction_id).not.toBe(log.offlineId);
+  expect(fresh).toMatchObject({ schema_version: 3, payload: { version: 0, content: 'corrected' } });
+  expect((await db.transactionLogs.get(log.id!))?.payload).toEqual(log.payload);
+});
+
+it.each(['earlier receipt', 'conflict', 'v3 edit'])('keeps the reviewed version after a failed edit with %s', async kind => {
+  const sub = { ...submission(), version: 1 };
+  if (kind === 'earlier receipt') {
+    await queueSubmission(db, { ...sub, version: 0 });
+    await syncPage(db);
+  }
+  await queueSubmission(db, { ...sub, content: 'edit' });
+  const log = (await db.transactionLogs.orderBy('id').last())!;
+  if (kind !== 'v3 edit') await db.transactionLogs.update(log.id!, { schemaVersion: 2 });
+  const rejection = kind === 'conflict'
+    ? { code: 'version_conflict', server_content: 'server text', submission_version: 1 }
+    : { code: 'invalid' };
+  post.mockResolvedValueOnce({ data: { results: [{ transaction_id: log.offlineId, status: 'rejected', ...rejection }] } });
+  await syncPage(db);
+  const row = (await db.cachedSubmissions.get(sub.id))!;
+  expect(await openSubmissionForEditing(db, row)).toMatchObject({ version: 1, content: 'edit', syncStatus: 'failed' });
+});
+
+it('upgrades ambiguous v8 drafts conservatively without reclassifying confirmed work', async () => {
+  const owner = crypto.randomUUID();
+  const old = new Dexie('AsalaHubDB:' + owner);
+  old.version(8).stores({
+    cachedSubmissions: 'id, assignmentId, studentName, syncStatus, serverSeqNum, [assignmentId+syncStatus]',
+  });
+  await old.table('cachedSubmissions').bulkPut([
+    { id: 'draft', syncStatus: 'draft', version: 1 },
+    { id: 'reviewed', syncStatus: 'draft', version: 2 },
+    { id: 'queued', syncStatus: 'pending', version: 1 },
+    { id: 'accepted', syncStatus: 'synced', version: 1 },
+  ]);
+  old.close();
+  const upgraded = new AsalaHubDatabase(owner);
+  try {
+    const rows = await upgraded.cachedSubmissions.toArray();
+    expect(Object.fromEntries(rows.map(row => [row.id, row.version])))
+      .toEqual({ draft: 0, reviewed: 2, queued: 1, accepted: 1 });
+  } finally {
+    await upgraded.delete();
+  }
+});
+
+it('retains the original receipt when only a grade changes, and drops it on changed work', async () => {
+  const sub = submission();
+  sub.attachments = [{ name: 'essay', type: 'text/plain', size: 3, arrayBuffer: new Uint8Array([1, 2, 3]).buffer }];
+  await queueSubmission(db, sub);
+  await syncPage(db);
+  expect(canPrintReceipt((await readSubmissions())[0])).toBe(true);
+  const refresh = async (version: number, bytes: string) => {
+    const row = { id: sub.id, assignment_id: sub.assignmentId, content: sub.content, version,
+      submitted_at: sub.submittedAt.slice(0, -1), grade: 85, sync_status: 'synced',
+      attachments: [{ name: 'essay', type: 'text/plain', size: 3, data: bytes }] };
+    get.mockImplementation(async path => ({ data: path === '/assignments/my-submissions' ? [row] : [] }));
+    await rehydrateStorage(true);
+  };
+  await refresh(2, 'AQID');
+  expect((await readSubmissions())[0]).toMatchObject({ score: 85, version: 2, serverSeqNum: 18 });
+  await refresh(3, 'AQIE');
+  expect(canPrintReceipt((await readSubmissions())[0])).toBe(false);
+});
+
+it('keeps the receipt when the server merges text in the acknowledged revision', async () => {
+  const sub = submission();
+  await queueSubmission(db, sub);
+  await syncPage(db);
+  const row = { id: sub.id, assignment_id: sub.assignmentId, content: 'merged answer', version: 1,
+    submitted_at: sub.submittedAt, sync_status: 'synced', attachments: [] };
+  get.mockImplementation(async path => ({ data: path === '/assignments/my-submissions' ? [row] : [] }));
+  await rehydrateStorage(true);
+  expect((await readSubmissions())[0]).toMatchObject({ content: row.content, serverSeqNum: 18 });
+});

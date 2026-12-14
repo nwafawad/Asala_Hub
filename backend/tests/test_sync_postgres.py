@@ -164,3 +164,36 @@ def test_migration_refuses_duplicates_and_preserves_existing_work(pg):
         assert session.get(TransactionLog, first).server_sequence == 900
         assert session.get(TransactionLog, second).server_sequence == 901
         assert ServerSequenceGenerator(session).next() > 901
+
+
+def test_two_devices_create_only_and_replay(pg):
+    """Two devices can independently submit the first draft before a row exists."""
+    educator, student, cid, aid, sid = (uuid4() for _ in range(5))
+    with Session(pg) as session:
+        for uid, role in ((educator, UserRole.educator), (student, UserRole.student)):
+            session.add(User(id=uid, full_name="Test", email=f"{uid}@example.org",
+                             role=role, password_hash="disabled"))
+        session.commit()
+    assert apply(pg, educator,
+                 tx("course", cid, "UPDATE_COURSE", title="Course"),
+                 tx("assignment", aid, "CREATE_ASSIGNMENT", courseId=str(cid), title="Work")).synced_count == 2
+
+    barrier = Barrier(2)
+
+    def submit(text):
+        event = {**answer(aid, sid, text, version=0), "schema_version": 3}
+        barrier.wait(5)
+        result = apply(pg, student, event)
+        assert apply(pg, student, event) == result
+        return text, result.results[0]
+
+    with ThreadPoolExecutor(2) as pool:
+        outcomes = list(pool.map(submit, ["First", "Second"]))
+    assert sorted(r.status for _, r in outcomes) == ["accepted", "rejected"]
+    accepted = next(text for text, r in outcomes if r.status == "accepted")
+    rejected, receipt = next((text, r) for text, r in outcomes if r.status == "rejected")
+    assert receipt.code == "version_conflict" and receipt.server_content == accepted
+    with Session(pg) as session:
+        row = session.get(Submission, sid)
+        assert row.version == 1 and row.content == accepted
+        assert row.conflict_payload["content"] == rejected

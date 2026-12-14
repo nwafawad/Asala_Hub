@@ -124,7 +124,8 @@ def test_conflict_only_committed_and_resolvable(client, session, student_token_h
             assert row.sync_status == SyncStatus.conflict and row.resolution_status is None
             assert row.conflict_payload["content"] == text
         resolved = client.post(f"/admin/conflicts/{sid}/resolve", headers=admin_token_headers,
-                               json={"strategy": "accept_client"})
+                               json={"strategy": "accept_client",
+                                     "conflict_transaction_id": result["transaction_id"]})
         assert resolved.status_code == 200 and resolved.json()["content"] == text
 
 

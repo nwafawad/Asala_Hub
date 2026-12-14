@@ -4,7 +4,7 @@ from app.models.auth import RefreshToken
 from app.models.backup import BackupStatus
 from app.models.course import Course
 from app.models.module import Module, ContentType
-from app.models.assignment import Assignment, Submission, SyncStatus
+from app.models.assignment import Assignment, Submission, SubmissionConflict, SyncStatus
 from app.models.transaction import TransactionLog
 from app.models.audit import AdminAuditEvent, AdminActionType
 
@@ -23,6 +23,7 @@ __all__ = [
     "ContentType",
     "Assignment",
     "Submission",
+    "SubmissionConflict",
     "SyncStatus",
     "TransactionLog",
     "AdminAuditEvent",

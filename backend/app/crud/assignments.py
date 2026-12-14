@@ -4,10 +4,10 @@ import uuid
 from typing import List, Optional
 from sqlmodel import Session, select, col
 from sqlalchemy.orm import contains_eager, joinedload
-from app.models import Assignment, Course, Submission, SyncStatus
+from app.models import Assignment, Course, Submission
 from app.services import curriculum_service
 from app.models.base import get_naive_utc_now
-from app.schemas.assignments import AssignmentCreate, AssignmentUpdate, GradeUpdate
+from app.schemas.assignments import AssignmentCreate, AssignmentUpdate
 
 
 def create_assignment(
@@ -80,40 +80,6 @@ def delete_assignment(session: Session, db_assignment: Assignment, commit: bool 
     curriculum_service.remove_item(session, db_assignment)
     if commit:
         session.commit()
-
-
-def get_submission_by_id_and_assignment(
-    session: Session, submission_id: uuid.UUID, assignment_id: uuid.UUID, load_assignment_course: bool = False
-) -> Optional[Submission]:
-    """
-    Retrieve a non-deleted submission by ID and assignment ID.
-    Optionally loads the assignment and parent course eagerly.
-    """
-    query = select(Submission).where(
-        col(Submission.id) == submission_id,
-        col(Submission.assignment_id) == assignment_id,
-        col(Submission.is_deleted) == False
-    )
-    if load_assignment_course:
-        query = query.options(joinedload(getattr(Submission, "assignment")).joinedload(getattr(Assignment, "course")))
-    return session.exec(query.with_for_update(of=Submission).execution_options(populate_existing=True)).first()
-
-
-def update_submission_grade(
-    session: Session, db_submission: Submission, grade_in: GradeUpdate, commit: bool = True
-) -> Submission:
-    """
-    Assign or update a grade on a student submission.
-    """
-    db_submission.grade = grade_in.grade
-    db_submission.feedback = grade_in.feedback
-    db_submission.sync_status = SyncStatus.synced
-    db_submission.updated_at = get_naive_utc_now()
-    session.add(db_submission)
-    if commit:
-        session.commit()
-        session.refresh(db_submission)
-    return db_submission
 
 
 def get_submissions_by_assignment(

@@ -20,7 +20,7 @@ Status legend: ✅ implemented and tested · 🟡 implemented with known gaps ·
 | FR 5.1 | Offline curriculum authoring | High | `/sync`, module mirrors | `CourseBuilder.tsx` | `test_sync_postgres.py`, `test_sync_integrity.py` | 🟡 | Owner checks and shared assignment UUIDs. Media upload remains separate. |
 | FR 5.2 | Offline grading and student SSE | High | Grade sync, metadata and batch reads under `/assignments/my-submissions` | `SubmissionGrader.tsx`, `GradeBook.tsx`, `SyncContext.tsx` | `test_sync_integrity.py`, `test_sync_postgres.py`, `test_submission_polling.py`, `submissionPolling.test.ts` | 🟡 | The grader validates scores. Students receive grades and feedback by checking metadata every 30 seconds and fetching changed work. |
 | FR 6.1 | Account creation, CSV import, password reset, suspension, reactivation and forced logout | High | `routers/admin.py`, `crud/admin.py` | `components/admin/*`, `useAdminApi.ts` | `test_admin_user_management.py` | 🟡 | Account changes require server confirmation. Suspension blocks protected requests and refresh. |
-| FR 6.2 | Conflict list/resolve and audit trail review | Medium | `/admin/conflicts*`, `/admin/audit-events` | `AdminDashboardView.tsx` | `test_admin.py` | 🟡 | No conflict-resolution screen found in the admin UI; resolutions not audit-logged |
+| FR 6.2 | Conflict list/resolve and audit trail review | Medium | `/admin/conflicts*`, `/admin/audit-events` | `AdminDashboardView.tsx` | `test_admin.py`, `test_submission_revisions.py` | 🟡 | Decisions match the reviewed transaction. The admin UI still lacks a conflict screen and resolutions have no separate audit event. |
 | FR 7.1 | Daily `pg_dump`, retention, file or external receipt freshness | High | `/healthz`, `scripts/backup.sh`, `scripts/restore.sh` | Monitor `/healthz` outside the admin console | `test_backup_health.py` | 🟡 | Compose runs daily. Hosted deployments need a scheduled external runner and monitoring (B-1). |
 | FR 7.2 | Campus push | Medium | `campus_sync_service.py`, `POST /sync/campus` | n/a | `test_campus_sync.py` | 🟡 | Separate local and cloud test databases. Live paired deployment remains unverified. |
 
@@ -42,7 +42,7 @@ Status legend: ✅ implemented and tested · 🟡 implemented with known gaps ·
 | :--- | :---: | :--- |
 | Client memory under 256 MB (§2.5) | ⚪ | Not measured; audio buffers stored in IndexedDB as `ArrayBuffer` |
 | IndexedDB up to 50 MB (§6.1) | 🟡 | `StorageContext.tsx` uses a 500 MB budget cap for [warnings](03-frontend.md#storage-warnings-and-local-data). It does not enforce a 50 MB allocation limit. |
-| 8 server tables (§6.1) | 🟡 | The [data model](05-data-model.md) has nine application tables including `backup_status` for external backup receipts (G-16). |
+| 8 server tables (§6.1) | 🟡 | The [data model](05-data-model.md) has ten application tables including `backup_status` and `submissionconflict` (G-16). |
 | WCAG AA | ⚪ | [Landing checks](10-testing.md#landing-page-checks) cover a subset of interactions. Keyboard access and focus management gaps remain (P-15). |
 | Documentation in English and Arabic | 🔴 | Docs are English only |
 | Creative Marketplace / Portfolio | n/a | Descoped in v3.0. Nothing in code; keep it that way unless re-scoped |

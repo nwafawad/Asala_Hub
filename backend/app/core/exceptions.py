@@ -20,6 +20,16 @@ class DomainException(Exception):
         super().__init__(message)
 
 
+class MutationRejected(DomainException):
+    """One domain decision with both a REST status and a sync outcome."""
+
+    def __init__(self, message: str, code: str = "invalid", retryable: bool = False,
+                 status_code: int = status.HTTP_400_BAD_REQUEST):
+        super().__init__(message, status_code=status_code)
+        self.code = code
+        self.retryable = retryable
+
+
 class ResourceNotFoundError(DomainException):
     """Raised when a requested resource does not exist in the database."""
 

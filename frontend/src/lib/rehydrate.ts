@@ -8,6 +8,28 @@ import { notifyStorageUpdated } from './events';
 const requests = new WeakMap<AsalaHubDatabase, Promise<void>>();
 const lastRefresh = new WeakMap<AsalaHubDatabase, number>();
 
+// A grade can advance the revision without replacing the submitted work.
+function receiptFor(old: CachedSubmission | undefined, fresh: CachedSubmission) {
+  if (!old?.serverSeqNum || old.syncStatus !== 'synced' || fresh.syncStatus !== 'synced') return;
+  // A same-revision read can include a server-side merge of this exact write.
+  if (old.assignmentId !== fresh.assignmentId) return;
+  if (old.version !== undefined && old.version === fresh.version) return old.serverSeqNum;
+  const toUTC = (stamp: string) => Date.parse(/(Z|[+-]\d\d:\d\d)$/i.test(stamp) ? stamp : stamp + 'Z');
+  if (old.content !== fresh.content ||
+      toUTC(old.submittedAt) !== toUTC(fresh.submittedAt)) return;
+  const before = old.attachments ?? [];
+  const after = fresh.attachments ?? [];
+  if (before.length !== after.length) return;
+  for (const [i, file] of before.entries()) {
+    const other = after[i];
+    if (file.name !== other.name || file.type !== other.type || file.size !== other.size ||
+        !file.arrayBuffer || !other.arrayBuffer || file.arrayBuffer.byteLength !== other.arrayBuffer.byteLength) return;
+    const a = new Uint8Array(file.arrayBuffer), b = new Uint8Array(other.arrayBuffer);
+    for (let j = 0; j < a.length; j++) if (a[j] !== b[j]) return;
+  }
+  return old.serverSeqNum;
+}
+
 async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
   const startId = (await store.transactionLogs.orderBy('id').last())?.id ?? 0;
   const dirty = new Set<string>();
@@ -55,7 +77,7 @@ async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
     const old = row && await openSubmission(row);
     const encrypted = await protectSubmission({ ...fresh, draftHistory: old?.draftHistory,
       deviceConflictDrafts: old?.deviceConflictDrafts,
-      serverSeqNum: old?.version === fresh.version ? old?.serverSeqNum : undefined });
+      serverSeqNum: receiptFor(old, fresh) });
     rows.push({ row: encrypted, dto });
   }
   assertActive(store);

@@ -31,7 +31,7 @@ def sync_batch(
     Processes entity mutations idempotently and updates sync records.
 
     **Schema Versioning**:
-    - **Current Schema Version**: `2`
+    - **Current Schema Version**: `3`
     - **Minimum Supported Schema Version**: `1`
     - **Default Version**: `1` (if omitted by legacy callers)
 

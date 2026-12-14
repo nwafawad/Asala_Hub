@@ -114,6 +114,10 @@ Registration persists the guardian fields and commits the user with the first se
 ### `services/sync_service.py`
 The [sync service](06-sync-engine.md) checks schema versions and durable receipts, acquires PostgreSQL locks, assigns unique sequence values and commits per-item outcomes in one outer transaction.
 
+### Curriculum and submissions
+
+`backend/app/services/curriculum_service.py` maintains assignment mirrors and protects existing work from deletion. `backend/app/services/submission_service.py` handles student writes, stale text merges and educator grading. REST and sync use the same grade checks. Submission writes lock the course and assignment before the submission. `backend/app/crud/submission_reads.py` applies the same visibility rules to metadata, batch and full reads.
+
 ### `services/media_service.py`
 `save_uploaded_file_chunked` (1 MB copy chunks) → `process_media_transcoding` (FastAPI `BackgroundTasks`): runs `ffmpeg -vn -acodec libmp3lame -ab 64k -ar 22050 -ac 1` with a 60 s timeout, writes `uploads/modules/{id}/audio.mp3`, generates a **placeholder** text summary string, stores `{"original", "audio", "summary"}` in `Module.media_variants`. If FFmpeg is missing or fails, it writes the bytes `AUDIO_TRACK_PLACEHOLDER` as the MP3 and still reports success. The backend Dockerfile does **not** install FFmpeg. Status: prototype (FR 4.1/4.2 partial).
 
@@ -151,6 +155,9 @@ Linear Alembic history in `backend/alembic/versions/`:
 | 10 | `i7d38e90123a` | Submission ownership uniqueness, resolution metadata, feedback, attachments, module mirrors, receipt versions and unique sequences |
 | 11 | `j8e49fa1234b` | Singleton external backup receipt |
 | 12 | `k9f50ab2345c` | Create or adopt `refreshtoken` with existing sessions intact |
+| 13 | `l0a61bc3456d` | Rejected submission receipts and the current conflict transaction ID |
+
+Upgrade receiving APIs before campus relays and v3 clients. Revision `l0a61bc3456d` refuses to downgrade a populated conflict history. Keep a verified pre-upgrade backup.
 
 After a model change, run `alembic revision --autogenerate -m "..."`, review it and exercise the upgrade with the [PostgreSQL tests](10-testing.md). Check sequences and enum changes manually.
 

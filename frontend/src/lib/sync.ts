@@ -4,7 +4,7 @@ import { assertActive, seal, unseal, QUEUE_CHANGED } from './offline';
 import { notifyStorageUpdated } from './events';
 import { forgetSubmission } from './hydrationReads';
 import { compressGzipStream } from './compress';
-import { CURRENT_SCHEMA_VERSION, type SyncTransactionResultDTO, type SubmissionFileDTO } from '@/types/api';
+import { type SyncTransactionResultDTO, type SubmissionFileDTO } from '@/types/api';
 
 type Entry = TransactionLogItem & { id: number };
 type Payload = Record<string, unknown>;
@@ -116,7 +116,8 @@ async function sendPage(store: AsalaHubDatabase) {
     const body = { actor_id: store.ownerId, transactions: rows.filter(i => decoded.has(i.offlineId)).map(i => ({
       transaction_id: i.offlineId, action: i.action, entity_id: i.entityId,
       entity_type: i.entityType.toLowerCase(), client_timestamp: i.timestamp,
-      schema_version: i.schemaVersion ?? CURRENT_SCHEMA_VERSION, payload: decoded.get(i.offlineId),
+      // Old account queues predate explicit create-only semantics. Never relabel their payloads as v3.
+      schema_version: i.schemaVersion ?? 2, payload: decoded.get(i.offlineId),
     })) };
     if (body.transactions.length) {
       const gzip = await compressGzipStream(JSON.stringify(body));

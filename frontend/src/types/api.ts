@@ -1,6 +1,6 @@
 import { UserRoleType, AccountStatusType } from './admin';
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 export const MIN_SUPPORTED_SCHEMA_VERSION = 1;
 
 // User & Auth DTOs
@@ -164,7 +164,8 @@ export interface SubmissionContentPayloadDTO {
   attachments?: SubmissionFileDTO[];
   assignment_id: string;
   content?: string;
-  version?: number | null;
+  /** Schema v3 uses 0 for first drafts and a positive reviewed version for edits. */
+  version: number;
 }
 
 export interface GradePayloadDTO {

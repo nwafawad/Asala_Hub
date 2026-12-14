@@ -7,6 +7,7 @@ from typing import List, Dict, Optional
 from sqlmodel import Session, select, func, or_, col
 from sqlalchemy.orm import joinedload
 
+from app.core.exceptions import ResourceConflictError
 from app.models import User, Submission, SyncStatus, TransactionLog
 from app.models.audit import AdminAuditEvent, AdminActionType
 from app.models.base import get_naive_utc_now
@@ -78,6 +79,7 @@ def get_unresolved_conflicts(
             sync_status=sub.sync_status,
             grade=sub.grade,
             version=sub.version,
+            conflict_transaction_id=sub.conflict_transaction_id,
             conflict_payload=sub.conflict_payload,
             resolution_status=sub.resolution_status,
             resolved_by=sub.resolved_by,
@@ -112,6 +114,10 @@ def resolve_submission_conflict(
     admin_user: User,
     commit: bool = True
 ) -> Submission:
+    # get_submission_for_resolution holds the row lock. A later candidate can
+    # change without a content version change. Only legacy rows use a null ID.
+    if submission.conflict_transaction_id != resolution_in.conflict_transaction_id:
+        raise ResourceConflictError("The conflict changed. Review the current candidate.")
     now = get_naive_utc_now()
 
     if resolution_in.strategy in ("accept_client", "manual_merge") and resolution_in.content is not None:
@@ -126,6 +132,7 @@ def resolve_submission_conflict(
         if "attachments" in submission.conflict_payload:
             submission.attachments = submission.conflict_payload["attachments"]
     submission.conflict_payload = None
+    submission.conflict_transaction_id = None
     submission.sync_status = SyncStatus.synced
     submission.resolution_status = "resolved"
     submission.resolved_by = admin_user.id
