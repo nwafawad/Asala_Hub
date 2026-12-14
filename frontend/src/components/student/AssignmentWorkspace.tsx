@@ -60,11 +60,15 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
     courseCode: string;
     points: number;
     dueDate: string;
+    instructions: string;
+    instructionsAr: string;
   }>({
     title: 'Assignment Submission Workspace',
     courseCode: 'ASSIGNMENT',
     points: 100,
     dueDate: '',
+    instructions: '',
+    instructionsAr: '',
   });
   const [attachments, setAttachments] = useState<AttachmentFile[]>([]);
   const [draftHistory, setDraftHistory] = useState<DraftSnapshot[]>([]);
@@ -123,7 +127,9 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
       if (cancelled || store !== db) return;
       if (!dirty.current) record.current = { id, version: existing?.version ?? 1 };
       if (module) setAssignmentInfo({ title: module.title, courseCode: course?.code ?? 'COURSE',
-        points: module.points ?? 100, dueDate: module.dueDate ?? '' });
+        points: module.points ?? 100, dueDate: module.dueDate ?? '',
+        instructions: module.assignmentSchema?.instructions || module.content || '',
+        instructionsAr: module.assignmentSchema?.instructionsAr || '' });
       if (!dirty.current) {
         setDelivery(existing?.syncStatus ?? 'draft');
         if (!loaded || existing?.syncStatus === 'synced') {
@@ -284,8 +290,14 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
     showToast('Attachment Removed', 'info', `${removedFile?.name || 'File'} removed from draft.`);
   };
 
+  const isEmptySubmission = !content.trim() && attachments.length === 0;
+
   const handleSubmit = async () => {
     if (editingDisabled || isSubmitted || !user || reading || db.ownerId !== user.id) return;
+    if (isEmptySubmission) {
+      showToast(t.ui.assignmentEmpty, 'warning');
+      return;
+    }
     const atSubmit = ++revision.current;
     dirty.current = false;
     setSubmitting(true);
@@ -436,6 +448,24 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
           </div>
         </div>
       </div>
+
+      {/* Assignment instructions from the educator (F-05) */}
+      <section
+        aria-labelledby="assignment-instructions-title"
+        className="p-6 rounded-2xl bg-card border border-border shadow-xs flex flex-col gap-2"
+      >
+        <h3 id="assignment-instructions-title" className="text-sm font-bold font-heading text-foreground">
+          {t.assignmentPage.instructions}
+        </h3>
+        {(() => {
+          const text = (isRtl && assignmentInfo.instructionsAr) || assignmentInfo.instructions;
+          return text.trim() ? (
+            <p dir="auto" className="text-xs text-foreground leading-relaxed whitespace-pre-wrap">{text}</p>
+          ) : (
+            <p className="text-xs text-muted-foreground italic">{t.ui.noInstructions}</p>
+          );
+        })()}
+      </section>
 
       {/* Multi-Device Draft Conflict Resolution Panel (BR-6, FR-15) */}
       {conflictDrafts.length > 0 && (
@@ -812,8 +842,13 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
           )}
         </div>
 
-        {/* Submit Action Footer — Always Enabled */}
-        <div className="pt-4 border-t border-border flex items-center justify-between gap-4">
+        {/* Submit Action Footer */}
+        <div className="pt-4 border-t border-border flex flex-wrap items-center justify-between gap-4">
+          {isEmptySubmission && !isSubmitted && delivery !== 'pending' && (
+            <span id="assignment-empty-hint" className="text-xs text-muted-foreground">
+              {t.ui.assignmentEmpty}
+            </span>
+          )}
           {!isOnline && (
             <span className="text-xs text-amber-600 dark:text-amber-400 font-medium inline-flex items-center gap-1.5">
               <WifiOff className="w-4 h-4" />
@@ -822,12 +857,13 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
           )}
 
           <button
-            disabled={editingDisabled || reading > 0 || isSubmitted}
+            disabled={editingDisabled || reading > 0 || isSubmitted || isEmptySubmission}
+            aria-describedby={isEmptySubmission ? 'assignment-empty-hint' : undefined}
             onClick={handleSubmit}
             className={`inline-flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-semibold transition-all cursor-pointer shadow-sm ${
               isSubmitted
                 ? 'bg-emerald-600 dark:bg-emerald-500 text-white hover:bg-emerald-700'
-                : 'bg-primary text-primary-foreground hover:opacity-90'
+                : 'bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed'
             }`}
           >
             {isSubmitted || delivery === 'pending' ? (

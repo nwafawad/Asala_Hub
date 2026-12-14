@@ -35,7 +35,9 @@ export const SubmissionGrader: React.FC<SubmissionGraderProps> = ({
 }) => {
   const { t } = useI18n();
 
-  const [score, setScore] = useState<number>(submission.score !== undefined ? submission.score : 85);
+  // No pre-filled score: an ungraded submission starts empty so a grade is always a deliberate choice (F-20).
+  const [score, setScore] = useState<string>(submission.score !== undefined && submission.score !== null ? String(submission.score) : '');
+  const [scoreError, setScoreError] = useState<string | null>(null);
   const [maxScore, setMaxScore] = useState<number>(submission.maxScore || 100);
   const [feedback, setFeedback] = useState<string>(submission.feedback || '');
   const [gradeStatus, setGradeStatus] = useState<'graded' | 'pending' | 'needs_revision'>(
@@ -45,9 +47,19 @@ export const SubmissionGrader: React.FC<SubmissionGraderProps> = ({
 
   const handleSubmitGrade = async (e: React.FormEvent) => {
     e.preventDefault();
+    const value = Number(score);
+    if (score.trim() === '' || Number.isNaN(value)) {
+      setScoreError(t.ui.scoreRequired);
+      return;
+    }
+    if (value < 0 || value > maxScore) {
+      setScoreError(t.ui.scoreOutOfRange.replace('{max}', String(maxScore)));
+      return;
+    }
+    setScoreError(null);
     try {
       setIsSaving(true);
-      await onSaveGrade(submission.id, Number(score), feedback, gradeStatus);
+      await onSaveGrade(submission.id, value, feedback, gradeStatus);
     } catch (err) {
       console.error('Error in handleSubmitGrade:', err);
     } finally {
@@ -94,6 +106,7 @@ export const SubmissionGrader: React.FC<SubmissionGraderProps> = ({
           </div>
           <button
             onClick={onClose}
+            aria-label={t.ui.close}
             className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -158,19 +171,28 @@ export const SubmissionGrader: React.FC<SubmissionGraderProps> = ({
         <form onSubmit={handleSubmitGrade} className="flex flex-col gap-4 border-t border-border pt-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-semibold text-foreground">Score Awarded</label>
+              <label htmlFor="grader-score" className="text-xs font-semibold text-foreground">Score Awarded</label>
               <div className="flex items-center gap-2">
                 <input
+                  id="grader-score"
                   type="number"
+                  inputMode="decimal"
                   value={score}
-                  onChange={e => setScore(Number(e.target.value))}
+                  onChange={e => { setScore(e.target.value); setScoreError(null); }}
                   min={0}
                   max={maxScore}
-                  required
+                  step="any"
+                  aria-invalid={scoreError ? true : undefined}
+                  aria-describedby={scoreError ? 'grader-score-error' : undefined}
                   className="px-3.5 py-2 rounded-xl bg-background border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/50 text-foreground font-bold font-mono w-full"
                 />
                 <span className="text-xs text-muted-foreground font-mono font-bold">/ {maxScore}</span>
               </div>
+              {scoreError && (
+                <span id="grader-score-error" role="alert" className="text-[11px] font-semibold text-destructive">
+                  {scoreError}
+                </span>
+              )}
             </div>
 
             <div className="flex flex-col gap-1.5 md:col-span-2">
