@@ -8,8 +8,6 @@ Location: `backend/`. Python 3.11, FastAPI, SQLModel/SQLAlchemy 2.0, Pydantic v2
 cd backend
 python3.11 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-# Until requirements are pinned (gap D-1), also run:
-pip install "sqlmodel==0.0.24" "sqlalchemy<2.1" "fastapi<0.116"
 
 export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/asalahub
 export JWT_SECRET_KEY=dev-only-secret
@@ -17,7 +15,7 @@ alembic upgrade head
 python -m app.scripts.seed_admin          # creates admin@asalahub.org
 uvicorn app.main:app --reload --port 8000 # Swagger UI at /docs
 
-PYTHONPATH=. pytest -q                     # 43 tests, in-memory SQLite
+PYTHONPATH=. pytest -q                     # See docs/10-testing.md for PostgreSQL coverage
 ```
 
 ## Layering
@@ -66,8 +64,8 @@ In Docker, `entrypoint.sh` first waits up to 30 s for Postgres, runs `alembic up
 | `POOL_SIZE` / `MAX_OVERFLOW` / `POOL_RECYCLE` / `POOL_TIMEOUT` / `POOL_PRE_PING` | 20 / 10 / 1800 / 30 / true | SQLAlchemy pool |
 | `COOKIE_MAX_AGE`, `COOKIE_SECURE`, `COOKIE_SAMESITE` | 7 days, false, `lax` | Auth cookies |
 | `CAMPUS_MODE` | false | Enables upstream push loop |
-| `CLOUD_SYNC_ENDPOINT` | `http://localhost:8000/sync` | Where a campus node pushes |
-| `CAMPUS_SERVICE_ACCOUNT_TOKEN` | empty | Bearer token for the cloud; if empty a self-signed admin JWT for UUID `...0001` is minted |
+| `CLOUD_SYNC_ENDPOINT` | `http://localhost:8000/sync/campus` | Set this to the cloud relay URL on a campus node |
+| `CAMPUS_SERVICE_ACCOUNT_TOKEN` | empty | Paired secret, required for forwarding and receiving |
 | `CAMPUS_SYNC_INTERVAL_SECONDS` / `_BATCH_SIZE` / `_MAX_RETRIES` | 30 / 50 / 3 | Push loop tuning |
 | `MEDIA_UPLOAD_DIR` | `uploads` | Media storage root |
 | `MEDIA_STORAGE_BACKEND` | `local` | Declared but unused |
@@ -77,7 +75,7 @@ Only a subset of these are passed by the Compose files (see [08-deployment.md](0
 
 ## Authentication and RBAC (`core/security.py`, `core/dependencies.py`)
 
-- `get_token_from_request`: token from the `access_token` cookie **or** the `Authorization: Bearer` header (cookie wins).
+- `get_token_from_request` prefers an explicit bearer header, then checks the access cookie. `X-Asala-Actor` can pin a request to the expected account.
 - `get_current_user_claims`: decodes the JWT (`sub`, `role`, `iat`, `exp`) without hitting the DB.
 - `get_current_user`: loads the `User` row. It does **not** check `status == suspended` (gap S-3).
 - `require_role(*roles)` / `RoleChecker`: 403 unless the DB role is in the list. `require_admin` is `require_role(admin)`.
@@ -94,7 +92,7 @@ Full flow and the token lifecycle: [09-security.md](09-security.md).
 | `routers/courses.py` | `/courses` | Educator CRUD on own courses; list/get for any authenticated user; delete is **soft** |
 | `routers/modules.py` | `/courses/{course_id}/modules` | Educator CRUD; syllabus list; `POST .../{module_id}/media` multipart upload + background transcoding; delete is hard |
 | `routers/assignments.py` | none (paths start `/courses/...` and `/assignments/...`) | Assignment CRUD under a course; `PUT /assignments/{aid}/submissions/{sid}/grade`; SSE `GET /assignments/my-submissions-stream` |
-| `routers/sync.py` | `/sync` | `POST /sync` batch processor, telemetry background task |
+| `routers/sync.py` | `/sync` | Client batches and a separate paired campus relay |
 | `routers/admin.py` | `/admin` | Conflicts, health, dashboard stats, user lifecycle, CSV import, audit events, guardian-consent stub |
 
 Endpoint-by-endpoint reference: [07-api-reference.md](07-api-reference.md).
@@ -105,13 +103,13 @@ Endpoint-by-endpoint reference: [07-api-reference.md](07-api-reference.md).
 `register_new_user`, `authenticate_user` (constant-time-ish via dummy bcrypt hash; blocks `suspended`), `refresh_tokens` (revokes old refresh token, issues a new pair, logs reuse of revoked tokens), `logout_user`, and the shared `_issue_tokens_and_session` that writes the `RefreshToken` row and sets both cookies.
 
 ### `services/sync_service.py`
-The offline sync engine: schema-version gate, LRU + DB idempotency, block allocation of server sequence numbers, per-transaction savepoints, BR-4 grade rules, BR-6 three-way merge, course/module/assignment upserts. Documented in depth in [06-sync-engine.md](06-sync-engine.md).
+The [sync service](06-sync-engine.md) checks schema versions and durable receipts, acquires PostgreSQL locks, assigns unique sequence values and commits per-item outcomes in one outer transaction.
 
 ### `services/media_service.py`
 `save_uploaded_file_chunked` (1 MB copy chunks) → `process_media_transcoding` (FastAPI `BackgroundTasks`): runs `ffmpeg -vn -acodec libmp3lame -ab 64k -ar 22050 -ac 1` with a 60 s timeout, writes `uploads/modules/{id}/audio.mp3`, generates a **placeholder** text summary string, stores `{"original", "audio", "summary"}` in `Module.media_variants`. If FFmpeg is missing or fails, it writes the bytes `AUDIO_TRACK_PLACEHOLDER` as the MP3 and still reports success. The backend Dockerfile does **not** install FFmpeg. Status: prototype (FR 4.1/4.2 partial).
 
 ### `services/campus_sync_service.py`
-Background loop for on-campus nodes: every `CAMPUS_SYNC_INTERVAL_SECONDS`, select up to 50 `TransactionLog` rows with `synced_at IS NULL`, post them as a `SyncBatchRequest` to `CLOUD_SYNC_ENDPOINT` with exponential backoff (0.5 s, 1 s, ...), and mark accepted ones `synced_at=now`. See the known issue in [06-sync-engine.md](06-sync-engine.md#campus-mode-cloud-push).
+On campus the scheduled worker selects unforwarded logs and sends the next consecutive actor group to `POST /sync/campus`. It preserves the original action and marks only confirmed transactions as forwarded. Both synchronous and asynchronous paths require an explicit service secret.
 
 ## Middleware (`core/middleware.py`)
 
@@ -124,7 +122,7 @@ Background loop for on-campus nodes: every `CAMPUS_SYNC_INTERVAL_SECONDS`, selec
 
 ## Server-Sent Events
 
-`GET /assignments/my-submissions-stream` returns `text/event-stream`. Every 15 s it queries the current user's submissions with a non-null grade updated since the last check, emits `event: grade_update` with `[{id, grade, updated_at}]`, and always emits `event: heartbeat`. It reuses the request's sync DB session for the lifetime of the stream, which holds a pool connection per connected student; with `POOL_SIZE=20 + MAX_OVERFLOW=10` per worker that caps concurrent streams. The frontend does not consume this stream yet (gap G-2).
+The optional `GET /assignments/my-submissions-stream` endpoint emits grade updates and heartbeats every 15 seconds and holds a database session during the stream. The PWA uses paginated polling instead.
 
 ## Migrations
 
@@ -141,8 +139,9 @@ Linear Alembic history in `backend/alembic/versions/`:
 | 7 | `f4a05b67890d` | Admin fields (`status`, `must_change_password`) and `adminauditevent` table |
 | 8 | `g5b16c78901e` | `transactionlog.action` |
 | 9 | `h6c27d89012f` | Rich module fields (`title_ar`, quiz/assignment schema, media variants, ...) |
+| 10 | `i7d38e90123a` | Submission ownership uniqueness, resolution metadata, feedback, attachments, module mirrors, receipt versions and unique sequences |
 
-To add one: change the model, then `alembic revision --autogenerate -m "..."`, review the generated file (autogenerate misses sequences and enum changes), and test `alembic upgrade head` against a real Postgres. Tests use `SQLModel.metadata.create_all` and therefore do **not** exercise migrations.
+After a model change, run `alembic revision --autogenerate -m "..."`, review it and exercise the upgrade with the [PostgreSQL tests](10-testing.md). Check sequences and enum changes manually.
 
 Note: `scripts/seed_admin.py` also calls `SQLModel.metadata.create_all(engine)`, which can create tables outside Alembic's knowledge if run against an empty DB before migrations.
 

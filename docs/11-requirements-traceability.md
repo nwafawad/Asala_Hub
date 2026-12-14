@@ -8,33 +8,33 @@ Status legend: ✅ implemented and tested · 🟡 implemented with known gaps ·
 
 | ID | Requirement (SRS v3.0) | Priority | Backend | Frontend | Tests | Status | Notes / gaps |
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :--- |
-| FR 1.1 | Local static asset caching: SW intercepts requests, shell loads from cache | High | n/a | `public/sw.js`, `ServiceWorkerRegister.tsx`, `SyncContext.tsx` | none | 🟡 | Hand-written SW, not Workbox. Cache-first after first visit; only 3 URLs pre-cached. SW needs a secure context (HTTPS) on campus LANs. P-1, P-2 |
-| FR 1.2 | Offline course navigation of cached modules | High | `GET /courses/`, `/courses/{id}/modules` | `CourseBrowser.tsx`, `CourseDetail.tsx`, `ModuleViewerModal.tsx`, `lib/rehydrate.ts`, `lib/audioCache.ts` | `test_courses.py`, `test_modules.py` (server only) | ✅ | |
-| FR 2.1 | Local IndexedDB write of student answers | High | n/a | `lib/db.ts`, `AssignmentWorkspace.tsx`, `useAssignmentDraft.ts` | none (client) | ✅ | Drafts compressed + encrypted |
-| FR 2.2 | Unique timestamped transaction log per offline action | High | `transactionlog` table | `db.transactionLogs` (UUID `offlineId`) | `test_sync.py` | ✅ | |
-| FR 3.1 | Network status detection and automatic sync | High | `GET /health` | `SyncContext.tsx`, `SyncIndicator.tsx` | none (client) | 🟡 | `online` event + manual + backoff timer. SW Background Sync never registered |
-| FR 3.2 | Compressed flat JSON delta to FastAPI | High | `POST /sync`, gzip middleware | `SyncContext.tsx`, `lib/compress.ts` | `test_sync_gzipped_payload_accepted` | ✅ | gzip via `CompressionStream` (LZ is used for local drafts only) |
-| FR 3.3 | Server conflict resolution, Last-Write-Wins by timestamps | High | `services/sync_service.py` | `SyncContext.tsx`, `AssignmentWorkspace.tsx` | 5 tests in `test_sync.py` | 🟡 | Implemented as arrival-order + version merge + educator-wins, not timestamp LWW. Submission identity bug G-6, FK mismatch G-7 |
+| FR 1.1 | Offline shell | High | n/a | `public/sw.js`, `ServiceWorkerRegister.tsx` | `session.test.ts` | 🟡 | Private API caches excluded. Shell precaching and icons remain P-1 and P-2. |
+| FR 1.2 | Offline course navigation | High | `GET /courses/`, `/courses/{id}/modules/full` | `lib/rehydrate.ts`, `CourseBrowser.tsx` | `test_sync_integrity.py`, `sync.test.tsx` | ✅ | Local edits protected during refresh. |
+| FR 2.1 | Local IndexedDB answers | High | n/a | `lib/offline.ts`, `AssignmentWorkspace.tsx` | `sync.test.tsx` | ✅ | Encrypted draft and submission snapshots. |
+| FR 2.2 | One timestamped mutation per action | High | `transactionlog` | `lib/offline.ts` | `test_sync_integrity.py`, `sync.test.tsx` | ✅ | Atomic cache and queue writes. |
+| FR 3.1 | Automatic sync | High | `GET /health` | `SyncContext.tsx`, `lib/sync.ts` | `sync.test.tsx` | 🟡 | Active session, enqueue, due timer, reconnect and worker notifications. Device testing remains. |
+| FR 3.2 | Compressed JSON batches | High | `POST /sync`, gzip middleware | `lib/sync.ts`, `lib/compress.ts` | `test_sync.py` | ✅ | Browser gzip when supported. |
+| FR 3.3 | Server conflict resolution by timestamp | High | `services/sync_service.py` | `AssignmentWorkspace.tsx` | `test_sync_integrity.py`, `test_sync_postgres.py` | 🟡 | Version-based merge and grade locks. Timestamp policy remains G-14. |
 | FR 4.1 | Automated interception of uploaded lecture video | Medium | `POST /courses/{cid}/modules/{mid}/media`, `media_service.py` | `MediaVariantPanel.tsx` (does not call upload) | `test_media.py` | 🟠 | Backend only; UI not wired to the endpoint. SRS marks partial |
 | FR 4.2 | FFmpeg video → MP3 + Markdown transcript | Medium | `media_service.py` | `ModuleViewerModal.tsx` plays audio | `test_media.py` | 🟠 | FFmpeg not in image; placeholder MP3 and placeholder summary text; no transcript |
-| FR 5.1 | Offline lesson, module and quiz authoring | High | `/sync` course/module branches; REST CRUD | `CourseBuilder.tsx`, `ModuleStudio.tsx`, `ModuleEditor.tsx`, `QuizBuilder.tsx`, `AssignmentStudio.tsx` | `test_sync_offline_course_and_module_authoring_educator` | 🟡 | No ownership check on sync upserts (S-6). Assignments authored as modules (G-5) |
-| FR 5.2 | Educator grading saved locally and streamed to students via SSE | High | `PUT .../grade`, `/sync` GRADE_ASSIGNMENT, SSE `/assignments/my-submissions-stream` | `GradeBook.tsx`, `SubmissionGrader.tsx` | `test_assignments.py`, `test_sync_educator_grade_write_br4` | 🟡 | SSE exists but no client consumer; client polls a missing endpoint (G-2). Feedback not persisted (G-12) |
+| FR 5.1 | Offline curriculum authoring | High | `/sync`, module mirrors | `CourseBuilder.tsx` | `test_sync_postgres.py`, `test_sync_integrity.py` | 🟡 | Owner checks and shared assignment UUIDs. Media upload remains separate. |
+| FR 5.2 | Offline grading and student SSE | High | Grade sync and `GET /assignments/my-submissions` | `GradeBook.tsx`, `SyncContext.tsx` | `test_sync_integrity.py`, `test_sync_postgres.py` | 🟡 | Grades and feedback persist. Delivery uses polling. |
 | FR 6.1 | Account lifecycle: create, CSV import, reset, suspend/reactivate, force logout | High | `routers/admin.py`, `crud/admin.py` | `components/admin/*`, `useAdminApi.ts` | `test_admin_user_management.py` | ✅ | Suspension not enforced on live access tokens (S-3) |
 | FR 6.2 | Conflict list/resolve and audit trail review | Medium | `/admin/conflicts*`, `/admin/audit-events` | `AdminDashboardView.tsx` | `test_admin.py` | 🟡 | No conflict-resolution screen found in the admin UI; resolutions not audit-logged |
 | FR 7.1 | Daily gzip `pg_dump`, retention, freshness on health endpoint | High | `/healthz`, `scripts/backup.sh`, `scripts/restore.sh` | admin health card | `test_backup_health.py` | ✅ | Stale backup only logs; off-host copy not automated |
-| FR 7.2 | Campus mode periodic push to cloud | Medium | `campus_sync_service.py`, `main.py` lifespan | n/a | `test_campus_sync.py` | 🔴 | Tests pass with hand-made unsynced rows, but real rows are always written with `synced_at` set, so nothing is pushed (G-3) |
+| FR 7.2 | Campus push | Medium | `campus_sync_service.py`, `POST /sync/campus` | n/a | `test_campus_sync.py` | 🟡 | Separate local and cloud test databases. Live paired deployment remains unverified. |
 
 ## Non-functional requirements
 
 | ID | Requirement | Evidence in code | Measured? | Status | Notes |
 | :--- | :--- | :--- | :--- | :---: | :--- |
-| NFR 1 | IndexedDB data encrypted at rest with AES-GCM 256 / PBKDF2 310k; XSS isolation | `lib/crypto.ts`, `lib/sanitize.ts` | n/a | 🟡 | Only token and draft content encrypted; logs, cache and Web Storage token in plain text (S-7); offline login weakness (S-4) |
+| NFR 1 | Encryption at rest and XSS isolation | `lib/crypto.ts`, `lib/offline.ts`, `lib/sanitize.ts` | `sync.test.tsx` | 🟡 | Protected submissions, logs and tokens. Remaining caches and PIN tracked in S-7. |
 | NFR 2 | Server under 8 GB RAM | Four slim containers | No | ⚪ | No memory limits configured |
 | NFR 3 | EN/AR switch under 200 ms, no layout breakage | `I18nContext.tsx`, `dictionary.ts`, cookie-driven `dir` | No | ⚪ | Recent commit `ae12249` fixed RTL layout issues |
 | NFR 4 | PWA static cache under 20 MB | Standalone build, code splitting | No | ⚪ | Add a CI size check |
 | NFR 5 | 500 concurrent sync requests without gateway timeouts | Sync endpoint, 4 workers, pool 20+10 | No | ⚪ | Likely bounded near ~120 concurrent DB-bound requests; needs load test |
-| NFR 6 | 15% packet loss with exponential backoff, no lost rows | `SyncContext.tsx` backoff (2 s → 60 s, 5 tries), idempotent server | No | 🟡 | Logic present; never chaos-tested (Sprint 3 bug bash unchecked) |
-| NFR 7 | `docker compose up` on cloud and campus, separate dev/prod configs | `docker-compose.yml`, `docker-compose.prod.yml`, Dockerfiles | Manual | 🟡 | Works; unpinned Python deps can break fresh builds (D-1) |
+| NFR 6 | 15% packet loss and recovery | Durable retries, 2–60 seconds, idempotent receipts | Simulated failures | 🟡 | Network impairment test still open. |
+| NFR 7 | Cloud and campus deployment | Both Compose files | Manual | 🟡 | Repeat a clean paired deployment before rollout. |
 
 ## Constraints and other SRS items
 

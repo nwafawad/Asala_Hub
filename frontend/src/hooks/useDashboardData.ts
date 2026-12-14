@@ -1,9 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
-import { db, seedInitialMockData, type CachedCourse, type CachedModule, type TransactionLogItem } from '@/lib/db';
+import { db, isAssignmentModule, seedInitialMockData, type CachedCourse, type CachedModule, type TransactionLogItem } from '@/lib/db';
 import { DashboardStats } from '@/types/dashboard';
-import { api } from '@/lib/api';
-import { mapCourseReadToCached, mapSubmissionReadToCached } from '@/lib/mappers';
-import { CourseReadDTO, SubmissionReadDTO } from '@/types/api';
+import { rehydrateStorage } from '@/lib/rehydrate';
 import { useStorageUpdateListener } from './useStorageUpdateListener';
 
 export function useDashboardData() {
@@ -26,8 +24,8 @@ export function useDashboardData() {
       let [cList, mList, logsList, subCount] = await Promise.all([
         db.cachedCourses.toArray(),
         db.cachedModules.toArray(),
-        db.transactionLogs.reverse().limit(3).toArray(),
-        db.cachedSubmissions.count(),
+        db.transactionLogs.reverse().filter(log => log.status !== 'superseded').limit(3).toArray(),
+        db.cachedSubmissions.where('syncStatus').equals('synced').count(),
       ]);
 
       let completedCount = mList.filter(m => m.isCompleted).length;
@@ -35,7 +33,7 @@ export function useDashboardData() {
       let rate = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
       setCourses(cList);
-      setAssignments(mList.filter(m => m.type === 'assignment'));
+      setAssignments(mList.filter(isAssignmentModule));
       setRecentLogs(logsList);
       setStats({
         courseCount: cList.length,
@@ -48,50 +46,11 @@ export function useDashboardData() {
       // 2. Background sync with backend API if online
       if (typeof window !== 'undefined' && navigator.onLine) {
         try {
-          const [resCourses, resSubs] = await Promise.all([
-            api.get('/courses/', { headers: { 'X-Suppress-401-Event': 'true' } }).catch(() => null),
-            api.get('/assignments/my-submissions', { headers: { 'X-Suppress-401-Event': 'true' } }).catch(() => null),
-          ]);
-
-          await db.transaction('rw', [db.cachedCourses, db.cachedSubmissions], async () => {
-            if (resCourses?.data && Array.isArray(resCourses.data) && resCourses.data.length > 0) {
-              const freshCourses = resCourses.data.map((c: CourseReadDTO) => mapCourseReadToCached(c));
-              const existingCourses = await db.cachedCourses.bulkGet(freshCourses.map(c => c.id));
-              const mergedCourses = freshCourses.map((course, idx) => {
-                const existing = existingCourses[idx];
-                // Preserve locally-tracked offline caching state — the server has no concept of it
-                return existing
-                  ? { ...course, isCachedOffline: existing.isCachedOffline, sizeMb: existing.sizeMb }
-                  : course;
-              });
-              await db.cachedCourses.bulkPut(mergedCourses);
-            }
-
-            if (resSubs?.data && Array.isArray(resSubs.data) && resSubs.data.length > 0) {
-              const freshSubs = resSubs.data.map((s: SubmissionReadDTO) => mapSubmissionReadToCached(s));
-              const existingSubs = await db.cachedSubmissions.bulkGet(freshSubs.map(s => s.id));
-              const mergedSubs = freshSubs.map((sub, idx) => {
-                const existing = existingSubs[idx];
-                // Preserve local draft history / conflict metadata that the server doesn't return
-                return existing
-                  ? {
-                      ...sub,
-                      attachments: existing.attachments,
-                      draftHistory: existing.draftHistory,
-                      deviceConflictDrafts: existing.deviceConflictDrafts,
-                      conflictStatus: existing.conflictStatus,
-                      receiptHash: existing.receiptHash,
-                    }
-                  : sub;
-              });
-              await db.cachedSubmissions.bulkPut(mergedSubs);
-            }
-          });
-
+          await rehydrateStorage();
           // Re-fetch updated IndexedDB data for UI
           const [updatedCourses, updatedSubCount] = await Promise.all([
             db.cachedCourses.toArray(),
-            db.cachedSubmissions.count(),
+            db.cachedSubmissions.where('syncStatus').equals('synced').count(),
           ]);
 
           setCourses(updatedCourses);

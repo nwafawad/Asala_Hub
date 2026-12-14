@@ -82,6 +82,9 @@ erDiagram
         text content
         datetime submitted_at
         string sync_status "synced | pending | conflict"
+        string feedback
+        json attachments
+        json conflict_payload
         float grade "0-100"
         int version
         bool is_deleted
@@ -99,6 +102,7 @@ erDiagram
         json payload
         int schema_version
         bigint server_sequence "tx_log_server_seq"
+        int applied_version
         datetime server_received_at
         datetime client_timestamp
         datetime synced_at
@@ -126,10 +130,10 @@ erDiagram
 | :--- | :--- | :--- |
 | `user` | `models/user.py` | Email unique. `password_hash` is bcrypt. `status` added by migration 7 |
 | `course` | `models/course.py` | Soft-deleted via `is_deleted`; every read in `crud/courses.py` filters it out. `version` exists but is not incremented by REST updates |
-| `module` | `models/module.py` | Hard delete. Index `(course_id, order_index)`. **Two kinds of "assignment" exist**: a `Module` with `content_type='assignment'` (what the educator UI creates through sync) and the `Assignment` table (what the REST API and `Submission.assignment_id` use). See gap G-5 |
-| `assignment` | `models/assignment.py` | Index `(course_id, due_date)`. Cascade deletes submissions |
-| `submission` | `models/assignment.py` | Unique `(assignment_id, student_id)` so one submission per student per assignment. `version` drives BR-6 merge. `grade` is a 0-100 percentage. There is **no feedback column**; `GradeUpdate.feedback` is accepted and discarded |
-| `transactionlog` | `models/transaction.py` | Append-only audit of every accepted sync transaction. `id` is the client's `transaction_id`, which makes retries idempotent. Index `(user_id, synced_at, client_timestamp)` |
+| `module` | `models/module.py` | Assignment modules and graded quizzes populate the matching `assignment` row through `crud/modules.py`. |
+| `assignment` | `models/assignment.py` | Uses the module UUID for mirrored work. The due date is optional. REST-only assignments are supported. |
+| `submission` | `models/assignment.py` | Unique student and assignment pair. Stores version, content, files, grade, feedback, conflicting payload and resolution metadata. |
+| `transactionlog` | `models/transaction.py` | Durable receipt keyed by transaction UUID with actor, action, normalized payload, unique sequence and applied submission version. Campus `synced_at` records cloud confirmation. |
 | `refreshtoken` | `models/auth.py` | Raw tokens never stored; only SHA-256. Index on `(user_id, is_revoked)` for force-logout |
 | `adminauditevent` | `models/audit.py` | Action types: `password_reset`, `account_suspended`, `account_reactivated`, `force_logout`, `account_created`, `bulk_accounts_created`. `metadata_json` is a JSON string |
 
@@ -142,19 +146,19 @@ erDiagram
 | Only educators can grade (BR-4) | `sync_service.process_sync_batch`, `require_role(educator)` on the grade route |
 | Graded submissions are immutable to students (BR-4) | `sync_service` marks `conflict` and rejects |
 | Educators can only modify their own courses | `get_valid_course_for_educator` and router helpers |
-| Server sequence is strictly increasing | Postgres sequence `tx_log_server_seq`; block-allocated per batch |
+| Server sequences are unique | PostgreSQL `nextval` per value and `uq_transactionlog_sequence`. Allocation may interleave across workers. |
 
 ## Client: IndexedDB (Dexie)
 
-Database name `AsalaHubDB`, class `AsalaHubDatabase` in `frontend/src/lib/db.ts`, current schema **version 7**.
+Dexie version 8 in `frontend/src/lib/db.ts`. `AsalaHubDB` holds identities and the current session. `AsalaHubDB:<user UUID>` isolates each account’s working stores. Old unowned work stays in the original database for manual reconciliation.
 
 | Table | Primary key | Indexes | Holds |
 | :--- | :--- | :--- | :--- |
-| `transactionLogs` | `++id` (auto) | `offlineId`, `action`, `entityType`, `entityId`, `timestamp`, `status`, `serverSeqNum`, `[status+id]` | The outbound mutation queue (`TransactionLogItem`) |
+| `transactionLogs` | `++id` | `offlineId`, `ownerId`, `action`, `entityType`, `entityId`, `timestamp`, `status`, `serverSeqNum`, `[status+id]`, `[status+nextRetryAt]` | Encrypted payload plus scheduling and receipt metadata |
 | `cachedCourses` | `id` | `title`, `code`, `educatorName` | Course cards, `isCachedOffline`, `sizeMb` |
 | `cachedModules` | `id` | `courseId`, `type`, `sequenceOrder`, `isCachedOffline`, `[courseId+sequenceOrder]` | Module bodies, quiz/assignment schema, audio buffer, completion and notes |
-| `cachedSubmissions` | `id` | `assignmentId`, `studentName`, `syncStatus`, `serverSeqNum`, `[assignmentId+syncStatus]` | Drafts and submissions (content encrypted), attachments, draft history, grades |
-| `users` | `id` | `email`, `role`, `status` | Profiles seen on this device (used for offline login) |
+| `cachedSubmissions` | `id` | `assignmentId`, `studentName`, `syncStatus`, `serverSeqNum`, `[assignmentId+syncStatus]` | Encrypted snapshot, version and pending transaction ID. `draft` means local autosave only. |
+| `users` | `id` | `email`, `role`, `status` | Cached profile and encrypted offline verifier |
 | `userSession` | `id` (always `'current_session'`) | `token`, `rememberMe`, `expiresAt` | Encrypted token, profile, PIN, expiry |
 | `cachedCohorts` | `id` | `name`, `courseId`, `educatorId` | Educator cohorts (**client only**, no server table) |
 | `cohortEnrollments` | `id` (`cohortId_studentId`) | `cohortId`, `studentId`, `studentName`, `status` | Roster rows (**client only**) |
@@ -163,7 +167,7 @@ Database name `AsalaHubDB`, class `AsalaHubDatabase` in `frontend/src/lib/db.ts`
 
 ```ts
 {
-  id?: number;              // Dexie auto-increment, used for ordering and "last acked"
+  id?: number;              // Dexie auto-increment for local history
   offlineId: string;        // UUID v4, sent as transaction_id
   action: 'CREATE_SUBMISSION' | 'SUBMIT_ASSIGNMENT' | 'UPDATE_COURSE' | 'GRADE_ASSIGNMENT'
         | 'COMPLETE_MODULE' | 'CREATE_MODULE' | 'UPDATE_MODULE' | 'CREATE_ASSIGNMENT'
@@ -172,12 +176,13 @@ Database name `AsalaHubDB`, class `AsalaHubDatabase` in `frontend/src/lib/db.ts`
   entityId: string;         // UUID; non-UUIDs are mapped server-side to uuid5(NAMESPACE_DNS, value)
   payload: Record<string, unknown>;
   timestamp: string;        // ISO client time → client_timestamp
-  status: 'pending' | 'synced' | 'failed';
+  status: 'pending' | 'synced' | 'failed' | 'superseded';
   errorMessage?: string;
   serverSeqNum?: number;
-  retryCount?: number;      // backoff counter, failed after 5
+  retryCount?: number;      // exponential backoff capped at 60 seconds
   nextRetryAt?: string;
-  lastAckedId?: number;
+  ownerId?: string;
+  schemaVersion?: number;
 }
 ```
 
@@ -195,5 +200,5 @@ Database name `AsalaHubDB`, class `AsalaHubDatabase` in `frontend/src/lib/db.ts`
 
 - SRS target: up to **50 MB** of IndexedDB lesson data, PWA static cache under **20 MB**.
 - `StorageContext` reports usage against a 500 MB budget cap and flags "near full" at 80% or under 50 MB free.
-- Attachments are stored as `ArrayBuffer` (about 33% smaller than the legacy base64 `dataUrl`).
+- Submission files use ArrayBuffers in memory, encrypted snapshots on disk and base64 with SHA-256 receipts in transit. The limit is 20 files totalling 10 MiB.
 - Synced logs older than 7 days are garbage-collected after each successful sync.

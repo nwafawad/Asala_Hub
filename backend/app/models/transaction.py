@@ -16,6 +16,7 @@ class TransactionLog(TimestampModel, table=True):
     Records changes made on the client to allow syncing once internet connection is restored.
     """
     __table_args__ = (
+        sa.UniqueConstraint("server_sequence", name="uq_transactionlog_sequence"),
         Index("idx_tx_log_user_synced_time", "user_id", "synced_at", "client_timestamp"),
     )
 
@@ -34,6 +35,7 @@ class TransactionLog(TimestampModel, table=True):
         )
     )
 
+    applied_version: Optional[int] = None
     server_received_at: datetime = Field(default_factory=get_naive_utc_now, nullable=False, index=True)
     client_timestamp: datetime = Field(index=True)
     synced_at: Optional[datetime] = Field(default=None, nullable=True, index=True)

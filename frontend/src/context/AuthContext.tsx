@@ -2,13 +2,13 @@
 
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { api, setAuthToken } from '@/lib/api';
-import { db, seedInitialMockData, type IndexedDBUser, type UserSession } from '@/lib/db';
+import { identities as db, activateAccount, type IndexedDBUser, type UserSession } from '@/lib/db';
 import { deriveKeyFromPassword, setInMemoryKey, getInMemoryKey, zeroKey, encryptText, decryptText } from '@/lib/crypto';
 import { useOverlay } from './OverlayContext';
-import { rehydrateStorage } from '@/lib/rehydrate';
+
 import { notifyStorageUpdated } from '@/lib/events';
 
-import { isEducatorUser } from '@/lib/utils';
+
 import { useIdleTimer } from '@/hooks/useIdleTimer';
 
 export type ReAuthReason = 'inactivity' | 'session_expired' | 'manual';
@@ -91,87 +91,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     enabled: !!user && !isReAuthModalOpen && !isRestoring,
   });
 
-  // Restore session from IndexedDB or storage on boot
+  // Encryption keys never survive a reload. Require a password to reopen
+  // protected work instead of treating decryptText's fallback as a token.
   const restoreSession = useCallback(async () => {
     try {
-      await seedInitialMockData();
-      const sessions = await db.userSession.toArray();
-      const activeSession =
-        (await db.userSession.get('current_session')) ||
-        sessions.find(s => s.id === 'current_session') ||
-        sessions[0];
-
-      if (activeSession) {
-        setHasPinConfigured(!!activeSession.pinCode);
-
-        const nowMs = Date.now();
-        const isExpired = new Date(activeSession.expiresAt).getTime() < nowMs;
-
-        if (!isExpired) {
-          // Auto-extend session duration (+7 days) for active user sessions
-          const SEVEN_DAYS_MS = 3600000 * 24 * 7;
-          const freshExpiresAt = new Date(nowMs + SEVEN_DAYS_MS).toISOString();
-          await db.userSession.update('current_session', { expiresAt: freshExpiresAt });
-          activeSession.expiresAt = freshExpiresAt;
-        }
-
-        const decryptedToken = isExpired ? '' : await decryptText(activeSession.token);
-        if (!isExpired) {
-          let freshUser = await db.users.where('email').equalsIgnoreCase(activeSession.user.email).first();
-          if (!freshUser) freshUser = activeSession.user;
-
-          if (isEducatorUser(freshUser)) {
-            freshUser.role = 'educator';
-          }
-
-          setUser(freshUser);
-          setToken(decryptedToken);
-          setAuthToken(decryptedToken);
-
-          if (typeof window !== 'undefined') {
-            localStorage.setItem('asala_role', freshUser.role);
-            localStorage.setItem('asala_email', freshUser.email);
-            localStorage.setItem('asala_name', freshUser.fullName);
-            if (decryptedToken && activeSession.rememberMe) {
-              localStorage.setItem('asala_token', decryptedToken);
-            }
-          }
-
-          if (!navigator.onLine) {
-            setIsOfflineSession(true);
-            showToast('Offline Mode Active', 'warning', 'Signed in with your last saved session.');
-          } else {
-            rehydrateStorage();
-          }
-        } else {
-          // Token expired -> trigger re-auth modal if user profile exists
-          setUser(activeSession.user);
-          setReAuthReason('session_expired');
-          setIsReAuthModalOpen(true);
-        }
-      } else if (typeof window !== 'undefined') {
-        const cachedRole = sessionStorage.getItem('asala_role') || localStorage.getItem('asala_role');
-        const cachedEmail = sessionStorage.getItem('asala_email') || localStorage.getItem('asala_email');
-        const cachedName = sessionStorage.getItem('asala_name') || localStorage.getItem('asala_name');
-        const cachedToken = sessionStorage.getItem('asala_token') || localStorage.getItem('asala_token');
-        if (cachedRole && cachedEmail) {
-          setUser({
-            id: 'boot-user',
-            email: cachedEmail,
-            fullName: cachedName || cachedEmail.split('@')[0],
-            role: cachedRole as 'student' | 'educator' | 'admin',
-            preferredLanguage: 'en',
-          });
-          setToken(cachedToken);
-          setAuthToken(cachedToken);
-        }
-      }
-    } catch (err) {
-      console.error('Error restoring user session:', err);
+      const saved = await db.userSession.get('current_session');
+      if (!saved || !getInMemoryKey() || Date.parse(saved.expiresAt) <= Date.now()) return;
+      const restored = await decryptText(saved.token);
+      if (!restored || restored.startsWith('[') || restored.startsWith('enc:')) return;
+      activateAccount(saved.user.id);
+      setUser(saved.user);
+      setHasPinConfigured(!!saved.pinCode);
+      setToken(restored);
+      setAuthToken(restored);
+      setIsOfflineSession(restored.startsWith('offline-token-'));
     } finally {
       setIsRestoring(false);
     }
-  }, [showToast]);
+  }, []);
 
   useEffect(() => {
     restoreSession();
@@ -199,11 +136,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .trim();
 
       try {
-        await seedInitialMockData();
+
         const SEVEN_DAYS_MS = 3600000 * 24 * 7; // 7-Day Session Duration (FR-13)
 
         // Derive in-memory AES-GCM key from user password — mix in email for per-user salt (Security #1)
         const derivedCryptoKey = await deriveKeyFromPassword(cleanPassword, undefined, cleanEmail);
+        purgeAllSessionStorage();
         setInMemoryKey(derivedCryptoKey);
 
         if (navigator.onLine) {
@@ -224,8 +162,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const userRole: 'student' | 'educator' | 'admin' =
               meRes.data.role === 'admin' ? 'admin' : meRes.data.role === 'educator' ? 'educator' : 'student';
 
+            if (!accessToken || !meRes.data.id || meRes.data.email?.toLowerCase() !== cleanEmail) {
+              zeroKey();
+              return { success: false, error: 'OFFLINE_LOCKED' };
+            }
             const profile: IndexedDBUser = {
-              id: meRes.data.id || `user-${Date.now()}`,
+              id: meRes.data.id,
               email: meRes.data.email,
               fullName: meRes.data.full_name || cleanEmail.split('@')[0],
               role: userRole,
@@ -235,6 +177,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
             const expiresAt = new Date(Date.now() + SEVEN_DAYS_MS).toISOString();
             const encryptedToken = await encryptText(accessToken);
+            if (!encryptedToken.startsWith('enc:')) throw new Error('Encryption unavailable');
             const sessionObj: UserSession = {
               id: 'current_session',
               token: encryptedToken,
@@ -245,32 +188,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               hasAcceptedConsent: true,
             };
 
-            // ALWAYS clear prior session storage, db.userSession, and cached user data before persisting new session
-            purgeAllSessionStorage();
-            await db.userSession.clear();
-            await Promise.all([
-              db.cachedCourses.clear(),
-              db.cachedModules.clear(),
-              db.cachedSubmissions.clear(),
-              db.transactionLogs.where('status').equals('synced').delete(),
-              db.cachedCohorts.clear(),
-              db.cohortEnrollments.clear(),
-            ]);
+            profile.offlineVerifier = await encryptText(profile.id);
+            if (!profile.offlineVerifier.startsWith('enc:')) throw new Error('Encryption unavailable');
+            activateAccount(profile.id);
             await db.userSession.put(sessionObj);
 
-            if (typeof window !== 'undefined') {
-              const targetStorage = rememberMe ? localStorage : sessionStorage;
-              targetStorage.setItem('asala_token', accessToken);
-              targetStorage.setItem('asala_role', profile.role);
-              targetStorage.setItem('asala_email', profile.email);
-              targetStorage.setItem('asala_name', profile.fullName);
-            }
-
+            if (rememberMe) localStorage.setItem('asala_email', profile.email);
             await db.users.put(profile);
 
             setUser(profile);
             setToken(accessToken);
-            setAuthToken(accessToken);
+            setAuthToken(accessToken, res.data.refresh_token ?? null);
             setIsOfflineSession(false);
             notifyStorageUpdated();
             return { success: true };
@@ -283,7 +211,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (apiErr?.response?.status === 401 || apiErr?.response?.status === 400) {
               return { success: false, error: 'Invalid email or password.' };
             }
-            console.warn('API auth unreachable, falling back to offline IndexedDB mode...', apiErr);
+            console.warn('API auth unreachable, checking offline access.');
           }
         }
 
@@ -293,10 +221,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return { success: false, error: 'Account not found in local offline storage. Connect online to sign in.' };
         }
 
+        if (!matchUser.offlineVerifier || !matchUser.offlineVerifier.startsWith('enc:') ||
+            await decryptText(matchUser.offlineVerifier) !== matchUser.id) {
+          zeroKey();
+          return { success: false, error: 'OFFLINE_LOCKED' };
+        }
         if (matchUser) {
           const expiresAt = new Date(Date.now() + SEVEN_DAYS_MS).toISOString();
           const offlineToken = `offline-token-${Date.now()}`;
           const encryptedOfflineToken = await encryptText(offlineToken);
+          if (!encryptedOfflineToken.startsWith('enc:')) throw new Error('Encryption unavailable');
           const sessionObj: UserSession = {
             id: 'current_session',
             token: encryptedOfflineToken,
@@ -307,27 +241,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             hasAcceptedConsent: true,
           };
 
-          // ALWAYS clear prior session storage, db.userSession, and cached user data before persisting new session
-          purgeAllSessionStorage();
-          await db.userSession.clear();
-          await Promise.all([
-            db.cachedCourses.clear(),
-            db.cachedModules.clear(),
-            db.cachedSubmissions.clear(),
-            db.transactionLogs.where('status').equals('synced').delete(),
-            db.cachedCohorts.clear(),
-            db.cohortEnrollments.clear(),
-          ]);
+          activateAccount(matchUser.id);
           await db.userSession.put(sessionObj);
 
-          if (typeof window !== 'undefined') {
-            const targetStorage = rememberMe ? localStorage : sessionStorage;
-            targetStorage.setItem('asala_token', offlineToken);
-            targetStorage.setItem('asala_role', matchUser.role);
-            targetStorage.setItem('asala_email', matchUser.email);
-            targetStorage.setItem('asala_name', matchUser.fullName);
-          }
-
+          if (rememberMe) localStorage.setItem('asala_email', matchUser.email);
           setUser(matchUser);
           setToken(offlineToken);
           setAuthToken(offlineToken);
@@ -339,7 +256,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         return { success: false, error: 'Invalid email or password.' };
       } catch (err) {
-        console.error('Login error:', err);
+        zeroKey();
         return { success: false, error: 'Authentication failed.' };
       }
     },
@@ -350,15 +267,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthToken(null);
     purgeAllSessionStorage();
     zeroKey(); // Zero in-memory crypto key on logout (BR-7)
+    activateAccount(null);
     await db.userSession.clear();
-    await Promise.all([
-      db.cachedCourses.clear(),
-      db.cachedModules.clear(),
-      db.cachedSubmissions.clear(),
-      db.transactionLogs.where('status').equals('synced').delete(),
-      db.cachedCohorts.clear(),
-      db.cohortEnrollments.clear(),
-    ]);
     setUser(null);
     setToken(null);
     setIsOfflineSession(false);
@@ -371,7 +281,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (pinOrPassword: string) => {
       try {
         const activeSession = await db.userSession.get('current_session');
-        if (!activeSession) return false;
+        if (!activeSession || activeSession.user.id !== user?.id) return false;
 
         const inputClean = pinOrPassword.trim();
         let isValid = false;
@@ -396,7 +306,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
             // Cryptographic test: decryption succeeds only if AES-GCM auth tag matches candidate key
             const testToken = await decryptText(activeSession.token);
-            if (testToken && testToken.length > 0) {
+            if (testToken && !testToken.startsWith('[') && !testToken.startsWith('enc:')) {
               isValid = true;
               decryptedToken = testToken;
             } else {
@@ -407,7 +317,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
 
-        if (!isValid) {
+        if (!isValid || !decryptedToken || decryptedToken.startsWith('[') || decryptedToken.startsWith('enc:')) {
           showToast('Authentication Failed', 'error', 'Incorrect PIN code or password entered.');
           return false;
         }
@@ -415,18 +325,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const SEVEN_DAYS_MS = 3600000 * 24 * 7;
         const expiresAt = new Date(Date.now() + SEVEN_DAYS_MS).toISOString();
         await db.userSession.update('current_session', { expiresAt });
-
-        // Sync React state & web storage
-        setUser(activeSession.user);
-        setToken(decryptedToken);
-
-        if (typeof window !== 'undefined' && decryptedToken) {
-          if (activeSession.rememberMe) {
-            localStorage.setItem('asala_token', decryptedToken);
-          } else {
-            sessionStorage.setItem('asala_token', decryptedToken);
-          }
-        }
 
         setIsReAuthModalOpen(false);
         updateLastActive();
@@ -438,7 +336,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return false;
       }
     },
-    [showToast]
+    [showToast, user?.id, updateLastActive]
   );
 
   // Bug #3: extendSession directly extends expiry without touching PIN-gated renewSession
@@ -481,12 +379,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           const res = await api.post('/auth/switch-role', { role: newRole });
           const newToken = res.data.access_token;
-          if (localStorage.getItem('asala_token')) {
-            localStorage.setItem('asala_token', newToken);
-          } else {
-            sessionStorage.setItem('asala_token', newToken);
-          }
           setToken(newToken);
+          setAuthToken(newToken);
         } catch (err) {
           console.warn('Online role switch API call failed, updating local state only:', err);
         }

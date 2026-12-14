@@ -11,10 +11,11 @@ import asyncio
 from typing import List, Optional
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import StreamingResponse
-from sqlmodel import Session
+from sqlmodel import Session, select
+from sqlalchemy.orm import joinedload
 
 from app.core.database import get_session
-from app.core.exceptions import ResourceNotFoundError, PermissionDeniedError
+from app.core.exceptions import ResourceNotFoundError, PermissionDeniedError, ResourceConflictError
 from app.models.base import get_naive_utc_now
 from app.models import User, Course, Assignment, Submission, UserRole
 from app.core.dependencies import (
@@ -144,7 +145,28 @@ def grade_submission(
     if submission.assignment.course.educator_id != current_user.id:
         raise PermissionDeniedError("You do not have permission to grade submissions in this course")
 
+    if submission.version != grade_in.version or submission.sync_status.value == "conflict":
+        raise ResourceConflictError("Review the current submission and resolve any conflict before grading")
     return crud_assignments.update_submission_grade(session, submission, grade_in)
+
+
+@router.get("/assignments/my-submissions", response_model=List[SubmissionRead])
+def list_visible_submissions(
+    current_user: User = Depends(require_role(UserRole.student, UserRole.educator)),
+    session: Session = Depends(get_session),
+    skip: int = 0,
+) -> List[SubmissionRead]:
+    query = (select(Submission).join(Assignment).join(Course)
+             .options(joinedload(Submission.student), joinedload(Submission.assignment))
+             .where(Submission.is_deleted == False, Course.is_deleted == False))
+    if current_user.role == UserRole.student:
+        query = query.where(Submission.student_id == current_user.id)
+    else:
+        query = query.where(Course.educator_id == current_user.id)
+    rows = session.exec(query.order_by(Submission.id).offset(skip).limit(50)).all()
+    return [SubmissionRead.model_validate(row).model_copy(update={
+        "student_name": row.student.full_name, "assignment_title": row.assignment.title,
+    }) for row in rows]
 
 
 @router.get("/assignments/my-submissions-stream")

@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
-import { db } from '@/lib/db';
+import { identities as db } from '@/lib/db';
 import { useI18n } from '@/context/I18nContext';
 import { useTheme } from 'next-themes';
 import { Layers, Lock, Mail, AlertCircle, CheckSquare, Square, LogIn, Languages, Sun, Moon } from 'lucide-react';
@@ -18,7 +18,14 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
 
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
-  const [rememberMe, setRememberMe] = useState<boolean>(true);
+  const [rememberMe, setRememberMe] = useState<boolean>(false);
+  React.useEffect(() => {
+    const remembered = localStorage.getItem('asala_email');
+    if (remembered) {
+      setEmail(remembered);
+      setRememberMe(true);
+    }
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
@@ -41,7 +48,9 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
         const role = userObj?.role || (isAdminEmail ? 'admin' : isEducatorEmail ? 'educator' : 'student');
         onSuccess(role);
       } else {
-        if (result.error === 'ACCOUNT_SUSPENDED') {
+        if (result.error === 'OFFLINE_LOCKED') {
+          setError(t.syncStatus.locked);
+        } else if (result.error === 'ACCOUNT_SUSPENDED') {
           setError('Your account has been suspended. Contact your administrator.');
         } else {
           setError(result.error || t.auth.invalidCredentials);

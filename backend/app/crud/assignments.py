@@ -97,7 +97,7 @@ def get_submission_by_id_and_assignment(
     )
     if load_assignment_course:
         query = query.options(joinedload(getattr(Submission, "assignment")).joinedload(getattr(Assignment, "course")))
-    return session.exec(query).first()
+    return session.exec(query.with_for_update(of=Submission).execution_options(populate_existing=True)).first()
 
 
 def update_submission_grade(
@@ -107,6 +107,7 @@ def update_submission_grade(
     Assign or update a grade on a student submission.
     """
     db_submission.grade = grade_in.grade
+    db_submission.feedback = grade_in.feedback
     db_submission.sync_status = SyncStatus.synced
     db_submission.updated_at = get_naive_utc_now()
     session.add(db_submission)

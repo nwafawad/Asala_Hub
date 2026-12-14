@@ -1,0 +1,284 @@
+import React, { act } from 'react';
+import { create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { activateAccount, db, identities, type CachedSubmission, type TransactionLogItem } from '@/lib/db';
+import { setInMemoryKey, zeroKey } from '@/lib/crypto';
+import { canPrintReceipt, enqueue, queueSubmission, readSubmissions, saveDraft, submissionId, unseal } from '@/lib/offline';
+import { nextDue, retryItem, syncPage } from '@/lib/sync';
+import { rehydrateStorage } from '@/lib/rehydrate';
+import { dictionary } from '@/lib/dictionary';
+import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { SyncProvider, useSync } from '@/context/SyncContext';
+import { AssignmentWorkspace } from '@/components/student/AssignmentWorkspace';
+import type { SyncTransactionInDTO } from '@/types/api';
+
+const { post, get, toast } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn(), toast: vi.fn() }));
+vi.mock('@/lib/api', () => ({ api: { get, post }, setAuthToken: vi.fn() }));
+vi.mock('@/lib/compress', () => ({ compressGzipStream: async () => null }));
+vi.mock('@/lib/sanitize', () => ({ sanitizeHtml: (value: string) => value }));
+vi.mock('@/context/OverlayContext', () => ({ useOverlay: () => ({ showToast: toast }) }));
+vi.mock('@/context/I18nContext', () => ({ useI18n: () => ({ language: 'en', t: dictionary.en }) }));
+vi.mock('@/hooks/useIdleTimer', () => ({ useIdleTimer: () => ({ updateLastActive: vi.fn() }) }));
+vi.mock('@/components/ui/InfoTooltip', () => ({ InfoTooltip: () => null }));
+vi.mock('@/components/ui/SystemModal', () => ({ SystemModal: () => null }));
+
+const now = () => new Date().toISOString();
+const submission = (id = crypto.randomUUID() as string): CachedSubmission => ({
+  id, assignmentId: 'work', assignmentTitle: 'Essay', studentName: 'Student', content: 'private answer',
+  submittedAt: now(), syncStatus: 'draft', draftHistory: [{ id: '1', timestamp: now(), content: 'draft secret',
+    wordCount: 2, sizeKb: 1 }],
+});
+const item = (): TransactionLogItem => ({ offlineId: crypto.randomUUID(), action: 'UPDATE_COURSE',
+  entityId: crypto.randomUUID(), entityType: 'course', payload: { title: 'Test' }, timestamp: now(), status: 'pending' });
+const receipt = (tx: SyncTransactionInDTO) => ({
+  transaction_id: tx.transaction_id, status: 'accepted', server_sequence: 18, submission_version: 1,
+  attachment_refs: tx.payload.attachments?.map((a: { sha256: string }) => a.sha256),
+});
+const accept = async (_path: string, body: { transactions: SyncTransactionInDTO[] }) =>
+  ({ data: { results: body.transactions.map(receipt) } });
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { crypto }));
+  vi.stubGlobal('navigator', { onLine: true });
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true })));
+  for (const key of ['localStorage', 'sessionStorage']) {
+    const map = new Map();
+    vi.stubGlobal(key, { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => map.set(k, v),
+      key: (i: number) => [...map.keys()][i], removeItem: (k: string) => map.delete(k),
+      get length() { return map.size; } });
+  }
+  get.mockReset().mockResolvedValue({ data: [] });
+  post.mockReset().mockImplementation(accept);
+  activateAccount(crypto.randomUUID());
+  setInMemoryKey(await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']));
+});
+
+afterEach(async () => {
+  zeroKey();
+  activateAccount(null);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('rolls back cache and log together on a failed insert and ignores a late draft', async () => {
+  const sub = submission();
+  await saveDraft(db, sub, () => true);
+  vi.spyOn(db.transactionLogs, 'add').mockRejectedValueOnce(new Error('full'));
+  await expect(queueSubmission(db, sub)).rejects.toThrow('full');
+  expect(await db.transactionLogs.count()).toBe(0);
+  expect((await readSubmissions())[0].syncStatus).toBe('draft');
+  await queueSubmission(db, sub);
+  await saveDraft(db, { ...sub, content: 'late' }, () => false);
+  expect((await readSubmissions())[0].syncStatus).toBe('pending');
+  const raw = JSON.stringify([await db.transactionLogs.toArray(), await db.cachedSubmissions.toArray()]);
+  expect(raw).not.toContain('private answer');
+  expect(raw).not.toContain('draft secret');
+  zeroKey();
+  await expect(queueSubmission(db, sub)).rejects.toThrow('Locked');
+});
+
+it('requires matching file digests and replays the same ID after an incomplete acknowledgement', async () => {
+  const sub = submission();
+  sub.attachments = [{ name: 'essay', type: 'text/plain', size: 3, arrayBuffer: new Uint8Array([1, 2, 3]).buffer }];
+  await queueSubmission(db, sub);
+  post.mockImplementationOnce(async (_, body) => ({ data: { results: [
+    { ...receipt(body.transactions[0]), attachment_refs: [] },
+  ] } }));
+  await syncPage(db);
+  const log = (await db.transactionLogs.toArray())[0];
+  expect(log.status).toBe('pending');
+  expect(canPrintReceipt((await readSubmissions())[0])).toBe(false);
+  expect(canPrintReceipt({ ...sub, syncStatus: 'synced' })).toBe(false);
+  expect(post.mock.calls[0][1].transactions[0].payload.attachments[0].data).toBe('AQID');
+  await retryItem(db, log);
+  await syncPage(db);
+  expect(post.mock.calls[1][1].transactions[0].transaction_id).toBe(log.offlineId);
+  expect((await readSubmissions())[0]).toMatchObject({ syncStatus: 'synced', serverSeqNum: 18 });
+  expect(canPrintReceipt((await readSubmissions())[0])).toBe(true);
+});
+
+it('keeps missing, duplicate and malformed results retryable and surfaces upgrade and rejection', async () => {
+  for (let i = 0; i < 6; i++) await enqueue(db, item());
+  post.mockImplementationOnce(async (_, { transactions: t }) => ({ data: { results: [
+    { ...receipt(t[0]), status: 'unsupported_schema_version' },
+    { ...receipt(t[1]), status: 'rejected' }, receipt(t[2]), receipt(t[2]),
+    { ...receipt(t[3]), server_sequence: null }, receipt(t[4]),
+  ] } }));
+  await syncPage(db);
+  const logs = await db.transactionLogs.toArray();
+  expect(logs.map(l => l.status)).toEqual(['failed', 'failed', 'pending', 'pending', 'synced', 'pending']);
+  expect(logs[0].errorMessage).toBe('upgrade');
+  await retryItem(db, logs[1]);
+  await syncPage(db);
+  expect(post.mock.calls[1][1].transactions.map((t: SyncTransactionInDTO) => t.transaction_id)).toEqual([logs[1].offlineId]);
+  expect((await db.transactionLogs.get(logs[1].id!))?.status).toBe('synced');
+});
+
+it('guards concurrent preflights and schedules failed health checks independently of recent history', async () => {
+  for (let i = 0; i < 151; i++) await enqueue(db, item());
+  vi.mocked(fetch).mockResolvedValueOnce({ ok: false } as Response);
+  await Promise.all([syncPage(db), syncPage(db)]);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  for (let i = 0; i < 3; i++) await syncPage(db);
+  expect(post.mock.calls.map(([, body]) => body.transactions.length)).toEqual([50, 50, 1]);
+  expect((await db.transactionLogs.reverse().limit(100).toArray()).every(i => !i.nextRetryAt)).toBe(true);
+  expect(Date.parse((await nextDue(db))!)).toBeGreaterThan(Date.now());
+  expect(await db.transactionLogs.where('status').equals('pending').count()).toBe(50);
+});
+
+it('never sends a preflight started under another account or adopts an unowned legacy item', async () => {
+  const previous = db;
+  await identities.transactionLogs.add(item());
+  await enqueue(previous, item());
+  vi.mocked(fetch).mockImplementationOnce(async () => {
+    activateAccount(crypto.randomUUID());
+    return { ok: true } as Response;
+  });
+  await syncPage(previous);
+  await syncPage(db);
+  expect(await db.transactionLogs.count()).toBe(0);
+  expect(await identities.transactionLogs.count()).toBe(1);
+  expect(post).not.toHaveBeenCalled();
+  expect(await submissionId(previous.ownerId!, 'work')).not.toBe(await submissionId(db.ownerId!, 'work'));
+});
+
+it('keeps the server conflict copy encrypted and scopes the event to this submission', async () => {
+  const sub = submission();
+  await queueSubmission(db, sub);
+  const onConflict = vi.fn();
+  window.addEventListener('asala:version-conflict', onConflict);
+  post.mockImplementationOnce(async (_, body) => ({ data: { results: [{
+    transaction_id: body.transactions[0].transaction_id, status: 'rejected', code: 'version_conflict',
+    server_content: 'server answer', submission_version: 3,
+  }] } }));
+  await syncPage(db);
+  const cached = (await readSubmissions())[0];
+  expect(cached.syncStatus).toBe('failed');
+  expect(cached.version).toBe(3);
+  expect(await unseal(cached.encryptedConflict)).toBe('server answer');
+  expect(onConflict.mock.calls[0][0].detail.entityId).toBe(sub.id);
+  const failed = (await db.transactionLogs.toArray())[0];
+  await queueSubmission(db, { ...cached, content: 'combined answer' });
+  await syncPage(db);
+  await retryItem(db, failed);
+  expect((await db.transactionLogs.toArray()).map(log => log.status)).toEqual(['superseded', 'synced']);
+  expect((await readSubmissions())[0].content).toBe('combined answer');
+});
+
+it('retains rejected content until a newer server resolution arrives and keeps its encrypted archive', async () => {
+  const sub = submission();
+  await queueSubmission(db, sub);
+  const log = (await db.transactionLogs.toArray())[0];
+  post.mockResolvedValueOnce({ data: { results: [{ transaction_id: log.offlineId, status: 'rejected',
+    code: 'version_conflict', server_content: 'server', submission_version: 2 }] } });
+  await syncPage(db);
+  const refresh = async (version: number) => {
+    get.mockResolvedValueOnce({ data: [{ id: sub.id, assignment_id: sub.assignmentId, version,
+      submitted_at: now(), sync_status: 'synced', content: 'resolved' }] });
+    await rehydrateStorage(true, true);
+  };
+  await refresh(2);
+  expect((await readSubmissions())[0].content).toBe(sub.content);
+  await refresh(3);
+  expect((await readSubmissions())[0]).toMatchObject({ content: 'resolved', version: 3 });
+  const archived = await db.transactionLogs.get(log.id!);
+  expect(archived?.status).toBe('superseded');
+  expect(await unseal(archived?.payload.sealed)).toMatchObject({ content: sub.content });
+});
+
+it('protects pending local changes while mapping full quiz and assignment schemas', async () => {
+  const mutation = { ...item(), entityType: 'module' };
+  await enqueue(db, mutation, () => db.cachedModules.put({ id: mutation.entityId, courseId: 'course',
+    title: 'edited', type: 'quiz', sequenceOrder: 1, isCachedOffline: true, sizeMb: 1 }));
+  get.mockImplementation(async path => ({ data: path === '/courses/' ? [{ id: 'course' }] :
+    path.endsWith('/full') ? [{ id: mutation.entityId, title: 'old' },
+      { id: 'quiz', quiz_schema: { passing_score_percentage: 80, questions: [] },
+        assignment_schema: { instructions: 'read', max_file_size_mb: 7 } }] : [] }));
+  await rehydrateStorage(true);
+  expect((await db.cachedModules.get(mutation.entityId))?.title).toBe('edited');
+  expect(await db.cachedModules.get('quiz')).toMatchObject({ quizSchema: { passingScorePercentage: 80 },
+    assignmentSchema: { maxFileSizeMb: 7 } });
+});
+
+it('reopens a draft, keeps A’s offline work out of B’s session and drains automatically when A returns', async () => {
+  zeroKey();
+  activateAccount(null);
+  await identities.userSession.clear();
+  let auth!: ReturnType<typeof useAuth>;
+  let sync!: ReturnType<typeof useSync>;
+  let current = crypto.randomUUID();
+  let root!: ReactTestRenderer;
+  const first = current;
+  get.mockImplementation(async path => ({ data: path === '/auth/me'
+    ? { id: current, full_name: 'Student', email: current + '@example.org', role: 'student' } : [] }));
+  post.mockImplementation(async (path, body) => path === '/auth/login' ? { data: { access_token: 'mock' } } : accept(path, body));
+  function Page({ show }: {show: boolean}) {
+    auth = useAuth();
+    sync = useSync();
+    return show && auth.user ? <AssignmentWorkspace assignmentId="work" /> : null;
+  }
+  const tree = (show: boolean) => <AuthProvider><SyncProvider><Page show={show} /></SyncProvider></AuthProvider>;
+  const render = async (show: boolean) => {
+    await act(async () => root.update(tree(show)));
+    await act(async () => { await wait(60); });
+  };
+  const login = async () => act(async () => {
+    expect((await auth.login(current + '@example.org', 'test-only', true)).success).toBe(true);
+  });
+  await act(async () => { root = create(tree(false)); });
+  try {
+    await act(async () => { await wait(50); });
+    await login();
+    vi.stubGlobal('navigator', { onLine: false });
+    await render(true);
+    await act(async () => root.root.findByType('textarea').props.onChange({ target: { value: 'private answer' } }));
+    await act(async () => { await wait(1700); });
+    await render(false);
+    await render(true);
+    expect((await readSubmissions())[0].syncStatus).toBe('draft');
+    expect(await db.transactionLogs.count()).toBe(0);
+    const submit = () => root.root.findAllByType('button').find(b => b.props.onClick?.name === 'handleSubmit')!;
+    expect(submit().props.disabled).toBe(false);
+    vi.spyOn(db.transactionLogs, 'add').mockRejectedValueOnce(new Error('quota'));
+    await act(async () => { await submit().props.onClick(); });
+    expect(toast).toHaveBeenCalledWith(dictionary.en.syncStatus.saveFailed, 'error');
+    expect((await readSubmissions())[0].syncStatus).toBe('draft');
+    expect(await db.transactionLogs.count()).toBe(0);
+    expect(submit().props.disabled).toBe(false);
+    await act(async () => { await submit().props.onClick(); });
+    expect(await db.transactionLogs.count()).toBe(1);
+    await render(false);
+    await act(async () => { await auth.logout(); });
+    await act(async () => {
+      expect((await auth.login(first + '@example.org', 'wrong', false)).success).toBe(false);
+    });
+    expect(db.ownerId).toBeFalsy();
+    vi.stubGlobal('navigator', { onLine: true });
+    current = crypto.randomUUID();
+    await login();
+    await act(async () => { await sync.syncNow(); });
+    expect(sync.pendingCount).toBe(0);
+    expect(await readSubmissions()).toEqual([]);
+    expect(post.mock.calls.filter(([p]) => p === '/sync')).toHaveLength(0);
+    await act(async () => { await auth.logout(); });
+    current = first;
+    await login();
+    await act(async () => { await wait(50); });
+    await act(async () => { await wait(400); });
+    const requests = post.mock.calls.filter(([p]) => p === '/sync');
+    expect(requests).toHaveLength(1);
+    expect(requests[0][1].actor_id).toBe(first);
+    expect(requests[0][1].transactions[0].payload.content).toBe('private answer');
+    expect((await readSubmissions())[0].syncStatus).toBe('synced');
+    expect(localStorage.getItem('asala_token')).toBeNull();
+    await act(async () => { await enqueue(db, item()); });
+    await act(async () => { await wait(50); });
+    await act(async () => { await wait(350); });
+    expect(post.mock.calls.filter(([p]) => p === '/sync')).toHaveLength(2);
+    expect(sync.syncState).toBe('synced');
+  } finally {
+    await act(async () => root.unmount());
+  }
+}, 15000);

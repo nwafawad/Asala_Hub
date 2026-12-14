@@ -23,6 +23,11 @@ from app.services.campus_sync_service import (
 )
 
 
+@pytest.fixture(autouse=True)
+def configure_pair(monkeypatch):
+    monkeypatch.setattr(settings, "CAMPUS_SERVICE_ACCOUNT_TOKEN", str(uuid.uuid4()))
+
+
 def test_unsynced_transaction_logs_retrieval(session: Session, test_student):
     """Verify querying unsynced transaction logs from campus database."""
     log_id1 = uuid.uuid4()
@@ -161,40 +166,44 @@ def test_campus_sync_retry_on_network_failure(session: Session, test_student, mo
     assert log.synced_at is not None
 
 
-def test_campus_sync_end_to_end_with_cloud_router(client, session, test_student, admin_token_headers):
-    """Test end-to-end integration pushing a campus batch directly to the FastAPI /sync endpoint."""
-    tx_id = uuid.uuid4()
-    sub_id = uuid.uuid4()
-    now = get_naive_utc_now()
+def test_campus_sync_end_to_end_with_cloud_router(
+    client, session, test_educator, educator_token_headers, monkeypatch
+):
+    """Use an actual campus mutation and an independent cloud session."""
+    from app.core.database import get_session
+    from app.models import Course, User
+    from sqlmodel import SQLModel, create_engine
+    from sqlmodel.pool import StaticPool
 
-    log = TransactionLog(
-        id=tx_id,
-        user_id=test_student.id,
-        entity_type="submission",
-        entity_id=sub_id,
-        payload={"action": "CREATE", "content": "End-to-end campus push", "version": 1},
-        schema_version=1,
-        client_timestamp=now,
-        synced_at=None,
-    )
-    session.add(log)
-    session.commit()
+    monkeypatch.setattr(settings, "CAMPUS_MODE", True)
+    tx_id, course_id = uuid.uuid4(), uuid.uuid4()
+    tx = dict(transaction_id=str(tx_id), entity_id=str(course_id), entity_type="course",
+              payload={"title": "Offline course"}, action="UPDATE_COURSE",
+              client_timestamp=get_naive_utc_now().isoformat(), schema_version=2)
+    assert client.post("/sync", json={"transactions": [tx]}, headers=educator_token_headers).json()["synced_count"] == 1
+    assert get_unsynced_transaction_logs(session)[0].id == tx_id
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    SQLModel.metadata.create_all(engine)
+    actor = test_educator.id
+    with Session(engine) as cloud:
+        cloud.add(User(**test_educator.model_dump()))
+        cloud.commit()
+        monkeypatch.setattr(settings, "CAMPUS_MODE", False)
+        monkeypatch.setitem(client.app.dependency_overrides, get_session, lambda: cloud)
 
-    # Route client requests directly through FastAPI TestClient
-    import json
+        def relay(request):
+            res = client.post("/sync/campus", content=request.content, headers={
+                "Authorization": request.headers["Authorization"], "Content-Type": "application/json"})
+            return httpx.Response(res.status_code, json=res.json())
 
-    def mock_handler(request: httpx.Request) -> httpx.Response:
-        auth_header = admin_token_headers["Authorization"]
-        payload = json.loads(request.content.decode("utf-8"))
-        res = client.post("/sync", json=payload, headers={"Authorization": auth_header})
-        return httpx.Response(res.status_code, json=res.json())
+        with httpx.Client(transport=httpx.MockTransport(relay)) as sender:
+            assert push_campus_batch_to_cloud(session, sender) == 1
+        assert cloud.get(Course, course_id).educator_id == actor
+        assert cloud.get(TransactionLog, tx_id).action == "UPDATE_COURSE"
+        assert not get_unsynced_transaction_logs(session)
 
 
-    mock_transport = httpx.MockTransport(mock_handler)
-    mock_client = httpx.Client(transport=mock_transport)
-
-    synced_count = push_campus_batch_to_cloud(session, client=mock_client)
-    assert synced_count == 1
-
-    session.refresh(log)
-    assert log.synced_at is not None
+def test_campus_rejects_user_credentials(client, admin_token_headers, test_student):
+    response = client.post("/sync/campus", json={"actor_id": str(test_student.id), "transactions": []},
+                           headers=admin_token_headers)
+    assert response.status_code == 403

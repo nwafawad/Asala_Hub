@@ -4,6 +4,6 @@ All agent guidance for this repository lives in [AGENTS.md](AGENTS.md). Read it 
 
 Quick reminders:
 
-- Backend tests: `cd backend && PYTHONPATH=. pytest -q` (expect 43 passed; pin `sqlmodel==0.0.24`, `sqlalchemy<2.1`, `fastapi<0.116` until requirements are locked).
-- Frontend check: `cd frontend && npx tsc --noEmit`, and do not commit the resulting `tsconfig.tsbuildinfo` change.
+- Run backend tests with `cd backend && PYTHONPATH=. pytest -q`. See [testing](docs/10-testing.md) for PostgreSQL coverage.
+- Run `cd frontend && npm test && npx tsc --noEmit --incremental false`. Do not commit `tsconfig.tsbuildinfo` changes.
 - The known-issues backlog is `docs/12-roadmap-and-known-gaps.md`; update it when you fix or find something.

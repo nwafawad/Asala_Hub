@@ -4,23 +4,23 @@
 | :--- | :--- |
 | **Asala Hub** | The product: offline-first LMS for Sudanese institutions |
 | **PWA** | Progressive Web App; the Next.js client installed from the browser |
-| **Service worker (SW)** | `frontend/public/sw.js`; caches the app shell and GET responses |
+| **Service worker (SW)** | `frontend/public/sw.js` caches public shell assets and forwards background sync notifications to open windows. |
 | **IndexedDB / Dexie** | Browser database / the wrapper library used (`frontend/src/lib/db.ts`) |
 | **Transaction log** | Queue of offline mutations (`transactionLogs` in Dexie; `transactionlog` table on the server) |
 | **Transaction** | One log entry as sent to `POST /sync` |
 | **Batch** | Up to 50 transactions in one sync request |
-| **Server sequence** | Monotonic number assigned by Postgres sequence `tx_log_server_seq` to each accepted transaction |
-| **Idempotency** | Re-sending the same `transaction_id` returns the original result instead of applying twice |
-| **Rehydrate** | Pull courses/modules from the REST API into Dexie (`lib/rehydrate.ts`) |
+| **Server sequence** | Unique server-assigned number. Concurrent transactions may commit out of allocation order. |
+| **Idempotency** | Replaying an accepted transaction from the same actor with the same mutation returns the original receipt. |
+| **Rehydrate** | Pull courses, full modules and visible submissions into the active account cache while protecting unsent changes. |
 | **LWW** | Last-Write-Wins; the SRS conflict policy name. The code implements arrival-order + version merge + educator-wins |
 | **BR-4** | Business rule: educator grade writes win; graded submissions are immutable to students |
-| **BR-6** | Business rule: line-based three-way merge of stale student edits |
+| **BR-6** | Line-based stale submission merge with explicit conflicts for overlapping answers. |
 | **Conflict** | `Submission.sync_status == 'conflict'`; listed and resolved by admins |
 | **Campus mode** | `CAMPUS_MODE=true`: a local (on-premises) backend pushes its log to a cloud backend |
 | **Campus / edge node** | A Docker host on an institution's LAN |
 | **Offline session** | Login without network; token `offline-token-<ts>`; cannot sync |
 | **PIN** | Optional 4-digit quick unlock after idle timeout |
-| **SSE** | Server-Sent Events, used for grade push (`/assignments/my-submissions-stream`) |
+| **SSE** | Server-Sent Events. The optional grade stream exists and the browser currently polls for grades. |
 | **Module** | A unit of course content: reading, audio, video, PDF, quiz, or assignment |
 | **Syllabus** | Ordered module list for a course (`GET /courses/{id}/modules`) |
 | **Cohort** | Educator-defined student group; client-only today |

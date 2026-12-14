@@ -1,3 +1,4 @@
+import { base64ToUint8Array } from './crypto';
 import {
   UserReadDTO,
   CourseReadDTO,
@@ -50,10 +51,22 @@ export function mapCourseReadToCached(
 /**
  * Map backend ModuleReadDTO (snake_case) to CachedModule entity (camelCase).
  */
+function camelize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(camelize);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, v]) =>
+    [key.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase()), camelize(v)]));
+}
+
 export function mapModuleReadToCached(dto: ModuleReadDTO): CachedModule {
+  const quizSchema = camelize(dto.quiz_schema ?? undefined) as CachedModule['quizSchema'];
   return {
     id: dto.id,
     courseId: dto.course_id,
+    assignmentId: dto.content_type === 'assignment' || quizSchema?.isGradedAssignment ? dto.id : undefined,
+    quizSchema,
+    assignmentSchema: camelize(dto.assignment_schema ?? undefined) as CachedModule['assignmentSchema'],
+    videoOfflineText: dto.video_offline_text ?? undefined,
     title: dto.title,
     titleAr: dto.title_ar || undefined,
     type: (dto.content_type as CachedModule['type']) || 'reading',
@@ -80,13 +93,16 @@ export function mapSubmissionReadToCached(
   return {
     id: dto.id,
     assignmentId: dto.assignment_id,
-    assignmentTitle,
-    studentName,
+    assignmentTitle: dto.assignment_title ?? assignmentTitle,
+    studentName: dto.student_name ?? studentName,
+    feedback: dto.feedback ?? undefined,
+    attachments: dto.attachments?.map(f => ({ name: f.name, type: f.type, size: f.size,
+      arrayBuffer: base64ToUint8Array(f.data).buffer })),
     content: dto.content,
     submittedAt: dto.submitted_at,
     syncStatus: dto.sync_status === 'conflict' ? 'failed' : (dto.sync_status as 'synced' | 'pending' | 'failed'),
     score: dto.grade ?? undefined,
     gradeStatus: dto.grade !== null && dto.grade !== undefined ? 'graded' : 'pending',
-    serverSeqNum: dto.version,
+    version: dto.version,
   };
 }

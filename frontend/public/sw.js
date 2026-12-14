@@ -1,4 +1,4 @@
-const CACHE_NAME = 'asala-lms-v1';
+const CACHE_NAME = 'asala-lms-v2';
 const STATIC_ASSETS = [
   '/',
   '/favicon.ico',
@@ -29,7 +29,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cache) => {
-          if (cache !== CACHE_NAME && cache !== 'asala-audio-v1') {
+          if (cache.startsWith('asala-lms-') && cache !== CACHE_NAME) {
             return caches.delete(cache);
           }
         })
@@ -38,7 +38,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch event listener: Cache-First for assets & Network-First for API
+// Fetch event listener: Only cache public assets
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
@@ -47,30 +47,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // API Requests: Network-First with Cache Fallback
-  const isApiRequest = ['/api/', '/auth/', '/courses/', '/assignments/', '/admin/', '/sync', '/health'].some(
-    (prefix) => url.pathname.startsWith(prefix)
-  );
-  if (isApiRequest) {
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => {
-          if (response.ok) {
-            const cloned = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, cloned));
-          }
-          return response;
-        })
-        .catch(() => {
-          return caches.match(event.request).then((cached) => {
-            return cached || new Response(JSON.stringify({ offline: true }), {
-              headers: { 'Content-Type': 'application/json' },
-            });
-          });
-        })
-    );
+  // Authenticated responses belong in the active account's IndexedDB.
+  // Cache Storage otherwise matches by URL even after a change of student.
+  const isApiRequest = /^\/(api|auth|courses|assignments|admin|sync|health|healthz|modules)(\/|$)/.test(url.pathname);
+  if (isApiRequest || event.request.headers.has('Authorization')) {
+    event.respondWith(fetch(event.request, { cache: 'no-store' }));
     return;
   }
+  if (url.origin !== self.location.origin || (!STATIC_ASSETS.includes(url.pathname)
+      && !url.pathname.startsWith('/_next/static/') && event.request.destination !== 'document')) return;
 
   // Static Assets & Audio: Cache-First with Network Fallback
   event.respondWith(

@@ -29,11 +29,6 @@ export const SyncIndicator: React.FC = () => {
   const handleSyncClick = async () => {
     showToast(t.syncStatus.syncing, 'info');
     await syncNow();
-    if (navigator.onLine) {
-      showToast(t.syncStatus.synced, 'success', 'All transaction logs flushed to server.');
-    } else {
-      showToast(t.syncStatus.offline, 'warning', 'Unable to sync while offline.');
-    }
   };
 
   return (
@@ -123,7 +118,7 @@ export const SyncIndicator: React.FC = () => {
                       />
                     </div>
                     <p className="text-xs text-muted-foreground truncate">
-                      {JSON.stringify(log.payload)}
+                      {log.errorMessage === 'upgrade' ? t.syncStatus.upgrade : t.syncStatus.protected}
                     </p>
                     <span className="text-[10px] text-muted-foreground/70">
                       {new Date(log.timestamp).toLocaleTimeString()}

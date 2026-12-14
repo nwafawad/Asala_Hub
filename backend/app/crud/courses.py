@@ -54,7 +54,7 @@ def get_courses(
     Returns:
         List[Course]: List of matching Course model instances.
     """
-    query = select(Course).where(col(Course.is_deleted) == False).order_by(col(Course.created_at).desc())
+    query = select(Course).where(col(Course.is_deleted) == False).order_by(col(Course.created_at).desc(), col(Course.id))
     if educator_id is not None:
         query = query.where(col(Course.educator_id) == educator_id)
     if search:

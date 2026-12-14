@@ -1,12 +1,11 @@
 'use client';
 
+import { readSubmissions, queueSubmission } from '@/lib/offline';
+
 import React, { useState, useEffect } from 'react';
 import { db, CachedSubmission, TransactionLogItem } from '@/lib/db';
 import { generateUUID } from '@/lib/uuid';
-import { api } from '@/lib/api';
 import { rehydrateStorage } from '@/lib/rehydrate';
-import { mapSubmissionReadToCached } from '@/lib/mappers';
-import { SubmissionReadDTO } from '@/types/api';
 import { useI18n } from '@/context/I18nContext';
 import { useOverlay } from '@/context/OverlayContext';
 import { useAuth } from '@/context/AuthContext';
@@ -41,7 +40,7 @@ export const GradeBook: React.FC = () => {
   const [activeGraderSubmission, setActiveGraderSubmission] = useState<CachedSubmission | null>(null);
 
   const loadSubmissions = async () => {
-    const subList = await db.cachedSubmissions.toArray();
+    const subList = await readSubmissions();
     setSubmissions(subList);
   };
 
@@ -59,7 +58,7 @@ export const GradeBook: React.FC = () => {
         setIsLoading(true);
         // 1. Instant Load from IndexedDB cache
         const [subList, moduleList] = await Promise.all([
-          db.cachedSubmissions.toArray(),
+          readSubmissions(),
           db.cachedModules.toArray(),
         ]);
         if (isMounted) {
@@ -83,7 +82,7 @@ export const GradeBook: React.FC = () => {
         if (typeof window !== 'undefined' && navigator.onLine) {
           await rehydrateStorage();
           if (isMounted) {
-            const updatedSubList = await db.cachedSubmissions.toArray();
+            const updatedSubList = await readSubmissions();
             setSubmissions(updatedSubList);
           }
         }
@@ -108,8 +107,15 @@ export const GradeBook: React.FC = () => {
     gradeStatus: 'graded' | 'pending' | 'needs_revision'
   ) => {
     try {
-      const sub = await db.cachedSubmissions.get(submissionId);
-      if (!sub) return;
+      const store = db;
+      const row = await store.cachedSubmissions.get(submissionId);
+      const sub = activeGraderSubmission;
+      if (!sub || !row || sub.id !== submissionId || sub.version !== row.version) {
+        setActiveGraderSubmission(null);
+        showToast(t.syncStatus.staleGrade, 'warning');
+        await loadSubmissions();
+        return;
+      }
 
       const timestamp = new Date().toISOString();
 
@@ -120,12 +126,9 @@ export const GradeBook: React.FC = () => {
         feedback,
         gradeStatus,
         gradedAt: timestamp,
-        educatorId: user?.id || 'user-educator-1',
+        educatorId: user?.id,
         syncStatus: 'pending', // Re-queued for sync to send grade delta to central server
       };
-
-      // Save updated submission in Dexie
-      await db.cachedSubmissions.put(updatedSub);
 
       // Write GRADE_ASSIGNMENT transaction log (BR-4, FR-7, FR-14, FR-15)
       const logItem: TransactionLogItem = {
@@ -137,6 +140,7 @@ export const GradeBook: React.FC = () => {
           submissionId,
           assignmentId: sub.assignmentId,
           studentName: sub.studentName,
+          version: sub.version ?? 1,
           grade: score, // Standard backend key for GradePayload validation
           score,
           feedback,
@@ -147,7 +151,7 @@ export const GradeBook: React.FC = () => {
         timestamp,
         status: 'pending',
       };
-      await db.transactionLogs.add(logItem);
+      await queueSubmission(store, updatedSub, logItem);
 
       showToast(
         'Grade Saved Offline',

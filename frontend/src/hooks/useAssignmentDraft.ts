@@ -1,9 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { db, seedInitialMockData, CachedSubmission } from '@/lib/db';
-import { encryptText, decryptText } from '@/lib/crypto';
-import { compressPayload, decompressPayload } from '@/lib/compress';
+import { openSubmission, saveDraft as persistDraft, submissionId } from '@/lib/offline';
 import { useOverlay } from '@/context/OverlayContext';
-import { generateUUID } from '@/lib/uuid';
+
 
 export interface DraftVersionItem {
   version: number;
@@ -34,14 +33,9 @@ export function useAssignmentDraft(assignmentId: string, studentName = 'Student'
         .first();
 
       if (existing) {
-        setCurrentSubmission(existing);
-        let rawContent = existing.content || '';
-        if (rawContent.startsWith('enc:')) {
-          rawContent = await decryptText(rawContent);
-        }
-        if (rawContent.startsWith('__ASALA_CMP__')) {
-          rawContent = decompressPayload(rawContent);
-        }
+        const decoded = await openSubmission(existing);
+        setCurrentSubmission(decoded);
+        const rawContent = decoded.content;
         setContent(rawContent);
         setLastSavedAt(existing.submittedAt || new Date().toISOString());
 
@@ -64,36 +58,38 @@ export function useAssignmentDraft(assignmentId: string, studentName = 'Student'
     loadDraft();
   }, [loadDraft]);
 
-  // Save current draft with encryption and compression
+  // Save the encrypted draft while retaining server metadata
   const saveDraft = useCallback(
     async (isManual = false) => {
       if (!assignmentId) return;
       setIsSaving(true);
       try {
-        const compressed = compressPayload(content);
-        const encryptedContent = await encryptText(compressed);
+        const store = db;
+        if (!store.ownerId) return;
         const timestamp = new Date().toISOString();
 
-        const existing = await db.cachedSubmissions
+        const existing = await store.cachedSubmissions
           .where('assignmentId')
           .equals(assignmentId)
           .first();
 
-        const recordId = existing?.id || generateUUID();
+        const recordId = existing?.id || await submissionId(store.ownerId, assignmentId);
+        if (existing?.syncStatus === 'pending') return;
+        const previous = existing && await openSubmission(existing);
+        if (previous?.content === content && !isManual) return;
         const submissionRecord: CachedSubmission = {
+          ...previous,
           id: recordId,
           assignmentId,
-          assignmentTitle: existing?.assignmentTitle || 'Assignment',
+          assignmentTitle: previous?.assignmentTitle || 'Assignment',
           studentName,
-          content: encryptedContent,
+          content,
           submittedAt: timestamp,
-          syncStatus: 'pending',
-          score: existing?.score,
-          gradeStatus: existing?.gradeStatus || 'pending',
-          serverSeqNum: (existing?.serverSeqNum || 0) + 1,
+          syncStatus: 'draft',
+          version: previous?.version ?? 1,
         };
 
-        await db.cachedSubmissions.put(submissionRecord);
+        await persistDraft(store, submissionRecord, () => store === db);
         setCurrentSubmission(submissionRecord);
         setLastSavedAt(timestamp);
 
@@ -101,7 +97,7 @@ export function useAssignmentDraft(assignmentId: string, studentName = 'Student'
         setDraftHistory(prev => [
           ...prev,
           {
-            version: submissionRecord.serverSeqNum || prev.length + 1,
+            version: prev.length + 1,
             timestamp,
             content,
             source: isManual ? 'manual' : 'auto_save',

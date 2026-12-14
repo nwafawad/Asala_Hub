@@ -2,11 +2,11 @@
 
 import React, { useState, useEffect } from 'react';
 import { db, CachedCourse, CachedModule, TransactionLogItem, isAssignmentModule } from '@/lib/db';
-import { api } from '@/lib/api';
+import { rehydrateStorage } from '@/lib/rehydrate';
 import { generateUUID } from '@/lib/uuid';
 import { useI18n } from '@/context/I18nContext';
 import { useOverlay } from '@/context/OverlayContext';
-import { useSync } from '@/context/SyncContext';
+import { enqueue } from '@/lib/offline';
 import { ModuleEditor } from './ModuleEditor';
 import { ModuleStudio } from './ModuleStudio';
 import { AssignmentStudio } from './AssignmentStudio';
@@ -35,7 +35,7 @@ import { InfoTooltip } from '@/components/ui/InfoTooltip';
 export const CourseBuilder: React.FC = () => {
   const { t, language } = useI18n();
   const { showToast } = useOverlay();
-  const { isOnline, syncNow } = useSync();
+
   const [courses, setCourses] = useState<CachedCourse[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
   const [isCreatingCourse, setIsCreatingCourse] = useState<boolean>(false);
@@ -57,7 +57,7 @@ export const CourseBuilder: React.FC = () => {
         updatedAt: timestamp,
       };
 
-      await db.cachedCourses.put(newCourse);
+      const store = db;
 
       // Log UPDATE_COURSE transaction (FR-9, FR-14)
       const logItem: TransactionLogItem = {
@@ -72,12 +72,7 @@ export const CourseBuilder: React.FC = () => {
         timestamp,
         status: 'pending',
       };
-      await db.transactionLogs.add(logItem);
-
-      // Trigger sync engine if connected online
-      if (isOnline) {
-        syncNow().catch(err => console.error('Course sync publish error:', err));
-      }
+      await enqueue(store, logItem, () => store.cachedCourses.put(newCourse));
 
       showToast('Course Created', 'success', 'New course saved locally and queued for backend sync.');
       setIsCreatingCourse(false);
@@ -113,74 +108,14 @@ export const CourseBuilder: React.FC = () => {
         setModules(moduleList);
       }
 
-      // 2. Fetch server-authoritative courses + modules from API when online
-      if (typeof window !== 'undefined' && navigator.onLine) {
-        try {
-          const res = await api.get('/courses/', { headers: { 'X-Suppress-401-Event': 'true' } });
-          if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
-            const apiCourses: CachedCourse[] = res.data.map((c: any) => ({
-              id: c.id,
-              title: c.title,
-              code: c.code || `[${c.id.substring(0, 6).toUpperCase()}]`,
-              educatorName: c.educator_name || 'Prof. Educator',
-              moduleCount: c.module_count || 0,
-              isCachedOffline: true,
-              sizeMb: 0.5,
-              updatedAt: c.updated_at || new Date().toISOString(),
-            }));
-
-            await db.cachedCourses.bulkPut(apiCourses);
-            const freshCourseList = await db.cachedCourses.toArray();
-            setCourses(freshCourseList);
-
-            // Fetch modules for every course in parallel and cache them
-            const moduleResponses = await Promise.all(
-              res.data.map((c: any) =>
-                api
-                  .get(`/courses/${c.id}/modules`, { headers: { 'X-Suppress-401-Event': 'true' } })
-                  .then(r => ({ courseId: c.id, data: r.data }))
-                  .catch(() => null)
-              )
-            );
-
-            const allServerModules: CachedModule[] = [];
-            for (const mr of moduleResponses) {
-              if (mr?.data && Array.isArray(mr.data)) {
-                for (const m of mr.data) {
-                  allServerModules.push({
-                    id: m.id,
-                    courseId: mr.courseId,
-                    title: m.title,
-                    titleAr: m.title_ar,
-                    type: m.content_type,
-                    sequenceOrder: m.order_index || 1,
-                    isCachedOffline: true,
-                    sizeMb: 0.2,
-                    content: m.content || '',
-                    durationMinutes: m.duration_minutes,
-                    points: m.points,
-                    dueDate: m.due_date,
-                  });
-                }
-              }
-            }
-
-            if (allServerModules.length > 0) {
-              await db.cachedModules.bulkPut(allServerModules);
-            }
-
-            const activeId = selectedCourseId || (freshCourseList.length > 0 ? freshCourseList[0].id : null);
-            if (activeId) {
-              setSelectedCourseId(activeId);
-              const freshModules = await db.cachedModules.where('courseId').equals(activeId).sortBy('sequenceOrder');
-              setModules(freshModules);
-            }
-          }
-        } catch (apiErr) {
-          // Fall back gracefully to local IndexedDB records on offline/error
-        }
+      await rehydrateStorage();
+      const fresh = await db.cachedCourses.toArray();
+      setCourses(fresh);
+      const activeId = selectedCourseId || fresh[0]?.id;
+      if (activeId) {
+        setSelectedCourseId(activeId);
+        setModules(await db.cachedModules.where('courseId').equals(activeId).sortBy('sequenceOrder'));
       }
-
     } catch (err) {
       console.error('Error loading course authoring data:', err);
     } finally {
@@ -228,7 +163,7 @@ export const CourseBuilder: React.FC = () => {
         videoOfflineText: moduleData.videoOfflineText,
         attachmentFile: moduleData.attachmentFile,
         durationMinutes: moduleData.durationMinutes || 10,
-        assignmentId: isAssignment ? `assign-${moduleId}` : undefined,
+        assignmentId: isAssignment ? moduleId : undefined,
         dueDate: moduleData.dueDate,
         points: moduleData.points || (isAssignment ? 100 : undefined),
         quizSchema: moduleData.quizSchema,
@@ -237,8 +172,7 @@ export const CourseBuilder: React.FC = () => {
         isCompleted: false,
       };
 
-      // 1. Save full record to Dexie cachedModules table
-      await db.cachedModules.put(newModule);
+      const store = db;
 
       // 2. Prepare clean JSON payload for sync transaction log (omit raw ArrayBuffers)
       const { audioArrayBuffer, attachmentFile, ...cleanPayload } = newModule;
@@ -262,19 +196,13 @@ export const CourseBuilder: React.FC = () => {
         timestamp,
         status: 'pending',
       };
-      await db.transactionLogs.add(logItem);
-
-      // 3. Trigger sync engine if connected online
-      if (isOnline) {
-        syncNow().catch(err => console.error('Sync publish error:', err));
-      }
-
-      // 4. Update local course module count
-      const course = await db.cachedCourses.get(targetCourseId);
-      if (course) {
-        course.moduleCount = await db.cachedModules.where('courseId').equals(targetCourseId).count();
-        await db.cachedCourses.put(course);
-      }
+      await enqueue(store, logItem, async () => {
+        await store.cachedModules.put(newModule);
+        await store.cachedCourses.update(targetCourseId, {
+          moduleCount: await store.cachedModules.where('courseId').equals(targetCourseId).count(),
+          updatedAt: timestamp,
+        });
+      });
 
       showToast(
         isAssignment

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import uuid
+import base64
+import hashlib
 from datetime import datetime
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
-CURRENT_SCHEMA_VERSION = 1
+CURRENT_SCHEMA_VERSION = 2
 MIN_SUPPORTED_SCHEMA_VERSION = 1
 
 
@@ -21,6 +23,24 @@ def _coerce_uuid(val: Any) -> uuid.UUID:
         return uuid.uuid5(uuid.NAMESPACE_DNS, val_str)
 
 
+MAX_FILE_BYTES = 10 * 1024 * 1024
+
+
+class SubmissionFile(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    type: str = Field(default="", max_length=255)
+    size: int = Field(ge=0, le=MAX_FILE_BYTES)
+    data: str = Field(max_length=4 * ((MAX_FILE_BYTES + 2) // 3))
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @model_validator(mode="after")
+    def validate_content(self):
+        raw = base64.b64decode(self.data, validate=True)
+        if len(raw) != self.size or hashlib.sha256(raw).hexdigest() != self.sha256:
+            raise ValueError("Attachment does not match its receipt")
+        return self
+
+
 class SubmissionContentPayload(BaseModel):
     """
     Student-facing payload schema for submitting or updating assignment content.
@@ -28,7 +48,15 @@ class SubmissionContentPayload(BaseModel):
     """
     assignment_id: uuid.UUID
     content: str = ""
-    version: Optional[int] = 1
+    version: int = Field(default=1, ge=1)
+    attachments: list[SubmissionFile] = Field(default_factory=list, max_length=20)
+
+    @field_validator("attachments")
+    @classmethod
+    def limit_attachments(cls, files):
+        if sum(f.size for f in files) > MAX_FILE_BYTES:
+            raise ValueError("Combined attachments exceed 10 MiB")
+        return files
 
     @field_validator("assignment_id", mode="before")
     @classmethod
@@ -41,7 +69,8 @@ class GradePayload(BaseModel):
     Educator-facing payload schema for offline grade writes.
     """
     grade: float = Field(..., ge=0.0, le=100.0, description="Grade percentage value (0.0 to 100.0)")
-    version: Optional[int] = 1
+    version: Optional[int] = Field(default=None, ge=1)
+    feedback: Optional[str] = Field(default=None, max_length=2000)
 
 # Backward-compatibility alias
 SubmissionPayloadSchema = SubmissionContentPayload
@@ -55,7 +84,7 @@ class SyncTransactionIn(BaseModel):
     payload: Dict[str, Any]
     client_timestamp: datetime
     schema_version: int = Field(
-        default=CURRENT_SCHEMA_VERSION,
+        default=1,
         description="Schema version of the transaction payload for backward compatibility"
     )
 
@@ -65,11 +94,12 @@ class SyncTransactionIn(BaseModel):
         return _coerce_uuid(v)
 
 class SyncBatchRequest(BaseModel):
+    actor_id: Optional[uuid.UUID] = None
     client_last_acked_id: Optional[int] = Field(
         default=None,
         description="Last acknowledged local IndexedDB log ID for resume-from-last-ack (FR-16)"
     )
-    transactions: List[SyncTransactionIn]
+    transactions: List[SyncTransactionIn] = Field(max_length=50)
 
 class SyncTransactionResult(BaseModel):
     transaction_id: uuid.UUID
@@ -77,6 +107,11 @@ class SyncTransactionResult(BaseModel):
     server_sequence: Optional[int] = Field(default=None, description="Authoritative server-assigned sequence number")
     synced_at: Optional[datetime] = None
     error: Optional[str] = None
+    code: Optional[str] = None
+    retryable: bool = False
+    server_content: Optional[str] = None
+    submission_version: Optional[int] = None
+    attachment_refs: list[str] = Field(default_factory=list)
 
 
 

@@ -53,7 +53,7 @@ Four Docker containers: `db`, `backend`, `frontend`, `db-backup`. Details in [do
 | Backend | FastAPI, Python 3.11, Uvicorn, SQLModel / SQLAlchemy 2.0, Pydantic v2 |
 | Database | PostgreSQL 16 (Alpine), Alembic migrations (run automatically at container start) |
 | Auth | JWT (python-jose, HS256) in HttpOnly cookies or Bearer header, bcrypt, rotating refresh tokens |
-| Testing | Pytest + HTTPX (43 backend tests), TypeScript compiler check |
+| Testing | Pytest and HTTPX, migration and concurrency tests on PostgreSQL, Vitest and fake IndexedDB |
 | Ops | Docker Compose (dev and prod), daily `pg_dump` sidecar with 14-day retention, Render/Vercel configs |
 
 ## Quick start (Docker)
@@ -84,7 +84,7 @@ Stop with `docker compose down` (add `-v` to delete the database volume).
 # Backend (needs PostgreSQL 16 with a database named asalahub)
 cd backend
 python3.11 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt "sqlmodel==0.0.24" "sqlalchemy<2.1" "fastapi<0.116"
+pip install -r requirements.txt
 export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/asalahub
 export JWT_SECRET_KEY=change-me
 alembic upgrade head
@@ -97,7 +97,7 @@ npm ci
 NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev
 ```
 
-The extra pins on the `pip install` line are needed because `requirements.txt` is not pinned yet and newer SQLModel/SQLAlchemy releases break the app (roadmap item D-1).
+For an existing installation, follow the [sync upgrade checklist](docs/08-deployment.md#upgrading-the-sync-engine) before switching clients. Older shared queues are preserved separately for owner verification.
 
 ## Environment variables
 
@@ -111,6 +111,7 @@ Copy `.env.example` to `.env`. The main variables:
 | `ALLOWED_HOSTS` | `http://localhost:3000,http://127.0.0.1:3000` | CORS origins (never `*` in production) |
 | `JWT_SECRET_KEY` | placeholder | **Must** be set to a strong secret in production |
 | `CAMPUS_MODE` | `false` | Start the on-campus to cloud push loop |
+| `CLOUD_SYNC_ENDPOINT` / `CAMPUS_SERVICE_ACCOUNT_TOKEN` | local relay URL / empty | Configure the cloud `/sync/campus` URL and paired backend secret before using campus push |
 | `AUTO_SEED` | `false` | Run the admin seeder on every container start |
 | `RETENTION_DAYS` | `14` | Days of backups to keep |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Backend URL as seen by the browser (build-time for production images) |
@@ -127,7 +128,7 @@ Routes have **no `/api/v1` prefix**.
 | `/courses/*` | course CRUD |
 | `/courses/{id}/modules/*` | module CRUD and media upload |
 | `/courses/{id}/assignments/*`, `/assignments/*` | assignment CRUD, grading, SSE grade stream |
-| `/sync` | batch offline transaction processor |
+| `/sync` | Offline batch processing and a separately authenticated `/sync/campus` relay |
 | `/admin/*` | users, CSV import, audit trail, conflicts, health |
 | `/health`, `/healthz` | liveness, readiness |
 
@@ -136,8 +137,8 @@ Endpoint-level reference: [docs/07-api-reference.md](docs/07-api-reference.md).
 ## Testing
 
 ```bash
-cd backend && PYTHONPATH=. pytest -q     # 43 tests
-cd frontend && npx tsc --noEmit          # type check
+(cd backend && PYTHONPATH=. pytest -q)
+(cd frontend && npm test && npx tsc --noEmit --incremental false && npm run lint)
 ```
 
 See [docs/10-testing.md](docs/10-testing.md) for the test inventory and coverage gaps.
@@ -156,11 +157,11 @@ Production uses the Next.js standalone image, `uvicorn --workers 4`, no publishe
 | :--- | :--- |
 | FR 1 Offline content delivery | Implemented |
 | FR 2 Local assessment staging | Implemented |
-| FR 3 Automated sync and conflict resolution | Implemented with known data-integrity gaps |
+| FR 3 Automated sync and conflict resolution | Account-specific encrypted queues, verified receipts and version-based conflicts |
 | FR 4 Media transcoding | Prototype (backend only, FFmpeg not packaged) |
-| FR 5 Asynchronous curriculum and grading | Implemented; grade push to students not wired in the client |
+| FR 5 Asynchronous curriculum and grading | Grade and feedback updates use polling |
 | FR 6 Admin user and access management | Implemented (conflict-resolution UI missing) |
-| FR 7 Backups, health and campus mode | Backups done; campus push not functional yet |
+| FR 7 Backups, health and campus mode | Backups and one-way campus push with explicit pairing |
 | NFR 1 to 7 | Mostly implemented, largely unmeasured |
 
 Full matrix with file references and evidence: [docs/11-requirements-traceability.md](docs/11-requirements-traceability.md). The Creative Marketplace and Portfolio features from earlier SRS versions were descoped in v3.0.

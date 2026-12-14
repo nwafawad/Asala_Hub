@@ -1,271 +1,146 @@
-# 06. Sync Engine and Conflict Resolution
+# 06. Sync engine and conflict resolution
 
-Sync is the core of Asala Hub. This document describes **exactly what the code does today**, then lists where that differs from the SRS and where it is known to break. Read the whole thing before changing `frontend/src/context/SyncContext.tsx`, `backend/app/services/sync_service.py` or `backend/app/schemas/sync.py`.
-
-## Concepts
-
-| Term | Meaning |
-| :--- | :--- |
-| **Transaction log (client)** | Dexie table `transactionLogs`. One row per user mutation, written in the same handler that updates the local `cached*` table |
-| **Transaction** | One log row as sent on the wire: `transaction_id`, `entity_type`, `entity_id`, `action`, `payload`, `client_timestamp`, `schema_version` |
-| **Batch** | Up to 50 pending transactions posted in one `POST /sync` |
-| **Server sequence** | Monotonic `BIGINT` from Postgres sequence `tx_log_server_seq`, assigned per accepted transaction |
-| **Transaction log (server)** | Table `transactionlog`; the durable, append-only record of every accepted transaction, keyed by the client's `transaction_id` |
-| **BR-4** | Business rule: only educators write grades; a graded submission can no longer be edited by the student; educator grade writes always win |
-| **BR-6** | Business rule: a stale student edit is merged line-by-line with the server copy if the edits do not overlap, otherwise it is a conflict |
+The browser saves work locally first. **Queued** means the device committed the change. **Submitted** means the receiving server committed it and returned a matching receipt. In campus mode that first receipt comes from the campus database. A separate process forwards the log to the cloud.
 
 ## End-to-end sequence
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    actor S as Student
-    participant UI as AssignmentWorkspace
-    participant DX as IndexedDB (Dexie)
-    participant SC as SyncContext
-    participant API as FastAPI POST /sync
-    participant SS as sync_service
-    participant PG as PostgreSQL
-
-    Note over S,DX: Offline phase
-    S->>UI: Write answer, press Submit
-    UI->>DX: transactionLogs.add({action: CREATE_SUBMISSION, status: pending})
-    UI->>DX: cachedSubmissions.put({content: enc(lz(text)), syncStatus: pending})
-    UI-->>S: "Saved offline" + receipt
-
-    Note over SC,PG: Reconnect phase
-    SC->>SC: window 'online' event (or manual Sync / SW message / backoff timer)
-    SC->>API: GET /health (3 s timeout preflight)
-    SC->>DX: pending logs with id > last synced id (max 50)
-    SC->>SC: JSON → gzip (CompressionStream)
-    SC->>API: POST /sync, Content-Encoding: gzip, Bearer JWT
-    API->>API: middleware gunzips body
-    API->>SS: process_sync_batch(user, batch)
-    SS->>PG: allocate N sequence numbers (setval/nextval)
-    SS->>PG: prefetch existing transactionlog + submissions
-    loop each transaction, sorted by (entity_type, entity_id)
-        SS->>SS: schema gate, idempotency check
-        SS->>PG: SAVEPOINT, apply BR-4 / BR-6 / upsert, insert transactionlog
+    participant U as Student
+    participant A as AssignmentWorkspace
+    participant D as Account IndexedDB
+    participant S as SyncProvider
+    participant B as POST /sync
+    participant P as PostgreSQL
+    U->>A: Edit
+    A->>D: Save encrypted draft
+    U->>A: Submit
+    A->>D: Commit encrypted snapshot and log together
+    D-->>A: Queued
+    A->>S: Queue changed
+    S->>S: Check active session, network and due time
+    S->>B: Send up to 50 transactions
+    B->>P: Check replay, lock rows, apply items and commit
+    P-->>B: Commit succeeded
+    B-->>S: Result per transaction ID
+    alt Confirmed receipt
+        S->>D: Confirm log and matching snapshot in one transaction
+        D-->>A: Submitted
+    else Missing receipt or temporary error
+        S->>D: Keep item pending and set nextRetryAt
+    else Rejected edit
+        S->>D: Save failure and encrypted server copy if supplied
     end
-    SS->>PG: COMMIT (if any accepted)
-    API-->>SC: {results[], synced_count, error_count}
-    SC->>DX: accepted → status synced + serverSeqNum, rejected → failed + errorMessage
-    SC->>DX: purge synced logs older than 7 days
-    SC-->>S: SyncIndicator turns green / system message
 ```
 
-## Client side (`frontend/src/context/SyncContext.tsx`)
+## Local storage and account changes
 
-### Triggers
+`frontend/src/lib/db.ts` defines Dexie version 8. `AsalaHubDB` holds identity and session records. Each authenticated account has its own `AsalaHubDB:<user UUID>` with independent coursework, queues, grades and retry history. The guest store cannot enqueue. Switching accounts aborts outstanding requests, closes the previous store and remounts the sync provider. Logout retains the author's data for the next login.
 
-| Trigger | Code |
-| :--- | :--- |
-| Browser `online` event | `handleOnline` → `syncNowRef.current()` |
-| Manual "Sync now" | `SyncIndicator`, `SyncQueueView` call `syncNow()` |
-| Service worker message `ASALA_TRIGGER_BACKGROUND_SYNC` | listener in the same effect (never fires today; nothing registers the Background Sync tag) |
-| Backoff timer | effect that waits for the earliest `nextRetryAt` while `syncState === 'error'` |
-| More than 50 pending | re-calls itself 100 ms after a successful batch |
+**Upgrade precaution.** Old shared v7 work has no reliable owner. The upgrade leaves these rows in the original database. They are excluded from all account queues, exports and automatic uploads. Before upgrading shared devices, reconcile existing work with its verified authors. Preserve the old storage until that review is complete.
 
-### Algorithm of `syncNow()`
+`frontend/src/lib/offline.ts` seals the queue payload and submission snapshot with the in-memory password-derived key. IDs, status, dates and retry indexes remain queryable. A missing key or failed encryption stops the write. Signing in online establishes a password verifier for future offline login. Reloading requires a password. An offline session can save work. Uploads resume with a valid online login.
 
-1. Re-entrancy guard (`isSyncingRef`) and `navigator.onLine` check.
-2. Refuse if the stored token starts with `offline-token-` (offline login session) and show `UNAUTHORIZED_OFFLINE_SESSION`.
-3. Preflight `GET {NEXT_PUBLIC_API_URL}/health` with a 3 s timeout; on failure state is `offline`.
-4. `lastAckedId` = Dexie `id` of the newest `synced` log. Select `pending` logs with `id > lastAckedId`, take the first 50.
-5. Build the payload: `entity_type` lower-cased, `client_last_acked_id`, `schema_version = CURRENT_SCHEMA_VERSION` (1, from `types/api.ts`).
-6. Gzip with `CompressionStream('gzip')` if available, else send plain JSON.
-7. On HTTP success, `handleBatchSuccess`: for each log, `rejected` → `status: failed` with `errorMessage` (and a system message for BR-4 or version errors, plus `asala:version-conflict` event); anything else → `status: synced` with `serverSeqNum`.
-8. On network or HTTP error, `handleBackoffRetry`: increments `retryCount`, sets `nextRetryAt = now + min(2s × 2^(n-1) + jitter(0-500 ms), 60 s)`; after 5 failures the log becomes `failed`.
-9. Purge `synced` logs older than 7 days; refresh counts.
+## Client sync state machine
 
-### Client sync state machine
+`frontend/src/context/SyncContext.tsx` schedules work. `frontend/src/lib/sync.ts` implements page selection, transport, validation and local receipts.
 
-```mermaid
-stateDiagram-v2
-    [*] --> synced
-    synced --> pending: new log written
-    pending --> syncing: syncNow() and online and /health ok
-    syncing --> synced: batch accepted, queue empty
-    syncing --> pending: more than 50 queued (next chunk in 100 ms)
-    syncing --> error: POST failed (backoff scheduled)
-    error --> syncing: nextRetryAt reached and online
-    synced --> offline: 'offline' event
-    pending --> offline: 'offline' event, nothing queued
-    offline --> syncing: 'online' event
-    note right of error
-        retryCount > 5 → log marked failed
-        failed logs are never retried automatically
-    end note
-```
+| Event | Result |
+| --- | --- |
+| Draft autosave | Encrypted `draft` snapshot, no log. A revision guard invalidates delayed autosaves after submit. |
+| Local commit | A UUID transaction, owner, action, entity ID, schema version and due time are persisted with the cache change. A failed insert rolls both back. |
+| Login, queue change, reconnect or worker notification | Read the earliest pending due time from `[status+nextRetryAt]` across this account. The visible history is independent of scheduling. |
+| Send | One run per open store starts before the health probe. Fetch at most 50 due entries, targeting 2 million encrypted characters per page and allowing one larger item. Use gzip when available. |
+| Positive receipt | Exactly one matching `accepted` result with a positive safe integer sequence and matching ordered attachment hashes. Update the submission only if `pendingId` still matches. |
+| Timeout, failed health check, missing, malformed or duplicate result, retryable rejection | Keep `pending` with the original transaction ID. Exponential delay starts at two seconds with jitter and caps at one minute. The provider checks again after each page. |
+| Permanent rejection | Keep `failed` and the reason. Unsupported schema requires an app update. Manual retry resets the due time even for an old ID. An accepted correction retires earlier failed attempts for that submission and action as `superseded`. |
+| Cleanup | Only `synced` log entries can be cleared or aged out after seven days. |
 
-### Other client behaviour
-
-- **Grade pull heartbeat**: every 30 s online, `GET /assignments/my-submissions` and copy `grade` into `cachedSubmissions.score`. **That endpoint does not exist** (only `/assignments/my-submissions-stream` does), so this silently does nothing (gap G-2).
-- **Rehydration**: `lib/rehydrate.ts` pulls courses and modules from REST and merges them into Dexie, throttled, five courses at a time. There is no delta pull of other users' transactions (gap G-4).
+`frontend/public/sw.js` skips shared API caches. When available, Background Sync registration for an offline enqueue wakes open windows with `ASALA_TRIGGER_BACKGROUND_SYNC`. Uploads require an open, unlocked client. The worker never reads encrypted queues.
 
 ## Wire contract (`backend/app/schemas/sync.py`)
 
-```jsonc
-// POST /sync  (optionally Content-Encoding: gzip)
+The matching client types live in `frontend/src/types/api.ts`. Send JSON to `POST /sync` with a bearer token. `actor_id` must match the authenticated user when present. Legacy clients can omit it. The envelope permits up to 50 transactions. The server accepts versions 1 and 2. Omitted versions default to 1. `normalize_payload` maps legacy `score`, `body` and `ver`, strips a v1 `assign-` prefix and fills a missing v1 submission version.
+
+```json
 {
-  "client_last_acked_id": 42,              // informational, unused by the server
-  "transactions": [
-    {
-      "transaction_id": "7a3c...-uuid",    // idempotency key
-      "entity_type": "submission",         // submission | course | module | assignment | <anything else>
-      "entity_id": "c0ffee...-uuid",       // non-UUID strings → uuid5(NAMESPACE_DNS, value)
-      "action": "CREATE_SUBMISSION",       // free text; GRADE_ASSIGNMENT and DELETE are special
-      "payload": { "assignment_id": "...", "content": "...", "version": 1 },
-      "client_timestamp": "2026-12-14T09:00:00Z",
-      "schema_version": 1                  // must be within [MIN_SUPPORTED, CURRENT] = [1, 1]
+  "actor_id": "1665d40e-804a-4b94-a853-a11fe01650c5",
+  "transactions": [{
+    "transaction_id": "ef83d390-c479-4412-adde-6c8c1ff73e8b",
+    "entity_type": "submission",
+    "entity_id": "98637972-cebd-8ea7-8854-09a35ddd68e5",
+    "action": "CREATE_SUBMISSION",
+    "client_timestamp": "2026-12-14T08:00:00Z",
+    "schema_version": 2,
+    "payload": {
+      "assignment_id": "2a70e655-5565-4fed-9ea5-a3543386affc",
+      "version": 1,
+      "content": "My essay",
+      "attachments": []
     }
-  ]
+  }]
 }
 ```
 
-```jsonc
-// 200 OK
+```json
 {
-  "results": [
-    { "transaction_id": "...", "status": "accepted", "server_sequence": 1043, "synced_at": "...", "error": null },
-    { "transaction_id": "...", "status": "rejected", "server_sequence": 1044, "synced_at": null,
-      "error": "Cannot modify content of an already-graded submission (BR-4 violation)" }
-  ],
+  "results": [{
+    "transaction_id": "ef83d390-c479-4412-adde-6c8c1ff73e8b",
+    "status": "accepted",
+    "server_sequence": 81,
+    "submission_version": 1,
+    "attachment_refs": []
+  }],
   "synced_count": 1,
-  "error_count": 1
+  "error_count": 0
 }
 ```
 
-`status` is one of `accepted`, `rejected`, `unsupported_schema_version` (`skipped` is declared but not produced). The HTTP status is 200 even when every transaction is rejected; clients must inspect `results`.
+Match by transaction ID because replies follow processing order. HTTP 200 can contain mixed outcomes. `code` and `retryable` describe rejection handling. `unsupported_schema_version` has code `upgrade`. `client_last_acked_id` is accepted for compatibility and has no effect on selection.
 
-## Server side (`backend/app/services/sync_service.py`)
+A student may attach up to 20 files totalling 10 MiB before encoding. Each entry has `name`, `type`, `size`, base64 `data` and a lowercase hexadecimal `sha256`. The server validates decoded length and digest and stores the bytes with the submission and log. `attachment_refs` echoes the digests in order. This increases storage and transfer size. Educator media uploads are a separate pipeline.
 
-### Server decision flow
+## Server decision flow
 
-```mermaid
-flowchart TD
-    A[Transaction] --> B{schema_version in 1..1?}
-    B -- no --> R0[unsupported_schema_version]
-    B -- yes --> C{transaction_id in LRU cache<br/>or transactionlog?}
-    C -- yes --> OK0[accepted, original sequence<br/>idempotent replay]
-    C -- no --> D[normalize_payload<br/>score→grade, body→content, ver→version]
-    D --> E{entity_type}
+`backend/app/services/sync_service.py` handles each batch in a database transaction.
 
-    E -- submission --> F{grade write?<br/>action GRADE_ASSIGNMENT<br/>or payload has grade}
-    F -- yes --> F1{user is educator?}
-    F1 -- no --> RJ1[rejected BR-4]
-    F1 -- yes --> F2[set grade, synced<br/>educator always wins]
-    F -- no --> G{action DELETE?}
-    G -- yes --> G1[soft delete if exists]
-    G -- no --> H{submission exists?}
-    H -- no --> H1[insert Submission<br/>student_id = caller]
-    H -- yes --> I{already graded?}
-    I -- yes --> RJ2[mark conflict<br/>rejected BR-4]
-    I -- no --> J{client version < server version?}
-    J -- no --> J1["overwrite content<br/>version = max(v+1, client v)"]
-    J -- yes --> K{merge_submission_content ok?}
-    K -- yes --> K1[merged text, version+1]
-    K -- no --> RJ3[mark conflict<br/>rejected BR-6]
-
-    E -- course/module/assignment --> L{educator or admin?}
-    L -- no --> RJ4[rejected unauthorized]
-    L -- yes --> L1[upsert Course or Module<br/>assignment → Module row]
-
-    E -- other --> M[no domain change]
-
-    F2 & G1 & H1 & J1 & K1 & L1 & M --> Z[insert transactionlog<br/>server_sequence, synced_at=now<br/>accepted]
-```
-
-### Mechanics worth knowing
-
-- **Ordering:** transactions are processed sorted by `(entity_type, entity_id)` to keep lock order deterministic, **not** in client order. Two edits to the same entity in one batch are applied in input order only by luck of a stable sort.
-- **Sequence allocation:** on Postgres, `SELECT setval('tx_log_server_seq', nextval(...) + N-1)` reserves a block in one round trip; on SQLite (tests) it uses `max(server_sequence)`. Rejected transactions still consume a sequence number.
-- **Isolation:** each transaction runs in `session.begin_nested()` (a SAVEPOINT) so one failure does not roll back the others. A single `commit()` at the end persists everything accepted.
-- **Idempotency:** an in-process `IdempotencyLRUCache` (10,000 entries) plus a DB lookup of `transactionlog.id`. With `--workers 4` each worker has its own LRU; the DB lookup is the real guarantee.
-- **Errors:** `ValidationError` → `rejected` with `Invalid payload format: ...`; any other exception → `rejected` with `str(e)`.
-- **Telemetry:** `post_sync_telemetry` runs as a FastAPI background task and only logs.
-
-### BR-6 merge (`merge_submission_content`)
-
-Applied only when the client's `payload.version` is lower than the server `Submission.version`:
-
-1. Identical, or one side empty → take the non-empty side.
-2. One text is a prefix of the other → take the longer (append-only edits merge cleanly).
-3. Both single-line and different → conflict.
-4. Any pair of differing lines sharing the same `key:` prefix (e.g. `Answer: A` vs `Answer: B`) → conflict.
-5. Otherwise union of non-empty, stripped lines, server lines first, de-duplicated, joined with `\n`.
-
-Consequences: whitespace and blank lines are normalised away on merge; deleting a line on one side is not respected (the line comes back from the other side).
-
-### Conflict policy
-
-The SRS (FR 3.3) says "analyze incoming timestamps ... Last-Write-Wins". The code does **not** compare `client_timestamp`; it stores it for audit only. The effective policy is:
-
-| Situation | Winner |
-| :--- | :--- |
-| Educator grade vs anything | Educator grade |
-| Student edit after grading | Server (edit rejected, submission flagged `conflict`) |
-| Student edit with current or newer version | Last **arrival** at the server |
-| Student edit with stale version, non-overlapping | Merge |
-| Student edit with stale version, overlapping | Server (flagged `conflict`, admin resolves) |
-| Course/module edits | Last arrival, no version check |
-
-Admin resolution (`POST /admin/conflicts/{submission_id}/resolve`) supports `keep_server`, `accept_client` (with `content`) and `manual_merge` (with `content`), optional `grade`, and bumps `version`. Note that the client's rejected content is not stored server-side, so for `accept_client` the admin must supply it.
+1. Check the actor is active. Process courses before modules and assignments, then other entities. Sort by entity ID within a priority and preserve the input order for the same target.
+2. On PostgreSQL, acquire transaction-scoped advisory locks in key order for the transaction IDs. Look up durable receipts. Replay requires the same actor, entity, action and normalized payload. Reuse with different data fails.
+3. Fetch individual `nextval` values using `generate_series`. The unique constraint protects stored sequences. Gaps are normal. Allocation order can differ from commit order, so this number alone is unsafe as a delta cursor.
+4. Use a savepoint per item. Check ownership, lock the current submission using `FOR UPDATE` and re-read its fields. A missing parent or grade target is retryable and writes no receipt.
+5. Commit even when all results are conflicts. Only return receipts after commit. A lost response can be retried with the same ID.
 
 ## Entity coverage
 
-What the frontend actually enqueues, and what the server does with it:
+| Entity | Author and effect |
+| --- | --- |
+| `course` | Owning educator or admin. Creates or updates the course. |
+| `module`, `assignment` | Course owner or admin. Assignment modules and graded quizzes have a matching `Assignment` row with the same UUID. Migration `i7d38e90123a` backfills existing rows. |
+| `submission` | Student owns the submission. New client IDs derive from the student UUID and assignment UUID. The server also enforces one row per pair. Existing server IDs are retained. |
+| `submission` with `GRADE_ASSIGNMENT` | Owning educator. Supply `grade` from 0 through 100, reviewed `version` and optional `feedback`. |
+| `module_progress`, legacy `module` completion, `quiz_attempt` | Student activity is recorded in the transaction log. |
+| `cohort_enrollment` | Owning educator. Roster changes are logged. |
 
-| Frontend source | `action` | `entity_type` sent | Server effect today |
-| :--- | :--- | :--- | :--- |
-| `student/AssignmentWorkspace.tsx` | `CREATE_SUBMISSION` | `submission` | Upsert `Submission` (see bugs G-6, G-7) |
-| `educator/GradeBook.tsx` | `GRADE_ASSIGNMENT` | `submission` | Sets `grade` (educators only) |
-| `educator/CourseBuilder.tsx` | `UPDATE_COURSE` | `course` | Upsert `Course` (owner = caller on create; no ownership check on update, gap S-6) |
-| `educator/CourseBuilder.tsx` | `CREATE_MODULE` / `UPDATE_MODULE` | `module` | Upsert `Module` |
-| `educator/CourseBuilder.tsx` | `CREATE_ASSIGNMENT` / `UPDATE_ASSIGNMENT` | `assignment` | Upsert a **`Module`** row with `content_type='assignment'`, not an `Assignment` row |
-| `student/ModuleViewerModal.tsx` | `COMPLETE_MODULE` | `module` (from `'Module'`) | **Rejected for students** ("Only educators can create or edit modules"). Progress never reaches the server (gap G-8) |
-| `student/ModuleViewerModal.tsx` | `SUBMIT_ASSIGNMENT` | `quiz_attempt` | Logged in `transactionlog` only; no domain table |
-| `educator/CohortRoster.tsx` | `UPDATE_ROSTER` | `cohort_enrollment` | Logged only; cohorts are client-side |
+Activity and roster records have no separate cross-device read model yet. Unknown entities are rejected.
 
-## Known defects in the sync path
+### Conflict policy
 
-These are verified by reading the code; reproduce against a real Postgres before fixing. IDs match [12-roadmap-and-known-gaps.md](12-roadmap-and-known-gaps.md).
+A grade applies only to the version reviewed. A stale grade returns `stale_grade`. Once graded, student changes cannot replace the text or delete the row (BR-4). A stale ungraded submission uses a two-text heuristic (BR-6). It keeps matching or extended text and combines distinct lines. Different single-line answers, incompatible keyed lines or differing stale attachment lists require review. The heuristic has no common ancestor.
 
-- **G-6 Submission identity is per assignment, not per student.** The workspace uses `entityId = "sub-" + assignmentId`, which the server maps to a deterministic `uuid5`. Every student submitting to the same assignment produces the same submission id, and the server does not check `existing_submission.student_id == caller`, so a second student's submission is treated as an edit of the first student's row. Fix: generate a per-student UUID (or derive from `assignmentId + userId`) and enforce ownership on the server.
-- **G-7 Submissions reference modules, not assignments.** Student-visible assignments are `Module` rows; `payload.assignment_id` is a module id. `Submission.assignment_id` is a foreign key to `assignment.id`, so on PostgreSQL the insert should fail with an FK error (SQLite tests do not enforce FKs). Decide on one assignment model (see G-5).
-- **G-8 `COMPLETE_MODULE` from students is rejected** by the RBAC branch for `module`. Use a distinct `entity_type` (e.g. `module_progress`) and a server table, or accept and ignore.
-- **G-9 Local submission status never flips to synced from sync.** `handleBatchSuccess` checks `item.entityType === 'Submission'` (capital S) but logs use `'submission'`.
-- **G-10 `failed` logs are terminal.** After 5 retries or any rejection there is no automatic retry or UI to re-queue, apart from what `SyncQueueView` exposes.
-- **G-11 Client-order is not preserved** within a batch (server sorts by entity).
+Conflicts preserve the server submission and the incoming `conflict_payload`, clear old resolution metadata and return `server_content`, `submission_version` and a machine-readable code. The client stores the server copy encrypted and notifies only the affected workspace. Choosing draft text requires a new submission. Admin resolution can use the retained client copy. The next poll applies a newer resolved version and keeps the rejected encrypted change in the local archive. The progress tracker prints receipts only for confirmed submissions with a real server sequence. Course and module edits use server processing order. Client clocks do not decide conflicts.
+
+## Refresh and grades
+
+`frontend/src/lib/rehydrate.ts` pages through `GET /courses/`, `GET /courses/{course_id}/modules/full` and `GET /assignments/my-submissions`. It checks pending changes before and after network requests and preserves local drafts, media, notes and completion flags. `frontend/src/lib/mappers.ts` maps nested quiz and assignment fields. The provider polls visible submissions every 30 seconds while online and enabled. Students see their own work. Educators see submissions to their courses. A stale grade can be reviewed against the refreshed copy.
 
 ## Campus mode cloud push
 
-```mermaid
-sequenceDiagram
-    participant L as Campus backend (CAMPUS_MODE=true)
-    participant LDB as Campus Postgres
-    participant C as Cloud backend /sync
-    loop every CAMPUS_SYNC_INTERVAL_SECONDS (30 s)
-        L->>LDB: SELECT transactionlog WHERE synced_at IS NULL ORDER BY created_at LIMIT 50
-        alt rows found
-            L->>C: POST CLOUD_SYNC_ENDPOINT, Bearer service token
-            alt 200
-                C-->>L: results
-                L->>LDB: UPDATE synced_at = now WHERE id IN accepted
-            else error
-                L->>L: retry with 0.5 s, 1 s backoff (max 3 attempts)
-            end
-        end
-    end
-```
-
-**Gap G-3: this loop has nothing to push.** `sync_service` writes every accepted campus transaction with `synced_at = now`, so `synced_at IS NULL` never matches rows created by normal use. In addition: the forwarded transactions are applied on the cloud as the service account (so a forwarded submission would get the service user as `student_id`); the default service token is a self-signed JWT for user `00000000-0000-0000-0000-000000000001`, which only works if both sides share `JWT_SECRET_KEY` and that user exists in the cloud DB; and `CLOUD_SYNC_ENDPOINT`/`CAMPUS_SERVICE_ACCOUNT_TOKEN` are not passed through by either Compose file. There is no cloud→campus pull. Treat campus mode as a design sketch, not a working feature.
+`backend/app/services/campus_sync_service.py` forwards locally accepted records in sequence order, one consecutive actor group per batch. On campus `server_received_at` is the local receipt and `synced_at` stays null until the cloud confirms each record. The relay sends the original actor, transaction ID, action, payload, schema and timestamps to `POST /sync/campus`. Cloud authentication requires the paired secret and an active non-admin actor. Provision matching user UUIDs at both sites. See [deployment](08-deployment.md). Cloud-to-campus pull remains open.
 
 ## Extending the protocol
 
-1. Add the action to `TransactionLogItem['action']` in `frontend/src/lib/db.ts`.
-2. Write the Dexie change and `transactionLogs.add(...)` in the same handler (ideally in one `db.transaction('rw', ...)`).
-3. Add a branch in `process_sync_batch` for the `entity_type`, with an explicit RBAC check and ownership check.
-4. Validate the payload with a dedicated Pydantic model in `schemas/sync.py` (never trust free-form dict keys).
-5. If the payload shape changes incompatibly, bump `CURRENT_SCHEMA_VERSION` on **both** sides and teach `normalize_payload` to upgrade older versions.
-6. Add tests in `backend/tests/test_sync.py` covering accept, reject, idempotent replay and the gzipped path.
+1. Write the local entity and transaction through `enqueue` in `frontend/src/lib/offline.ts`. Seal sensitive fields and test failed inserts.
+2. Update both contracts, increment `CURRENT_SCHEMA_VERSION` for changed shapes and normalize older versions.
+3. Add explicit authorization, validation, dependency ordering, idempotency and rejection handling in the server service. Keep each item inside its savepoint.
+4. For schema changes, append an Alembic migration and a complete Dexie version block as applicable. Include upgrade tests.
+5. Exercise the new action, a replay, conflicts and an unauthorized actor. Update [tests](10-testing.md), [traceability](11-requirements-traceability.md) and the [roadmap](12-roadmap-and-known-gaps.md).
