@@ -54,6 +54,7 @@ Before a pilot, review [account and deployment risks](09-security.md#known-weakn
 
 P-2 was addressed with 192 px, 512 px and maskable PNG icons in `frontend/public/manifest.json`. Verify installation on physical Android devices before the pilot.
 
+The landing page scroll flicker was fixed: entrances now hold only items below the fold in their starting pose, so on-screen content never dims, and the walkthrough no longer replays its step each time it scrolls back into view.
 P-18 was fixed in `ba8efbb`. [Same-tab recovery](03-frontend.md#authentication-on-the-client) restores an unexpired session with the matching tab key and preserves screen locks. See `frontend/tests/reload.test.tsx`.
 
 | ID | Issue | Fix |

@@ -41,18 +41,30 @@ export function useLandingMotion(page: RefObject<HTMLElement | null>) {
     };
   }, []);
 
-  // Content is visible by default. Add an entrance only on first intersection.
+  // Content is visible by default. Only items still below the fold wait in their starting
+  // pose, so nothing already on screen fades back before its entrance (the old flicker).
   useEffect(() => {
-    if (!eligible || !active || !page.current) return;
+    const root = page.current;
+    if (!eligible || !active || !root) return;
+    const fold = window.innerHeight;
+    const waiting = Array.from(root.querySelectorAll<HTMLElement>('[data-reveal]:not([data-entered])'))
+      .filter(node => node.getBoundingClientRect().top >= fold);
     const observer = new window.IntersectionObserver(entries => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         entry.target.setAttribute('data-entered', '');
+        entry.target.removeAttribute('data-waiting');
         observer.unobserve(entry.target);
       }
     });
-    page.current.querySelectorAll('[data-reveal]:not([data-entered])').forEach(node => observer.observe(node));
-    return () => observer.disconnect();
+    waiting.forEach(node => {
+      node.setAttribute('data-waiting', '');
+      observer.observe(node);
+    });
+    return () => {
+      observer.disconnect();
+      waiting.forEach(node => node.removeAttribute('data-waiting'));
+    };
   }, [page, eligible, active]);
 
   return { eligible, autoplay, active };

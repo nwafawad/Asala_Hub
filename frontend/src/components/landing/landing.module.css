@@ -208,12 +208,13 @@
 .status:lang(ar) { direction: rtl; }
 .status[data-step="1"] { color: #6e4116; background: #ffe8b9; }
 .status[data-step="2"] { color: white; background: #105539; }
-.walkthrough[data-motion=true][data-visible=true] .step > div { animation: appear .5s ease-out both; }
-.walkthrough[data-motion=true][data-visible=true] .status { animation: appear .55s .12s ease-out both; }
+/* Play only when the step changes, not each time the section scrolls back into view. */
+.walkthrough[data-motion=true] .step > [data-changed] { animation: appear .5s ease-out both; }
+.walkthrough[data-motion=true] .status[data-changed] { animation: appear .55s .12s ease-out both; }
 .walkthrough[data-motion=true] .status[data-step="0"] svg { animation: download 1.6s .4s ease-in-out 3; }
 .walkthrough[data-motion=true] .status[data-step="1"] svg { animation: waiting 1.8s .4s ease-in-out 3; }
 .walkthrough[data-playing=false] .status[data-step] svg { animation-play-state: paused; }
-.walkthrough[data-motion=true][data-visible=true] .status[data-step="2"] svg { animation: settle .65s .35s ease-out both; }
+.walkthrough[data-motion=true] .status[data-changed][data-step="2"] svg { animation: settle .65s .35s ease-out both; }
 @keyframes download {
   0%, 100% { transform: translateY(0); }
   30% { transform: translateY(-4px); }
@@ -343,13 +344,18 @@
 }
 .hero[data-plain=true] { min-height: 0; }
 .hero[data-plain=true] .copy { padding-block: 7vw; }
-/* The observer adds data-entered once. No hidden pre-animation state or layout shifts. */
+/* Items below the fold wait in the first keyframe's pose, then the observer adds data-entered
+   once. Items already on screen never dim, and transforms cause no layout shift. */
 @keyframes enter {
   from { opacity: var(--entry-opacity, .18); transform: var(--entry-transform, translateY(20px)); }
   to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
   :global(html):has(.page) { scroll-behavior: smooth; }
+  .page [data-waiting]:not(:focus-within) {
+    opacity: var(--entry-opacity, .18);
+    transform: var(--entry-transform, translateY(20px));
+  }
   .page [data-entered] { animation: enter .62s cubic-bezier(.18,.75,.25,1) backwards; }
   .page [data-reveal="intro"] { --entry-opacity: .8; --entry-transform: translateY(8px); }
   .page [data-reveal="art"] { --entry-opacity: .35; --entry-transform: scale(.975); }

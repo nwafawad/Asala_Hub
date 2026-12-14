@@ -22,7 +22,11 @@ vi.mock('next/image', () => ({ default: (props: React.ImgHTMLAttributes<HTMLImag
 let tree: ReactTestRenderer;
 let media: EventTarget & { matches: boolean };
 let observers: Array<(visible: boolean, ratio: number, target?: object) => void>;
-const entrances = [{ setAttribute: vi.fn() }, { setAttribute: vi.fn() }];
+// Two items start below the fold of the 800px window, the last one is already on screen.
+const entrance = (top: number) => ({ setAttribute: vi.fn(), removeAttribute: vi.fn(), getBoundingClientRect: () => ({ top }) });
+const entrances = [entrance(900), entrance(1600), entrance(120)];
+const entered = (node: typeof entrances[number]) =>
+  node.setAttribute.mock.calls.filter(([name]) => name === 'data-entered').length;
 let connection: EventTarget & { saveData: boolean };
 let requests: string[];
 let fail: boolean;
@@ -30,7 +34,7 @@ const stored = new Map<string, string>();
 const visible = (isIntersecting: boolean, intersectionRatio = isIntersecting ? 1 : 0, target?: object) =>
   observers.forEach(fn => fn(isIntersecting, intersectionRatio, target));
 const mount = async (jsx = <GuestEntry><form /></GuestEntry>) => {
-  const page = { querySelectorAll: () => entrances.filter(node => !node.setAttribute.mock.calls.length) };
+  const page = { querySelectorAll: () => entrances.filter(node => !entered(node)) };
   await act(async () => { tree = create(jsx, { createNodeMock: element => element.type === 'div' ? page : {} }); });
 };
 const load = async (variant = 'desktop') => {
@@ -50,12 +54,12 @@ beforeEach(() => {
   requests = [];
   fail = false;
   observers = [];
-  entrances.forEach(node => node.setAttribute.mockClear());
+  entrances.forEach(node => { node.setAttribute.mockClear(); node.removeAttribute.mockClear(); });
   stored.clear();
   connection = Object.assign(new EventTarget(), { saveData: false });
   media = Object.assign(new EventTarget(), { matches: false });
   vi.stubGlobal('window', Object.assign(new EventTarget(), {
-    location: { hash: '' }, scrollTo: vi.fn(), matchMedia: () => media, setTimeout, clearTimeout,
+    location: { hash: '' }, innerHeight: 800, scrollTo: vi.fn(), matchMedia: () => media, setTimeout, clearTimeout,
     Image: class {
       set src(url: string) { requests.push(url); }
       decode() { return fail ? Promise.reject(new Error('offline')) : Promise.resolve(); }
@@ -164,14 +168,31 @@ it('animates each landing item on its first entry and leaves already viewed item
   await mount();
   const [first, second] = entrances;
   await act(async () => visible(false));
-  expect(first.setAttribute).not.toHaveBeenCalled();
+  expect(entered(first)).toBe(0);
   await act(async () => visible(true, .1, first));
   expect(first.setAttribute).toHaveBeenCalledWith('data-entered', '');
-  expect(second.setAttribute).not.toHaveBeenCalled();
+  expect(first.removeAttribute).toHaveBeenCalledWith('data-waiting');
+  expect(entered(second)).toBe(0);
   await act(async () => visible(false));
   await act(async () => visible(true));
-  expect(first.setAttribute).toHaveBeenCalledTimes(1);
-  expect(second.setAttribute).toHaveBeenCalledTimes(1);
+  expect(entered(first)).toBe(1);
+  expect(entered(second)).toBe(1);
+});
+
+it('holds only items below the fold and never dims items already on screen', async () => {
+  await mount();
+  const [first, second, onScreen] = entrances;
+  expect(first.setAttribute).toHaveBeenCalledWith('data-waiting', '');
+  expect(second.setAttribute).toHaveBeenCalledWith('data-waiting', '');
+  expect(onScreen.setAttribute).not.toHaveBeenCalled();
+  await act(async () => visible(true, 1, first));
+  media.matches = true;
+  await act(async () => { media.dispatchEvent(new Event('change')); });
+  expect(second.removeAttribute).toHaveBeenCalledWith('data-waiting');
+  expect(entered(second)).toBe(0);
+  await act(async () => visible(true));
+  expect(entered(second)).toBe(0);
+  expect(onScreen.setAttribute).not.toHaveBeenCalled();
 });
 
 it('defers entrances while hidden and disconnects them on sign-in', async () => {
@@ -183,12 +204,12 @@ it('defers entrances while hidden and disconnects them on sign-in', async () => 
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await act(async () => visible(true, 1, first));
-    expect(first.setAttribute).toHaveBeenCalledTimes(visibilityState === 'hidden' ? 0 : 1);
+    expect(entered(first)).toBe(visibilityState === 'hidden' ? 0 : 1);
   }
   window.location.hash = '#sign-in';
   await act(async () => { window.dispatchEvent(new Event('hashchange')); });
   await act(async () => visible(true));
-  expect(second.setAttribute).not.toHaveBeenCalled();
+  expect(entered(second)).toBe(0);
   expect(tree.root.findAllByType('form')).toHaveLength(1);
 });
 
@@ -230,7 +251,11 @@ it('starts the walkthrough in view, pauses off-screen and stops on the receipt u
   await act(async () => visible(true));
   expect(progress()).toBe(first);
   expect(button('Open online')?.props['aria-current']).toBe('step');
+  // Scrolling back into view does not replay the step's entrance. Only a real change does.
+  const changed = () => walkthrough().findAll(node => node.props['data-changed'] === true).length;
+  expect(changed()).toBe(0);
   await finishStep();
+  expect(changed()).toBe(2);
   expect(button('Work offline')?.props['aria-current']).toBe('step');
   expect(JSON.stringify(tree.toJSON())).toContain('Queued offline');
   await click('Pause walkthrough');

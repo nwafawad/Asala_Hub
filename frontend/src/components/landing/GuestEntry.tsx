@@ -85,21 +85,25 @@ function Walkthrough({ playRequest, motion }: { playRequest: number; motion: Lan
   const { eligible, active } = motion;
   const visible = useInView(section, .35) && active;
   const [step, setStep] = useState(0);
+  // Set after the first step change, so scrolling back to the section does not replay it.
+  const [changed, setChanged] = useState(false);
   const [paused, setPaused] = useState(false);
   const last = copy.steps.length - 1;
   const playing = eligible && !paused && step !== last;
   const StatusIcon = [Download, WifiOff, CloudCheck][step];
+  // Mark only changes that remount the keyed step (or a replay), so the entrance starts fresh.
+  const go = (next: number) => { setChanged(c => c || next !== step); setStep(next); };
 
   useEffect(() => {
-    if (playRequest) { setStep(0); setPaused(false); }
+    if (playRequest) { setChanged(true); setStep(0); setPaused(false); }
   }, [playRequest]);
 
   return <section id="how" ref={section} tabIndex={-1} className={s.walkthrough}
     data-motion={eligible} data-visible={visible} data-playing={playing && visible}>
     <div className={s.lesson}>
       <p className={s.eyebrow} data-reveal="rise">{copy.how}</p>
-      <div aria-live={playing ? 'off' : 'polite'} aria-atomic="true" className={s.step}>
-        <div key={step}>
+      <div aria-live={playing ? 'off' : 'polite'} aria-atomic="true" className={s.step} data-reveal="rise">
+        <div key={step + '-' + playRequest} data-changed={changed || undefined}>
           <h2>{copy.steps[step][1]}</h2>
           <p>{copy.steps[step][2]}</p>
         </div>
@@ -108,16 +112,16 @@ function Walkthrough({ playRequest, motion }: { playRequest: number; motion: Lan
         {copy.steps.map(([name], index) =>
           <button key={index} aria-current={step === index ? 'step' : undefined}
             data-complete={index < step || step === last}
-            onClick={() => { setPaused(true); setStep(index); }}>
+            onClick={() => { setPaused(true); go(index); }}>
             {/* One CSS timeline drives both the fill and the step change, including pause/resume. */}
             {eligible && index === step && step !== last &&
               <span key={playRequest} aria-hidden="true" className={s.progress}
-                onAnimationEnd={() => { if (playing) setStep(index + 1); }} />}
+                onAnimationEnd={() => { if (playing) go(index + 1); }} />}
             {name}
           </button>)}
       </div>
       {eligible && <button className={s.secondary} onClick={() => {
-        if (step === last) setStep(0);
+        if (step === last) go(0);
         setPaused(playing);
       }}>
         {playing ? <CirclePause /> : <CirclePlay />}
@@ -126,7 +130,8 @@ function Walkthrough({ playRequest, motion }: { playRequest: number; motion: Lan
     </div>
     <div className={s.scene} data-reveal="art">
       <Artwork name="writing" width={750} height={472} />
-      <div key={step} className={s.status} aria-hidden="true" data-step={step}>
+      <div key={step + '-' + playRequest} className={s.status} aria-hidden="true" data-step={step}
+        data-changed={changed || undefined}>
         <StatusIcon size={21} />{copy.stepStatus[step]}
       </div>
     </div>
