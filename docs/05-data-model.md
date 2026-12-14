@@ -4,7 +4,7 @@ There are two databases: the **server** PostgreSQL schema (authoritative) and th
 
 ## Server: PostgreSQL 16
 
-Models live in `backend/app/models/`. All tables share base mixins from `models/base.py`:
+Of the nine application tables in `backend/app/models/`, eight share the mixins in `models/base.py`. `BackupStatus` inherits directly from `SQLModel` and stores a single backup receipt with `id = 1`.
 
 - `BaseIDModel`: `id UUID PK` (uuid4 by default; clients may supply their own UUIDs through `/sync`).
 - `TimestampModel`: `created_at`, `updated_at` as **naive UTC** datetimes (`get_naive_utc_now()`), `updated_at` auto-bumped on update.
@@ -114,6 +114,12 @@ erDiagram
         datetime expires_at
         bool is_revoked
     }
+    BACKUP_STATUS {
+        int id PK
+        datetime completed_at
+        bool success
+        bigint size_bytes
+    }
     ADMINAUDITEVENT {
         uuid id PK
         uuid actor_id FK
@@ -160,7 +166,7 @@ Dexie version 8 in `frontend/src/lib/db.ts`. `AsalaHubDB` holds identities and t
 | `cachedModules` | `id` | `courseId`, `type`, `sequenceOrder`, `isCachedOffline`, `[courseId+sequenceOrder]` | Module bodies, quiz/assignment schema, audio buffer, completion and notes |
 | `cachedSubmissions` | `id` | `assignmentId`, `studentName`, `syncStatus`, `serverSeqNum`, `[assignmentId+syncStatus]` | Encrypted snapshot, version and pending transaction ID. `draft` means local autosave only. |
 | `users` | `id` | `email`, `role`, `status` | Cached profile and encrypted offline verifier |
-| `userSession` | `id` (always `'current_session'`) | `token`, `rememberMe`, `expiresAt` | Encrypted token, profile, PIN, expiry |
+| `userSession` | `id` (always `'current_session'`) | `token`, `rememberMe`, `expiresAt` | Encrypted access or offline token, optional encrypted refresh token, `tabSeal` for [same-tab recovery](09-security.md#offline-login), profile, PIN and expiry |
 | `cachedCohorts` | `id` | `name`, `courseId`, `educatorId` | Educator cohorts (**client only**, no server table) |
 | `cohortEnrollments` | `id` (`cohortId_studentId`) | `cohortId`, `studentId`, `studentName`, `status` | Roster rows (**client only**) |
 
@@ -200,6 +206,6 @@ Dexie version 8 in `frontend/src/lib/db.ts`. `AsalaHubDB` holds identities and t
 ### Storage budgets
 
 - SRS target: up to **50 MB** of IndexedDB lesson data, PWA static cache under **20 MB**.
-- `StorageContext` reports usage against a 500 MB budget cap and flags "near full" at 80% or under 50 MB free.
+- `StorageContext` caps the estimated budget at 500 MB. Rounded use above 80% or less than 50 MB remaining triggers a [storage warning](03-frontend.md#storage-warnings-and-local-data).
 - Submission files use ArrayBuffers in memory, encrypted snapshots on disk and base64 with SHA-256 receipts in transit. The limit is 20 files totalling 10 MiB.
 - Synced logs older than 7 days are garbage-collected after each successful sync.

@@ -2,7 +2,7 @@
 
 This is the working backlog for anyone (human or agent) picking up Asala Hub. Items are grouped by theme with stable IDs that other docs reference. When you fix one, delete it here and update [11-requirements-traceability.md](11-requirements-traceability.md).
 
-Updated 14 December 2026 after the [sync fixes](06-sync-engine.md). The [test inventory](10-testing.md) separates automated coverage from deployment checks.
+Reviewed on 14 December 2026 against `ba8efbb`, including the [frontend](03-frontend.md) and [sync engine](06-sync-engine.md). The [test inventory](10-testing.md) separates automated coverage from manual and deployment checks.
 
 ## Where the project is
 
@@ -28,7 +28,7 @@ flowchart LR
 | ID | Issue | Fix |
 | :--- | :--- | :--- |
 | D-2 | No CI | Run pytest with `ASALA_TEST_POSTGRES_URL` plus `npm ci`, `npm test`, TypeScript, lint and production build |
-| D-3 | `frontend/tsconfig.tsbuildinfo` is committed and changes on every type check | Remove from git, add to `.gitignore` |
+| D-3 | `frontend/tsconfig.tsbuildinfo` is committed and can change during incremental type checks | Remove from git, add to `.gitignore` |
 | D-4 | `pytest` and `httpx` are in runtime `requirements.txt` | Split into `requirements-dev.txt` |
 | D-5 | Python 3.11 is the target but nothing enforces it locally | Add `.python-version` / `pyproject.toml` |
 
@@ -44,6 +44,7 @@ The sync update addressed G-2, G-5 through G-7 and G-9 through G-12. Version 2 a
 | G-13 | `quiz_attempt` and `cohort_enrollment` transactions are accepted but only logged; cohorts exist only on one device | sync, `CohortRoster.tsx` | Decide whether cohorts/quiz attempts are server entities; add tables |
 | G-14 | `client_timestamp` is not used for conflict decisions, unlike the SRS wording of LWW | `sync_service.py` | Either implement timestamp LWW for course/module edits or update the SRS to describe the version-based policy |
 | G-15 | Shared v7 work lacks reliable ownership | `frontend/src/lib/db.ts` | Preserve isolated originals. Design verified recovery for legacy devices and password resets. |
+| G-16 | SRS §6.1 lists eight server tables. The external backup receipt adds a ninth table, `backup_status`. | `backend/app/models/backup.py` | Include the singleton receipt in the next SRS revision. |
 
 ## Security (S)
 
@@ -53,6 +54,8 @@ Before a pilot, review [account and deployment risks](09-security.md#known-weakn
 
 P-2 was addressed with 192 px, 512 px and maskable PNG icons in `frontend/public/manifest.json`. Verify installation on physical Android devices before the pilot.
 
+P-18 was fixed in `ba8efbb`. [Same-tab recovery](03-frontend.md#authentication-on-the-client) restores an unexpired session with the matching tab key and preserves screen locks. See `frontend/tests/reload.test.tsx`.
+
 | ID | Issue | Fix |
 | :--- | :--- | :--- |
 | P-1 | Only 4 URLs pre-cached. first offline load after install depends on what was visited | Generate a precache manifest at build time (Serwist / Workbox `injectManifest`), keep custom fetch logic |
@@ -61,14 +64,14 @@ P-2 was addressed with 192 px, 512 px and maskable PNG icons in `frontend/public
 | P-7 | Role inferred from email substrings (S-5) | Use server role |
 | P-8 | Most screens still hard-code English, including admin pages, toasts and the course browser (review F-11). Shell, offline banner, storage warning, clear-data dialog, admin navigation and new error states now use `dictionary.ts` | Move remaining literals into `dictionary.ts` (en and ar), student screens first |
 | P-9 | "Download for offline" and "Evict" only toggle flags; nothing is fetched or freed (F-13) | Fetch module media on download; delete blobs on evict |
-| P-10 | Navigation is tab state, not the URL: back button, refresh and deep links lose the user's place (F-16) | Drive tabs from the URL with the App Router |
+| P-10 | Tabs use `?tab=` and `router.replace`, so Back skips tab changes. Local overrides can take precedence over URL changes and assignment selection is lost on reload (F-16). | Make navigation follow the URL and support assignment deep links. |
 | P-11 | Student dashboard shows static or misleading figures; educator journey invents course codes and counts (F-14, F-18) | Compute from cached data; show the real course code |
 | P-12 | Quiz runner lacks retries, time limit and answer reveal (F-19) | Implement per `QuizSchema` |
 | P-13 | Dates are shown in UTC or unformatted (F-24) | Format with `Intl.DateTimeFormat` in the user's language |
 | P-14 | Educator audio and PDF modules publish device-only links (F-07); depends on M-3 | Label as device-only until upload exists |
 | P-15 | Remaining accessibility gaps: course cards not keyboard-reachable, consent box pre-ticked on login, hand-rolled dialogs in Settings and the grader lack focus trapping (F-12, F-23) | Use the shared Radix `Modal` everywhere; real opt-in consent |
-| P-16 | Dead code: `ModuleEditor`, `StudioToolbar`, `SecuritySettingsPanel`, `StorageMetricsPanel`, `useCourseSearch` (F-28) | Delete after confirming no imports |
-| P-17 | ESLint ignores every source file, so hooks and a11y rules never run (F-30) | Fix `eslint.config.mjs` file globs; add `react-hooks` and `jsx-a11y` |
+| P-16 | Several components and hooks appear unused, including `ModuleEditor`, `StudioToolbar`, `SecuritySettingsPanel`, `StorageMetricsPanel` and `useCourseSearch` (F-28). Some are still imported. | Check usage and remove unused imports and implementations together. |
+| P-17 | ESLint lacks matching rules for TS/TSX files. [The lint command](10-testing.md#running-the-suites) can succeed while skipping `HomeContent.tsx` (F-30). | Configure TypeScript file patterns and parser, enable hooks and accessibility rules, then verify coverage. |
 
 ## Media pipeline (M)
 

@@ -1,13 +1,22 @@
 # Asala Hub: Offline-First Learning for Disrupted Institutions
 
-Asala Hub is an offline-first learning management system (LMS), delivered as a Progressive Web App, for Sudanese educational institutions disrupted by conflict. Students download content when a connection is available, then study, take quizzes and submit work with no connection; everything syncs automatically when connectivity returns. Educators author courses and grade asynchronously, and administrators manage users, sync conflicts, backups and system health.
+Asala Hub is an offline-first learning management system for Sudanese educational institutions disrupted by conflict. Students can revisit cached lessons, take quizzes and draft assignments in the Progressive Web App. Submitting offline queues work on that device. A matching server receipt confirms delivery. Educators can author and grade offline. Sync resumes when the app is open, connected and signed in online. Administrators manage accounts and review recent activity online.
 
 - **Requirements baseline:** SRS v3.0 (31 Jul 2026) by Nawaf Ahmed, African Leadership University.
 - **Status:** MVP complete (Sprints 1 to 3, Jul to Aug 2026). Next phase is pilot hardening; see the [roadmap and known gaps](docs/12-roadmap-and-known-gaps.md).
 
 ## Documentation
 
-Full documentation lives in [`docs/`](docs/README.md). AI agents should start with [`AGENTS.md`](AGENTS.md).
+Start with the [documentation index](docs/README.md). AI agents should also read [AGENTS.md](AGENTS.md).
+
+## Using the app
+
+- Guests see the bilingual [landing page](docs/03-frontend.md#public-landing-page) at `/`. Use `/#sign-in` to go directly to the login form.
+- Sign in online first and open the lessons you will need. A valid session can resume when you reload the same tab. A fresh tab without the session key requires your password. Offline sign-in lets you work locally. Sign in online to send queued work.
+- Students start in Courses and educators in Curriculum. Review the [assignment and grading flow](docs/03-frontend.md#assignments-and-grading) before testing offline delivery.
+- Administrators use [the online console](docs/03-frontend.md#admin-console) at `/admin`. Conflict resolution and backup monitoring use the API.
+
+## Contributor guides
 
 | Topic | Doc |
 | :--- | :--- |
@@ -47,7 +56,7 @@ Four Docker containers: `db`, `backend`, `frontend`, `db-backup`. Details in [do
 
 | Layer | Technologies |
 | :--- | :--- |
-| Frontend | Next.js 15 (App Router), React 19, TypeScript 5.7, Tailwind CSS 4, Radix UI, Lucide |
+| Frontend | Next.js 15 (App Router), React 19, TypeScript 5.9, Tailwind CSS 4, Radix UI, Lucide |
 | Offline storage | Dexie.js 4 (IndexedDB), transaction-log queue, AES-GCM encrypted drafts |
 | PWA | Hand-written service worker (`frontend/public/sw.js`), web app manifest |
 | Backend | FastAPI, Python 3.11, Uvicorn, SQLModel / SQLAlchemy 2.0, Pydantic v2 |
@@ -61,7 +70,7 @@ Four Docker containers: `db`, `backend`, `frontend`, `db-backup`. Details in [do
 Prerequisites: Docker Engine 24+ with Compose v2.
 
 ```bash
-git clone https://github.com/nwafawad/asala_hub.git
+git clone https://github.com/nwafawad/Asala_Hub.git asala_hub
 cd asala_hub
 cp .env.example .env
 docker compose up -d --build
@@ -91,7 +100,7 @@ alembic upgrade head
 python -m app.scripts.seed_admin
 uvicorn app.main:app --reload --port 8000
 
-# Frontend
+# Frontend, in a second terminal from the repository root
 cd frontend
 npm ci
 NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev
@@ -141,7 +150,7 @@ Endpoint-level reference: [docs/07-api-reference.md](docs/07-api-reference.md).
 (cd frontend && npm test && npx tsc --noEmit --incremental false && npm run lint)
 ```
 
-See [docs/10-testing.md](docs/10-testing.md) for the test inventory and coverage gaps.
+See [the test inventory](docs/10-testing.md) for coverage and the current lint limitation. A successful lint run can skip TypeScript files (P-17).
 
 ## Production, backups and campus mode
 
@@ -155,14 +164,14 @@ Production uses the Next.js standalone image, `uvicorn --workers 4`, no publishe
 
 | Requirement | Status |
 | :--- | :--- |
-| FR 1 Offline content delivery | Implemented |
+| FR 1 Offline content delivery | Cached content works offline. First loads and uncached media still need a connection. |
 | FR 2 Local assessment staging | Implemented |
 | FR 3 Automated sync and conflict resolution | Account-specific encrypted queues, verified receipts and version-based conflicts |
 | FR 4 Media transcoding | Prototype (backend only, FFmpeg not packaged) |
 | FR 5 Asynchronous curriculum and grading | Grade and feedback updates use polling |
-| FR 6 Admin user and access management | Implemented (conflict-resolution UI missing) |
+| FR 6 Admin user and access management | Online account actions and audit summaries. Conflict resolution is API-only. |
 | FR 7 Backups, health and campus mode | Backups and one-way campus push with explicit pairing |
-| NFR 1 to 7 | Mostly implemented, largely unmeasured |
+| NFR 1 to 7 | Pilot measurements and security fixes remain open. See the [test inventory](docs/10-testing.md) and [known gaps](docs/12-roadmap-and-known-gaps.md). |
 
 Full matrix with file references and evidence: [docs/11-requirements-traceability.md](docs/11-requirements-traceability.md). The Creative Marketplace and Portfolio features from earlier SRS versions were descoped in v3.0.
 

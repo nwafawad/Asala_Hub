@@ -4,7 +4,7 @@
 
 Asala Hub is a **decoupled, local-first** system. The browser client is a full application with its own database (IndexedDB via Dexie.js) and keeps working with no network. The server is a FastAPI service over PostgreSQL 16 that acts as the authoritative store and arbiter of conflicts. The two meet at one narrow seam: the client's **transaction log** is pushed in batches to `POST /sync`, and read models are pulled back through ordinary REST `GET` endpoints.
 
-Everything server-side runs as four Docker containers: `db`, `backend`, `frontend` and `db-backup`.
+The Compose stack runs four containers, `db`, `backend`, `frontend` and `db-backup`. The [hosted split](08-deployment.md#3-hosted-split-render--vercel) uses a separate backup runner.
 
 ## System context
 
@@ -13,7 +13,7 @@ flowchart TB
     subgraph Device["Client device (browser)"]
         UI["Next.js 15 / React 19 UI<br/>frontend/src/components"]
         CTX["React contexts<br/>Auth, Sync, I18n, Storage, Overlay"]
-        DEX[("IndexedDB 'AsalaHubDB'<br/>Dexie 4: frontend/src/lib/db.ts")]
+        DEX[("IndexedDB via Dexie 4<br/>AsalaHubDB for identity and session<br/>AsalaHubDB:user UUID for account data")]
         SW["Service worker<br/>frontend/public/sw.js"]
         CACHE[("Cache Storage<br/>asala-lms-v4, asala-audio-v1")]
         UI <--> CTX
@@ -35,21 +35,21 @@ flowchart TB
         BE <--> UP
     end
 
-    CLOUD["Central cloud backend<br/>(only when CAMPUS_MODE=true)"]
+    CLOUD["Central cloud backend<br/>CAMPUS_MODE=false"]
 
     Device -- "HTML/JS/CSS" --> FE
     CTX -- "REST JSON + Bearer/cookie JWT<br/>gzip POST /sync" --> BE
-    BE -- "SSE /assignments/my-submissions-stream" --> CTX
-    BE -- "campus push: POST {CLOUD_SYNC_ENDPOINT}" --> CLOUD
+    CTX -- "Poll GET /assignments/my-submissions every 30 s" --> BE
+    BE -- "If CAMPUS_MODE=true, POST /sync/campus to cloud" --> CLOUD
 ```
 
-Note that the browser talks to the backend **directly** on `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). The Next.js server only serves the UI; it does not proxy API calls (`frontend/src/lib/api.ts`). The old README diagram showing an "Nginx" hop does not match any file in the repo.
+The browser calls the backend directly at `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). Next.js serves the UI. See `frontend/src/lib/api.ts`.
 
 ## Technology stack (as installed)
 
 | Layer | Technology | Where declared |
 | :--- | :--- | :--- |
-| UI framework | Next.js `^15.2` App Router, React 19, TypeScript 5.7 (strict) | `frontend/package.json`, `frontend/tsconfig.json` |
+| UI framework | Next.js 15.5.22 App Router, React 19.2.8, TypeScript 5.9.3 (strict) | `frontend/package-lock.json`, `frontend/tsconfig.json` |
 | Styling | Tailwind CSS 4, `tw-animate-css`, `class-variance-authority`, `tailwind-merge`, `next-themes` | `frontend/package.json`, `frontend/src/app/globals.css` |
 | UI primitives | Radix Dialog/Dropdown/Tooltip, `lucide-react` icons, `react-virtuoso` for long lists | `frontend/package.json` |
 | Local DB | Dexie 4 over IndexedDB, per-account schema version 8 | `frontend/src/lib/db.ts` |
@@ -58,9 +58,9 @@ Note that the browser talks to the backend **directly** on `NEXT_PUBLIC_API_URL`
 | Offline shell | **Hand-written** service worker (not Workbox / `next-pwa`) | `frontend/public/sw.js` |
 | API framework | FastAPI, Uvicorn (`uvicorn[standard]`) | `backend/requirements.txt` |
 | ORM / models | SQLModel on SQLAlchemy 2.0, Pydantic v2, `pydantic-settings` | `backend/requirements.txt` |
-| Migrations | Alembic, 9 revisions, auto-run at container start | `backend/alembic/versions/`, `backend/entrypoint.sh` |
+| Migrations | Alembic, 11 revisions through `j8e49fa1234b`, run at container startup | `backend/alembic/versions/`, `backend/entrypoint.sh` |
 | Auth | `python-jose` HS256 JWT, `bcrypt`, SHA-256 hashed refresh tokens | `backend/app/core/security.py` |
-| Database | PostgreSQL 16 Alpine (SQLite in-memory for tests) | `docker-compose.yml`, `backend/tests/conftest.py` |
+| Database | PostgreSQL 16 Alpine. Most tests use SQLite, with opt-in PostgreSQL tests for migrations and concurrency. | `docker-compose.yml`, `backend/tests/conftest.py`, `backend/tests/test_sync_postgres.py` |
 | Media | FFmpeg subprocess (optional, falls back to placeholder) | `backend/app/services/media_service.py` |
 | Containers | Docker multi-stage images, Compose dev and prod files | `backend/Dockerfile`, `frontend/Dockerfile`, `docker-compose*.yml` |
 | Hosted options | Render (backend, `render.yaml`), Vercel (frontend, `frontend/vercel.json`) | repo root, `frontend/` |
@@ -90,7 +90,7 @@ asala_hub/
 │   ├── app/
 │   │   ├── main.py            # App factory, middleware, /health, /healthz, routers, /uploads
 │   │   ├── core/              # config, database, security, dependencies (RBAC), middleware, exceptions
-│   │   ├── models/            # SQLModel tables (8)
+│   │   ├── models/            # 9 SQLModel tables including backup_status
 │   │   ├── schemas/           # Pydantic request/response DTOs
 │   │   ├── crud/              # Pure data-access functions
 │   │   ├── services/          # sync, auth, media, campus_sync business logic
@@ -102,8 +102,8 @@ asala_hub/
     ├── next.config.ts         # reactStrictMode, output: 'standalone' (no PWA plugin)
     ├── public/sw.js, manifest.json
     └── src/
-        ├── app/               # layout.tsx (providers), page.tsx (student/educator), admin/page.tsx
-        ├── components/        # shell/, auth/, student/, educator/, educator/studio/, admin/, ui/
+        ├── app/               # layout.tsx (providers), page.tsx (guests, students and educators), admin/page.tsx
+        ├── components/        # landing/, shell/, auth/, student/, educator/, educator/studio/, admin/, ui/
         ├── context/           # AuthContext, SyncContext, I18nContext, StorageContext, OverlayContext
         ├── hooks/             # data hooks, drafts, idle timer, admin API
         ├── lib/               # db, api, crypto, compress, rehydrate, mappers, dictionary, ...
@@ -119,7 +119,7 @@ asala_hub/
 | AD-3 | Database-backed idempotency and unique server sequences. | Retrying the same mutation is safe. | Sequence allocation and commit order may differ. |
 | AD-4 | Educators grade a reviewed version. Graded work is frozen to students (BR-4). | Preserve the link between content and grade. | Stale edits use the [BR-6 merge policy](06-sync-engine.md#conflict-policy). |
 | AD-5 | Short-lived access tokens and rotating refresh tokens. | Authenticated API requests can resume after rotation. | A bearer header takes precedence over the access cookie. |
-| AD-6 | **Docker Compose everywhere**, migrations at boot, backup as a sidecar. | Campus IT staff can run one command on a PC tower. | No orchestrator, no horizontal scaling story yet. |
+| AD-6 | Compose runs migrations at boot and backs up PostgreSQL with a sidecar. | A campus can run the stack on a single host. | The Render and Vercel setup needs separate backup scheduling and receipt monitoring. |
 | AD-7 | Campus mode uses the same image with `CAMPUS_MODE=true`. | The local server accepts work during WAN outages. | One-way push to the paired cloud server. See G-3. |
 
 ## Runtime request paths
@@ -127,10 +127,11 @@ asala_hub/
 | Path | Mechanism |
 | :--- | :--- |
 | App shell | The service worker caches public shell assets and Next.js chunks. API reads bypass shared caches. |
+| Session recovery | `AuthContext.tsx` uses the tab key and the sealed IndexedDB record to [restore a valid session](09-security.md#offline-login) on reload. |
 | Read data | `lib/rehydrate.ts` pages through courses, full modules and visible submissions while protecting local edits. |
 | Write data | `lib/offline.ts` commits the snapshot and log together. `lib/sync.ts` sends due work and verifies receipts. |
 | Grades to students | The provider polls `GET /assignments/my-submissions` every 30 seconds when online with a valid session. |
-| Admin | `hooks/useAdminApi.ts` calls `/admin/*` directly, online only |
+| Admin | `hooks/useAdminApi.ts` calls `/admin/*` online. The dashboard, directory and user details offer retries after failed reads. |
 
 ## Cross-cutting concerns
 

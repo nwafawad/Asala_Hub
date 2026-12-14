@@ -2,7 +2,7 @@
 
 ## Mission
 
-Asala Hub is an **offline-first learning management system (LMS)** for Sudanese educational institutions whose operations were disrupted by the conflict that began in 2023. Students download course content when a connection is available, study, take quizzes and write assignments with no connection at all, and their work synchronises automatically the next time the device comes online. Educators author courses and grade work the same way; administrators keep the user base, backups and data conflicts under control.
+Asala Hub is an **offline-first learning management system (LMS)** for Sudanese educational institutions disrupted by the conflict that began in 2023. Students open lessons while connected and can revisit cached material, take quizzes and write assignments offline. Educators can author courses and grade work offline. The app sends queued work when it is open with a connection and a valid online session. Admin account actions require a server response.
 
 The product thesis from SRS v3.0 §1.4:
 
@@ -19,9 +19,9 @@ Author and owner: Nawaf Ahmed, African Leadership University. Release target: **
 | Transaction-log queue with automatic sync on reconnect | Real-time collaboration |
 | Educator course/module/quiz authoring, offline | Native mobile apps (the PWA is the mobile app) |
 | Educator grading, gradebook, cohort roster, analytics | |
-| Admin user lifecycle, CSV bulk import, audit trail, conflict resolution, health | |
+| Online admin user lifecycle, CSV bulk import and recent audit events. Conflict resolution and health checks are available through the API. | |
 | Daily database backups, health checks, campus (on-premises) mode | |
-| English and Arabic UI with RTL layout | |
+| English and Arabic UI with RTL layout. Some screens still contain English-only text (P-8). | |
 | Media transcoding of lecture video to audio and text (**prototype only**) | |
 
 ## User classes
@@ -82,13 +82,13 @@ flowchart LR
     UC14 -. resolves .-> SYNC
 ```
 
-Every mutation a student or educator makes while offline is written to the local IndexedDB and appended to a transaction log; the *Synchronize offline data* use case drains that log to the server. See [06-sync-engine.md](06-sync-engine.md).
+Drafts stay on the device until submitted. For a submission, the client saves the encrypted snapshot and queue entry in the same IndexedDB transaction. A matching server receipt changes the display from queued to submitted. Module completion, quiz attempts and cohort membership have no cross-device read model yet. See [the sync engine](06-sync-engine.md).
 
 ## Functional modules (SRS §2.2)
 
 1. **Institutional learning management (offline-first suite).** Course catalogue, module viewer, assignment workspace, progress tracker. Code: `frontend/src/components/student/*`.
 2. **Local-first synchronization and media.** Dexie queue, `SyncContext`, `/sync` endpoint, FFmpeg media pipeline. Code: `frontend/src/context/SyncContext.tsx`, `backend/app/services/sync_service.py`, `backend/app/services/media_service.py`.
-3. **Grading and assessment.** GradeBook, SubmissionGrader, SSE grade stream, 4.0-scale progress tracker. Code: `frontend/src/components/educator/GradeBook.tsx`, `backend/app/routers/assignments.py`.
+3. **Grading and assessment.** Educators review work in `GradeBook` and `SubmissionGrader`. The client polls for submissions, grades and feedback every 30 seconds while online and enabled. The optional server event stream is separate. See `frontend/src/context/SyncContext.tsx` and `backend/app/routers/assignments.py`.
 4. **Administration and platform operations.** Admin console, audit trail, backups, campus mode. Code: `frontend/src/components/admin/*`, `backend/app/routers/admin.py`, `scripts/backup.sh`, `backend/app/services/campus_sync_service.py`.
 
 ## Operating environment (SRS §2.4 to §2.5)
@@ -117,4 +117,4 @@ How well the code meets each of these today is tracked in [11-requirements-trace
 
 ## Product direction
 
-The MVP is feature-complete for the core loop (author → cache → work offline → sync → grade). The next phase is **hardening for a real institutional pilot**: closing the security gaps, making campus mode actually forward data, finishing the media pipeline, proving NFR 5 and NFR 6 with load and chaos tests, and adding a server-to-client pull path so devices receive other users' changes. The prioritised list lives in [12-roadmap-and-known-gaps.md](12-roadmap-and-known-gaps.md).
+The core loop covers authoring, caching, offline study, submission, sync and grading. Pilot work includes account security, media handling, load and network tests, and a paired campus deployment. Devices already retrieve courses, modules and submissions through paginated REST reads. The campus relay forwards work upstream. Cloud-to-campus pull and incremental client updates remain open in [the roadmap](12-roadmap-and-known-gaps.md#sync-and-data-integrity-g).

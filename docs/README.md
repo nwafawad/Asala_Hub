@@ -4,7 +4,7 @@ This folder is the single source of truth for **what Asala Hub is, how it is bui
 
 > **Ground rule used throughout these docs:** the *code* is the current state. Where the code and the SRS v3.0 (Software Requirements Specification, 31 Jul 2026) disagree, the docs describe what the code does and record the difference as a gap in [12-roadmap-and-known-gaps.md](12-roadmap-and-known-gaps.md).
 >
-> Snapshot: documented against commit `9f847e3` on `main` (14 Dec 2026).
+> Reviewed against application commit `ba8efbb` on `main` on 14 December 2026. Historical sprint and design reports describe earlier builds.
 
 ## Start here
 
@@ -13,6 +13,9 @@ This folder is the single source of truth for **what Asala Hub is, how it is bui
 | Understand the product, users and scope | [01-product-overview.md](01-product-overview.md) |
 | See the whole system on one page | [02-architecture.md](02-architecture.md) |
 | Work on the Next.js PWA | [03-frontend.md](03-frontend.md) |
+| Check guest animations, loading and reduced motion | [Landing page](03-frontend.md#public-landing-page) and [browser checks](10-testing.md#landing-page-checks) |
+| Understand submission, grading and unsent work | [Assignments and grading](03-frontend.md#assignments-and-grading) and [storage warnings](03-frontend.md#storage-warnings-and-local-data) |
+| Operate the online admin console | [Navigation, errors and retries](03-frontend.md#admin-console) |
 | Work on the FastAPI service | [04-backend.md](04-backend.md) |
 | Change the database or IndexedDB schema | [05-data-model.md](05-data-model.md) |
 | Touch offline sync or conflict handling | [06-sync-engine.md](06-sync-engine.md) |

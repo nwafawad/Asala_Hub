@@ -39,7 +39,7 @@ sequenceDiagram
 
 **Upgrade precaution.** Old shared v7 work has no reliable owner. The upgrade leaves these rows in the original database. They are excluded from all account queues, exports and automatic uploads. Before upgrading shared devices, reconcile existing work with its verified authors. Preserve the old storage until that review is complete.
 
-`frontend/src/lib/offline.ts` seals the queue payload and submission snapshot with the in-memory password-derived key. IDs, status, dates and retry indexes remain queryable. A missing key or failed encryption stops the write. Signing in online establishes a password verifier for future offline login. Reloading the same tab reopens the key; a new tab or browser requires the password. An offline session can save work. Uploads resume with a valid online login.
+`frontend/src/lib/offline.ts` seals the queue payload and submission snapshot with the in-memory password-derived key. IDs, status, dates and retry indexes remain queryable. A missing key or failed encryption stops the write. Signing in online establishes a password verifier for future offline login. An unexpired session can resume after a reload with the matching [tab key](09-security.md#offline-login). Without it the user must sign in again. An offline session can save work. Uploads resume with a valid online login.
 
 ## Client sync state machine
 

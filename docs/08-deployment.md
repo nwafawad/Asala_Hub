@@ -42,7 +42,7 @@ Campus mode supports [one-way forwarding](06-sync-engine.md#campus-mode-cloud-pu
 ## 1. Local development
 
 ```bash
-git clone https://github.com/nwafawad/asala_hub.git
+git clone https://github.com/nwafawad/Asala_Hub.git asala_hub
 cd asala_hub
 cp .env.example .env
 docker compose up -d --build

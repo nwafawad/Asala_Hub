@@ -1,12 +1,14 @@
 # 10. Testing
 
-## Current state (verified 14 Dec 2026)
+## Test results as of 14 December 2026
 
 | Suite | Command | Result |
 | :--- | :--- | :--- |
-| Backend | `PYTHONPATH=. pytest -q` from `backend/` | 56 ordinary tests plus 4 opt-in PostgreSQL cases. All 60 passed with PostgreSQL enabled. |
-| Frontend | `npm test` from `frontend/` | 27 passed using Vitest and fake IndexedDB |
-| Frontend verification | `npx tsc --noEmit --incremental false`, `npm run lint` and `npm run build` | Passed locally |
+| Backend | `PYTHONPATH=. pytest -q` from `backend/` | Previously verified with PostgreSQL enabled. 56 ordinary tests and 4 opt-in PostgreSQL cases passed. |
+| Frontend | `npm test` from `frontend/` | 30 passed on `ba8efbb` using Vitest and fake IndexedDB. |
+| TypeScript | `npx tsc --noEmit --incremental false` | Passed on `ba8efbb`. |
+| Lint | `npm run lint` | Exited successfully on `ba8efbb`, but ESLint has no matching configuration for `src/components/HomeContent.tsx` (P-17). |
+| Production build | `npm run build` | Passed in an isolated copy of `ba8efbb`. |
 
 ## Running the suites
 
@@ -32,6 +34,8 @@ npm run build
 ```
 
 The production build fetches Google Fonts. The non-incremental type check leaves the tracked build info alone.
+
+To check lint coverage, run `./node_modules/.bin/eslint --print-config src/components/HomeContent.tsx` from `frontend/`. A result of `undefined` means that the source file has no applicable rules.
 
 ## How the backend tests work
 
@@ -63,8 +67,24 @@ The production build fetches Google Fonts. The non-incremental type check leaves
 
 ## Client regressions
 
-- `frontend/tests/sync.test.tsx` mounts real React providers and the assignment workspace with a mock transport. It verifies encrypted drafts, rollback after a failed insert, account switching, incorrect offline passwords, automatic delivery, manual retries below newer successes, a 151-item queue, health failures, receipt validation, file hashes, conflicts and refresh protection.
-- `frontend/tests/session.test.ts` exercises the worker’s cache policy during an outage and a late Axios refresh during an account switch.
+- `frontend/tests/landing.test.tsx` covers guest navigation, motion preferences, playback, loading and asset budgets (15 tests).
+- `frontend/tests/sync.test.tsx` contains 9 tests that mount real React providers and the assignment workspace with a mock transport. They verify encrypted drafts, rollback after a failed insert, account switching, incorrect offline passwords, automatic delivery, manual retries below newer successes, a 151-item queue, health failures, receipt validation, file hashes, conflicts and refresh protection.
+- `frontend/tests/session.test.ts` has 3 tests covering the worker’s cache policy during an outage and a late Axios refresh during an account switch.
+- `frontend/tests/reload.test.tsx` covers same-tab recovery with rotated tokens, lock preservation, missing tab keys and compatibility with previously encrypted work (3 tests).
+
+## Frontend smoke checks
+
+Use disposable accounts and local test data. These are manual checks for the [frontend flows](03-frontend.md), separate from the automated test counts above.
+
+| Area | Steps and expected result |
+| :--- | :--- |
+| Sign-in | Sign in with email remembering disabled. Reload the same tab and check that the session resumes. Reload with an idle lock and check it stays locked. In a fresh tab without the tab key, verify that the password is required. Check access to cached work after an offline sign-in. |
+| Admin failures | Block dashboard, user list and user detail requests one at a time. Check for an error with Retry and dashes for failed counts. Restore the request and retry. A failed account change must never show success. |
+| Admin navigation | In English and Arabic at phone width, open the drawer. Try Escape, the backdrop and tab selection separately. Check the skip link and Alt+1 / Alt+2 with a keyboard. |
+| Student submission | Check Arabic instructions and their fallback. Try whitespace alone, then an attachment without text. Wait for file reading to finish. Submit offline and check for a queued state until the server receipt arrives. |
+| Grading | Open an ungraded submission. Check the blank initial score and errors for blank, negative and above-maximum values. Save zero and confirm it survives reopening. Check student feedback after the next online poll. |
+| Storage | Simulate usage above 80% and fewer than 50 MB remaining separately. Compare 149 and 150 pending transactions. At 150 the queue warning takes priority. Check that Sync now is disabled offline. |
+| Local data | With pending and failed transactions, open the clear-data dialog and verify the combined count. Cancel with Escape and confirm the work remains. |
 
 ## Landing page checks
 
@@ -79,7 +99,7 @@ For motion testing, wait for the matching atlas to load. Sample the frame cadenc
 - With a 3G estimate of 1.4 Mbps the scenery should play on a capable device. At 0.5 Mbps the poster stays static until **Play motion**. Save-Data and reduced motion suppress the optional download and playback controls.
 - Scroll to **How it works** without pressing the hero link. Check that the progress bar starts once 35% of the section is visible, freezes off-screen and resumes from the same position. Verify both six-second transitions, manual selection, pause, replay and the final receipt. The component tests simulate animation completion. Check real timing and right-to-left progress in the browser.
 
-#### Landing page performance budgets
+### Landing page performance budgets
 
 Local production builds, 14 December 2026. Decimal KB. Poster and atlas rows count the selected files on disk, excluding HTTP headers. The Lighthouse 13.8.0 scores and initial transfers below are the earlier static-artwork baseline. Browser checks after the motion changes sampled frame callbacks and repeat artwork requests separately.
 

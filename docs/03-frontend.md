@@ -9,9 +9,9 @@ cd frontend
 npm ci                     # install (package-lock.json is committed)
 npm test                   # Vitest and fake IndexedDB
 npx tsc --noEmit --incremental false
-npx tsc --noEmit           # type check (clean as of 14 Dec 2026)
-npm run lint               # next lint with @next/eslint-plugin-next rules
-npm run build && npm start # production build (output: 'standalone')
+npm run dev                # local development server
+npm run lint               # can skip TS/TSX files (P-17)
+npm run build              # standalone output, see frontend/Dockerfile for runtime assets
 ```
 
 Environment: only `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). It is inlined at build time, so the production Docker image takes it as a build `ARG` (`frontend/Dockerfile`).
@@ -23,26 +23,47 @@ Environment: only `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). It is
 | `/` | `src/app/page.tsx` → `components/HomeContent.tsx` (dynamic, `ssr: false`) | Shows the public page for guests and `LoginForm` at `/#sign-in`, otherwise `AppShell` with the tab view for the user's role. Admins are redirected to `/admin` |
 | `/admin` | `src/app/admin/page.tsx` → `components/admin/AdminContent.tsx` | Admin console inside `AdminShell` |
 
-There are **no** `/login`, `/register`, `/dashboard` routes or `app/manifest.ts` any more (the old README and sprint report still mention them). Self-registration has no UI; accounts are created by admins or through the API.
+Sign-in uses a fragment on `/`. There are no separate `/login`, `/register` or `/dashboard` pages. Administrators create accounts in the console or through the API.
 
 ### Tabs in `HomeContent`
 
 | `?tab=` | Student view | Educator view |
 | :--- | :--- | :--- |
-| `dashboard` (default) | `student/DashboardView` | `student/DashboardView` (educator variant via `useDashboardData`) |
-| `courses` | `student/CourseBrowser` → `CourseDetail` → `ModuleViewerModal` | |
+| `dashboard` | `student/DashboardView` | Redirects to Curriculum |
+| `courses` | Default. `student/CourseBrowser` → `CourseDetail` → `ModuleViewerModal` | Redirects to Curriculum |
 | `assignments` | `student/AssignmentListView` → `AssignmentWorkspace` | |
 | `progress` | `student/ProgressTracker` (4.0 GPA scale) | |
 | `syncQueue` | `student/SyncQueueView` | same |
 | `settings` | `shell/SettingsView` (language, theme, PIN, storage metrics) | same |
-| `curriculum` | | `educator/CourseBuilder` → `ModuleStudio` / `ModuleEditor` / `AssignmentStudio` |
+| `curriculum` | Redirects to Courses | Default. `educator/CourseBuilder` → `ModuleStudio` / `AssignmentStudio` |
 | `gradeBook` | | `educator/GradeBook` → `SubmissionGrader` |
 | `roster` | | `educator/CohortRoster` |
 | `analytics` | | `educator/PerformanceDashboard` |
 
-The last tab is persisted per role in `localStorage` (`asala_student_tab` / `asala_educator_tab`). Educator views are code-split with `next/dynamic`.
+On initial entry, `HomeContent.tsx` uses `?tab=` if supplied, otherwise it restores `asala_student_tab` or `asala_educator_tab` from `localStorage` before falling back to the role default. Selecting a tab sets a local override and uses `router.replace`. Browser Back does not replay every tab change. The selected assignment lives only in component state. Educator views use `next/dynamic`.
 
-> **Role detection caveat:** `isEducatorUser()` in `src/lib/utils.ts` treats a user as an educator if the role is `educator` **or the email contains `educator`, `prof` or `teacher`**, and `initializeDatabase()` in `src/lib/db.ts` rewrites the cached session role to `educator` on the same heuristic. This is a prototype convenience; the server still enforces the real role, but the UI can show educator screens to a student. Tracked as gap S-5.
+> **Role detection (S-5).** `src/lib/utils.ts` treats an educator role or an email containing `educator`, `prof` or `teacher` as an educator. `auth/LoginForm.tsx` consults the cached user record and can also infer a role from the email when the record is missing. These shortcuts can send users to the wrong screen. The server enforces the authenticated role.
+
+## Assignments and grading
+
+- In `frontend/src/components/student/AssignmentWorkspace.tsx`, Arabic layouts prefer `assignmentSchema.instructionsAr`. The fallback order is the default instructions, module content and a translated empty state.
+- Saving a draft stores it encrypted on the device. Submit requires non-whitespace text or an attachment and waits for file reading to finish. Offline submissions stay in the account queue until a matching [sync receipt](06-sync-engine.md) confirms delivery.
+- In `frontend/src/components/educator/SubmissionGrader.tsx`, an ungraded score starts blank. Existing scores, including zero, are preserved. Blank, nonnumeric and out-of-range scores show an inline error. The upper limit is the submission maximum, defaulting to 100. `GradeBook.tsx` queues the score and feedback.
+- While online and enabled, `frontend/src/context/SyncContext.tsx` polls `GET /assignments/my-submissions` every 30 seconds for student grades and feedback. The client does not subscribe to the server's event stream.
+
+## Admin console
+
+`frontend/src/components/admin/AdminContent.tsx` shows the dashboard (`adminDashboard`) or user management (`userManagement`) at `/admin`. It checks `?tab=` and otherwise restores `asala_admin_tab`, defaulting to the dashboard. `AdminShell.tsx` provides a skip link and Alt+1 / Alt+2 shortcuts. Below the `md` breakpoint the sidebar becomes a drawer that closes on selection, Escape, backdrop click or the close button.
+
+Account operations require the API. `frontend/src/hooks/useAdminApi.ts` propagates request failures. The dashboard, user list and user detail drawer show `ui/LoadErrorBanner.tsx` with a Retry action. Failed dashboard counts display dashes. Local directory updates follow server confirmation.
+
+The dashboard shows counts and recent audit events. Use the [API](07-api-reference.md) for conflict resolution, system metrics (`/admin/health`) and backup freshness (`last_backup` on `/healthz`).
+
+## Storage warnings and local data
+
+`frontend/src/context/StorageContext.tsx` uses the browser's storage estimate with a 500 MB budget cap. It warns when rounded usage exceeds 80% or less than 50 MB remains. A queue of at least 150 pending transactions takes priority over the storage warning. `shell/AppShell.tsx` lets the user dismiss the current warning and disables **Sync now** offline.
+
+**Clearing local data can permanently lose unsent work.** `shell/SettingsView.tsx` counts pending and failed transactions for the active account. The count excludes local drafts and falls back to zero if the lookup fails. Check drafts and confirm delivery before clearing. Escape cancels the dialog. Confirming signs out and deletes the account database without uploading it first. Ordinary sign-out keeps local coursework.
 
 ## Public landing page
 
@@ -55,7 +76,7 @@ After session restoration, `frontend/src/components/HomeContent.tsx` mounts `lan
 - `landing.module.css` uses asynchronous transforms and opacity. The river runs on a 10.5 s cycle, reflected light 5.6 s, leaves 7.8 s, palm tips 13 s and boats 23 s and 29 s. The figures, buildings and mountains never animate. The Arabic layout reverses controls while the art keeps its coordinates. The pause control stores only the preference `asala_pause_scenery` on the device.
 - Seven additional foliage regions sample the selected poster's `currentSrc`. Fixed radial masks restrict rotation to the canopy, hanging leaves, fronds, two riverside palms and two foreground plants. Their independent 6.6 to 12.4 second cycles share the same pause control as the other six layers. Update both `foliage` coordinate lists in `Hero.tsx` if the poster crops change. Browsers without CSS masks skip these regions. The walkthrough and mission branches sway once for 4.4 seconds and the final sign-in leaves for 3.8 seconds as they enter view. These effects reuse the existing illustrations.
 - `frontend/src/components/landing/useMotion.ts` shares document visibility, connection and accessibility preferences across the guest page. The scenery and walkthrough each track their own visibility and pause off-screen or in a hidden tab. Offline mode, reduced motion, reduced data and Save-Data keep the page static. The same fallback applies when media queries or Intersection Observer are unavailable.
-- One additional Intersection Observer handles one-time entrances. Elements marked with `data-reveal` are readable before JavaScript runs. On first entry the observer sets `data-entered` and stops observing that element. The hero copy, audience controls, walkthrough artwork, features, mission, pilot goals, FAQ, sign-in prompt and footer use short opacity and transform animations. Desktop rows stagger in reading order. Keyboard focus skips the delay. Opening the sign-in screen disconnects the observer.
+- One additional Intersection Observer handles one-time entrances. After React mounts, elements marked with `data-reveal` are readable even if the observer never fires. On first entry the observer sets `data-entered` and stops observing that element. The hero copy, audience controls, walkthrough artwork, features, mission, pilot goals, FAQ, sign-in prompt and footer use short opacity and transform animations. Desktop rows stagger in reading order. Keyboard focus skips the delay. Opening the sign-in screen disconnects the observer.
 - The hero offers **Play motion** instead of downloading the atlas automatically on 2G or slower, on 3G with unknown throughput, below 1 Mbps, or on devices reporting at most two CPU threads or 2 GB of memory. A 3G label with adequate reported throughput allows autoplay. The visitor can pause or resume the scenery independently of the walkthrough. A native image load listener tracks changes to the selected picture source when the viewport crosses the mobile breakpoint.
 - The walkthrough in `GuestEntry.tsx` starts when at least 35% of the section is visible. **See how it works** restarts it. Each six-second CSS progress animation advances one step on completion, so pausing preserves the remaining time. The illustration shows a saved lesson, a queued submission and a delivery receipt. Playback stops at the receipt until replay. Choosing a step stops automatic progression. All steps work manually with motion disabled. The transitions use local CSS and icons, require no motion download and never write data or call the sync API. English and Arabic labels live in `frontend/src/lib/dictionary.ts`.
 - Landing typography is scoped to `landing.module.css`. At the default 16 px root size, the English hero heading caps at 60 px on desktop and 44 px in the portrait layout. Supporting text caps at 18 px and section headings at 40 px. The sign-in form and course screens use their own styles.
@@ -82,7 +103,7 @@ flowchart TB
 | `I18nContext` | Language (`en`/`ar`), `dir` on `<html>`, `t` dictionary; persists to `localStorage` and `asala_lang` cookie | `useI18n()` → `language`, `direction`, `t`, `setLanguage`, `toggleLanguage` |
 | `OverlayContext` | Global toast and overlay stack | `useOverlay()` → `showToast(...)` |
 | `AuthContext` | Account activation, online and verified offline login, encrypted session, PIN quick re-auth and idle timeout | `useAuth()` |
-| `StorageContext` | `navigator.storage.estimate()` usage against a 500 MB app budget; "near full" flag at 80% or under 50 MB free | `useStorage()` |
+| `StorageContext` | Storage estimate, budget and pending queue thresholds described in [Storage warnings and local data](#storage-warnings-and-local-data) | `useStorage()` |
 | `SyncContext` | Online/offline detection, pending log counts, `syncNow()`, backoff retries, SW message listener, 30 s grade poll | `useSync()` → `isOnline`, `syncState`, `pendingCount`, `syncNow`, ... |
 
 ## Component map
@@ -90,19 +111,20 @@ flowchart TB
 ```mermaid
 flowchart LR
     subgraph shell["components/shell"]
-        AppShell --> Header & Sidebar & SyncIndicator
-        SettingsView --> SecuritySettingsPanel & StorageMetricsPanel
+        AppShell --> Header & Sidebar
+        Header --> SyncIndicator
+        SettingsView
     end
     subgraph student["components/student"]
         DashboardView
         CourseBrowser --> CourseDetail --> ModuleViewerModal
-        AssignmentListView --> AssignmentWorkspace --> DraftHistoryModal
+        AssignmentListView -->|selection via HomeContent| AssignmentWorkspace
         ProgressTracker
         SyncQueueView
     end
     subgraph educator["components/educator"]
-        CourseBuilder --> ModuleStudio & ModuleEditor & AssignmentStudio
-        ModuleStudio --> QuizBuilder & MediaVariantPanel & StudioToolbar
+        CourseBuilder --> ModuleStudio & AssignmentStudio
+        ModuleStudio --> QuizBuilder & MediaVariantPanel
         GradeBook --> SubmissionGrader
         CohortRoster
         PerformanceDashboard
@@ -112,20 +134,26 @@ flowchart LR
         AdminContent --> AdminDashboardView & UserManagementView
         UserManagementView --> UserDetailDrawer & CreateUserModal & BulkUserImportModal & PasswordResetModal & SuspendConfirmModal
     end
+    subgraph landing["components/landing"]
+        GuestEntry
+    end
     subgraph auth["components/auth"]
-        GuestEntry --> LoginForm
+        LoginForm
         ReAuthModal
     end
     subgraph ui["components/ui"]
         Modal & SystemModal & Toast & StatusPill & StatCard & Skeletons & InfoTooltip
+        LoadErrorBanner
     end
+    GuestEntry --> LoginForm
+    AdminDashboardView & UserManagementView & UserDetailDrawer --> LoadErrorBanner
 ```
 
-Largest and most behaviour-heavy files (read before editing): `student/ModuleViewerModal.tsx` (~1,000 lines: module rendering, quiz engine, audio caching, completion logging), `student/AssignmentWorkspace.tsx` (~900: drafting, encryption, attachments, submission receipt), `educator/ModuleStudio.tsx` (~900), `educator/CourseBuilder.tsx` (~700), `student/CourseBrowser.tsx` (~630).
+For offline lesson rendering, quizzes, cached audio and completion logs, start with `student/ModuleViewerModal.tsx`. For authoring, start with `educator/CourseBuilder.tsx` and `educator/ModuleStudio.tsx`.
 
 ## Local database (Dexie)
 
-`src/lib/db.ts` declares `AsalaHubDatabase` version 8. `identities` opens the shared identity store and `db` points at the active user’s store. Capture the current store before asynchronous work. See the [schema](05-data-model.md#client-indexeddb-schema).
+`src/lib/db.ts` declares `AsalaHubDatabase` version 8. `identities` opens the shared identity store and `db` points at the active user’s store. Capture the current store before asynchronous work. See the [schema](05-data-model.md#client-indexeddb-dexie).
 
 - Bump the Dexie version and **repeat every store definition** when you change indexes; never edit an old version block.
 - Primary keys are client UUIDs (`lib/uuid.ts`) except `transactionLogs`, which uses an auto-increment `id` plus a UUID `offlineId` that becomes the server `transaction_id`.
@@ -138,7 +166,7 @@ Largest and most behaviour-heavy files (read before editing): `student/ModuleVie
 flowchart LR
     API[(FastAPI)] -- "GET /courses/, /courses/{id}/modules" --> RH[lib/rehydrate.ts<br/>throttled, batches of 5]
     RH -- "lib/mappers.ts DTO → Cached*" --> DEX[(Dexie tables)]
-    DEX --> HOOKS[hooks/useDashboardData,<br/>useCourseSearch, ...] --> VIEWS[Views]
+    DEX --> HOOKS[hooks/useDashboardData] --> VIEWS[Views]
     VIEWS -- "user action" --> W[enqueue cache change and log atomically]
     W --> DEX
     DEX -- "status = pending" --> SC[SyncContext.syncNow]
@@ -169,11 +197,13 @@ Audio lectures are cached separately by `lib/audioCache.ts` in `asala-audio-v1` 
 
 Detailed in [09-security.md](09-security.md). Short version:
 
-1. `login()` derives an AES-GCM key from the password with PBKDF2 (310k iterations, salt includes the email) and keeps it in memory. `lib/tabSession.ts` seals a copy under a random tab key held in `sessionStorage`, so a reload of the same tab reopens it. A new tab or a restarted browser has no tab key and needs the password.
+1. `login()` derives an AES-GCM key from the password with PBKDF2 (310,000 iterations, salt includes the email). `lib/tabSession.ts` seals the key material under a random key in `sessionStorage`. A same-tab reload can restore an unexpired session with the matching key. Without that key, a fresh sign-in is required. A reload preserves an existing screen lock.
 2. Online login verifies `/auth/me` and records the access token, refresh token and password verifier encrypted under that key. `api.ts` fires `asala:tokens-rotated` after a refresh so the stored tokens stay current. Remembering the email is opt-in.
 3. Offline login verifies the password against the cached account. Its temporary session allows local writes. Sign in online to drain the queue.
 4. `lib/api.ts` rotates a token once for concurrent 401 responses. A session change invalidates outstanding refreshes.
 5. `ReAuthModal` lets the user unlock with a 4-digit PIN or the password after idle timeout.
+
+`auth/LoginForm.tsx` uses browser autocomplete and labelled checkboxes. Remembering the email is opt-in. The consent box is still checked by default (P-15). `ui/Toast.tsx` announces errors as alerts and other messages as status updates.
 
 ## Window events used as an app bus
 
@@ -187,10 +217,10 @@ Detailed in [09-security.md](09-security.md). Short version:
 
 ## Internationalisation and RTL
 
-- All strings live in `src/lib/dictionary.ts` with parallel `en` and `ar` objects; the `ar` type must match `en`. Add keys to both.
+- Add user-visible text to both the `en` and `ar` objects in `src/lib/dictionary.ts`. Some existing screens still contain hard-coded English (P-8).
 - `I18nContext` sets `document.documentElement.dir`; layout code should use logical Tailwind utilities (`ms-*`, `me-*`, `ps-*`, `start-*`) rather than `left/right` so RTL flips for free.
 - Fonts: Geist (UI), Lora (serif headings), Noto Sans Arabic (`--font-arabic`), loaded via `next/font/google` in `layout.tsx`.
-- Module content supports Arabic titles and quiz text (`titleAr`, `promptAr`, `textAr`).
+- Module content supports Arabic titles, assignment instructions and quiz text (`titleAr`, `instructionsAr`, `promptAr`, `textAr`).
 - NFR 3 (switch under 200 ms) has not been measured by an automated test.
 
 ## Conventions
