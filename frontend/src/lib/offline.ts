@@ -1,0 +1,126 @@
+import { db, type AsalaHubDatabase, type CachedSubmission, type TransactionLogItem, type AttachmentFile } from './db';
+import { base64ToUint8Array, uint8ToBase64, encryptText, decryptText, getInMemoryKey } from './crypto';
+import { generateUUID } from './uuid';
+import { notifyStorageUpdated } from './events';
+import { CURRENT_SCHEMA_VERSION, type SubmissionFileDTO } from '@/types/api';
+
+export const QUEUE_CHANGED = 'asala:queue-changed';
+export function assertActive(store: AsalaHubDatabase) {
+  if (!store.ownerId || store !== db || store.abort.signal.aborted) throw new Error('Inactive account');
+}
+
+export async function seal(value: unknown): Promise<string> {
+  const key = getInMemoryKey();
+  if (!key) throw new Error('Locked');
+  const plain = JSON.stringify(value, (_, v) =>
+    v instanceof ArrayBuffer ? { __asalaBytes: uint8ToBase64(new Uint8Array(v)) } : v);
+  const encrypted = await encryptText(plain, key);
+  // The legacy helper falls back to its input. Never persist that fallback.
+  if (!encrypted.startsWith('enc:')) throw new Error('Encryption unavailable');
+  return encrypted;
+}
+
+export async function unseal<T>(value: unknown): Promise<T> {
+  if (typeof value !== 'string' || !value.startsWith('enc:') || !getInMemoryKey()) throw new Error('Locked');
+  return JSON.parse(await decryptText(value), (_, v) =>
+    typeof v?.__asalaBytes === 'string' ? base64ToUint8Array(v.__asalaBytes).buffer : v);
+}
+
+// Keep only lookup and delivery fields outside the encrypted snapshot.
+export async function protectSubmission(sub: CachedSubmission): Promise<CachedSubmission> {
+  return {
+    id: sub.id, assignmentId: sub.assignmentId, studentName: '', assignmentTitle: '',
+    submittedAt: sub.submittedAt, syncStatus: sub.syncStatus, pendingId: sub.pendingId,
+    version: sub.version, serverSeqNum: sub.serverSeqNum, content: await seal(sub),
+  };
+}
+
+export async function openSubmission(row: CachedSubmission): Promise<CachedSubmission> {
+  const snapshot = await unseal<CachedSubmission>(row.content);
+  return { ...snapshot, syncStatus: row.syncStatus, pendingId: row.pendingId,
+    version: row.version, serverSeqNum: row.serverSeqNum, encryptedConflict: row.encryptedConflict };
+}
+
+export function canPrintReceipt(sub: CachedSubmission): boolean {
+  return sub.syncStatus === 'synced' && Number.isSafeInteger(sub.serverSeqNum) && (sub.serverSeqNum ?? 0) > 0;
+}
+
+export async function readSubmissions(store = db) {
+  assertActive(store);
+  const rows = await store.cachedSubmissions.toArray();
+  const records = await Promise.all(rows.map(openSubmission));
+  assertActive(store);
+  return records;
+}
+
+export async function submissionId(owner: string, assignment: string) {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256',
+    new TextEncoder().encode(owner + '/' + assignment)));
+  bytes[6] = (bytes[6] & 15) | 128;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
+export async function encodeFiles(files: AttachmentFile[]): Promise<SubmissionFileDTO[]> {
+  if (files.length > 20 || files.reduce((n, f) => n + f.size, 0) > 10 * 1024 * 1024) throw new Error('File limit');
+  return Promise.all(files.map(async f => {
+    const bytes = f.arrayBuffer ? new Uint8Array(f.arrayBuffer) :
+      f.dataUrl ? base64ToUint8Array(f.dataUrl.split(',')[1]) : null;
+    if (!bytes || bytes.length !== f.size) throw new Error('Missing attachment');
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return { name: f.name, size: f.size, type: f.type, data: uint8ToBase64(bytes),
+      sha256: Array.from(hash, b => b.toString(16).padStart(2, '0')).join('') };
+  }));
+}
+
+export async function enqueue(store: AsalaHubDatabase, item: TransactionLogItem,
+  save?: () => Promise<unknown>) {
+  assertActive(store);
+  const payload = { sealed: await seal(item.payload) };
+  assertActive(store);
+  await store.transaction('rw', [store.transactionLogs, store.cachedSubmissions, store.cachedCourses,
+    store.cachedModules, store.cohortEnrollments], async () => {
+    await save?.();
+    assertActive(store);
+    await store.transactionLogs.add({ ...item, payload, ownerId: store.ownerId!, schemaVersion: CURRENT_SCHEMA_VERSION,
+      nextRetryAt: new Date().toISOString() });
+  });
+  if (store === db) {
+    notifyStorageUpdated();
+    window.dispatchEvent(new Event(QUEUE_CHANGED));
+    if (!navigator.onLine && navigator.serviceWorker) {
+      void navigator.serviceWorker.ready.then(registration => {
+        const worker = registration as ServiceWorkerRegistration & { sync?: { register(tag: string): Promise<void> } };
+        return worker.sync?.register('asala-bg-sync');
+      }).catch(() => { /* The online event also wakes the queue. */ });
+    }
+  }
+}
+
+export async function queueSubmission(store: AsalaHubDatabase, sub: CachedSubmission,
+  grade?: TransactionLogItem) {
+  assertActive(store);
+  const item: TransactionLogItem = grade ?? {
+    offlineId: generateUUID(), action: 'CREATE_SUBMISSION', entityType: 'submission',
+    entityId: sub.id, timestamp: sub.submittedAt, status: 'pending',
+    payload: { assignment_id: sub.assignmentId, content: sub.content, version: sub.version ?? 1,
+      attachments: await encodeFiles(sub.attachments ?? []) },
+  };
+  const row = await protectSubmission({ ...sub, syncStatus: 'pending', pendingId: item.offlineId });
+  await enqueue(store, item, async () => {
+    const previous = await store.cachedSubmissions.get(row.id);
+    if (previous?.syncStatus === 'pending') throw new Error('Awaiting delivery');
+    if (grade && previous?.version !== sub.version) throw new Error('Submission changed');
+    return store.cachedSubmissions.put(row);
+  });
+}
+
+export async function saveDraft(store: AsalaHubDatabase, sub: CachedSubmission, stillEditing: () => boolean) {
+  assertActive(store);
+  const row = await protectSubmission({ ...sub, syncStatus: 'draft', pendingId: undefined });
+  assertActive(store);
+  await store.transaction('rw', store.cachedSubmissions, async () => {
+    if (stillEditing()) await store.cachedSubmissions.put(row);
+  });
+}

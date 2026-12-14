@@ -2,6 +2,8 @@
 
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { db } from '@/lib/db';
+import { useAuth } from './AuthContext';
+import { useStorageUpdateListener } from '@/hooks/useStorageUpdateListener';
 import { useOverlay } from './OverlayContext';
 
 interface StorageContextType {
@@ -29,7 +31,9 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [daysSinceLastSync, setDaysSinceLastSync] = useState<number>(0);
   const { showToast } = useOverlay();
 
+  const account = useAuth().user?.id;
   const refreshStorageEstimate = useCallback(async () => {
+    const store = db;
     try {
       // 1. Storage Quota Estimate via Web Storage API
       if (typeof window !== 'undefined' && navigator.storage && navigator.storage.estimate) {
@@ -61,17 +65,19 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       // 3. Monitor Dexie IndexedDB Transaction Queue Size
-      const pendingCount = await db.transactionLogs.where('status').equals('pending').count();
+      const pendingCount = await store.transactionLogs.where('status').equals('pending').count();
+      if (store !== db) return;
       setQueueSize(pendingCount);
       setIsQueueFull(pendingCount >= 150);
 
       // 4. Track Days Since Last Successful Sync (30-day offline cap per FR-18)
-      const lastSyncedItem = await db.transactionLogs
+      const lastSyncedItem = await store.transactionLogs
         .where('status')
         .equals('synced')
         .reverse()
         .first();
 
+      if (store !== db) return;
       if (lastSyncedItem && lastSyncedItem.timestamp) {
         const diffMs = Date.now() - new Date(lastSyncedItem.timestamp).getTime();
         const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
@@ -84,13 +90,17 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, []);
 
+  useStorageUpdateListener(refreshStorageEstimate);
   useEffect(() => {
+    setQueueSize(0);
+    setIsQueueFull(false);
+    setDaysSinceLastSync(0);
     refreshStorageEstimate();
 
     // Periodic storage monitoring interval (every 60s)
     const intervalId = setInterval(refreshStorageEstimate, 60000);
     return () => clearInterval(intervalId);
-  }, [refreshStorageEstimate]);
+  }, [refreshStorageEstimate, account]);
 
   const value = useMemo(
     () => ({

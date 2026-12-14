@@ -2,7 +2,7 @@
 
 Base URL: the backend origin, e.g. `http://localhost:8000`. **There is no `/api/v1` prefix**; paths below are exact. Interactive docs: `/docs` (Swagger) and `/redoc`, generated from the code and always authoritative.
 
-**Auth:** send `Authorization: Bearer <access_token>` or rely on the HttpOnly `access_token` cookie (cookie wins if both are present). Access tokens last 15 minutes; refresh with `POST /auth/refresh`.
+Use `Authorization: Bearer <access_token>` or an HttpOnly access cookie. The explicit bearer takes precedence. An optional `X-Asala-Actor` header must match the authenticated user. Access tokens last 15 minutes. Rotate with `POST /auth/refresh`.
 
 **Errors:** JSON `{"detail": "message"}`; validation errors are FastAPI's 422 array format. Common codes: 401 missing/expired token, 403 role or ownership, 404 not found (also for soft-deleted courses), 409 duplicate email.
 
@@ -53,6 +53,7 @@ curl -s -X POST http://localhost:8000/auth/login \
 | :--- | :--- | :--- | :--- | :--- |
 | POST | `/courses/{course_id}/modules` | edu-owner | `ModuleCreate` | 201 `ModuleRead` |
 | GET | `/courses/{course_id}/modules` | any | | `ModuleSyllabusRead[]` (no `content`, no schemas) ordered by `order_index` |
+| GET | `/courses/{course_id}/modules/full` | any | `skip=0` | Up to 100 `ModuleRead` entries including content, assignment and quiz schemas |
 | GET | `/courses/{course_id}/modules/{module_id}` | any | | `ModuleRead` |
 | PUT | `/courses/{course_id}/modules/{module_id}` | edu-owner | `ModuleUpdate` (all optional) | `ModuleRead` |
 | DELETE | `/courses/{course_id}/modules/{module_id}` | edu-owner | | 204; hard delete |
@@ -73,20 +74,22 @@ Note: the `GET` list endpoint has `skip`/`limit` parameters but ignores them.
 | GET | `/courses/{course_id}/assignments/{assignment_id}` | any | | `AssignmentRead` |
 | PUT | `/courses/{course_id}/assignments/{assignment_id}` | edu-owner | `AssignmentUpdate` | `AssignmentRead` |
 | DELETE | `/courses/{course_id}/assignments/{assignment_id}` | edu-owner | | 204; cascades to submissions |
-| PUT | `/assignments/{assignment_id}/submissions/{submission_id}/grade` | edu-owner | `GradeUpdate {grade 0-100, feedback?}` | `SubmissionRead`. `feedback` is not persisted |
+| PUT | `/assignments/{assignment_id}/submissions/{submission_id}/grade` | edu-owner | `{grade, version=1, feedback?}` | Persists grade and feedback. HTTP 409 if the reviewed version changed or a conflict is open. |
+| GET | `/assignments/my-submissions` | student or educator | `skip=0` | Up to 50 submissions belonging to the student or the educator’s courses |
 | GET | `/assignments/my-submissions-stream` | any | | `text/event-stream`: `grade_update` events with `[{id, grade, updated_at}]` and `heartbeat` every 15 s |
 
-There is **no** REST endpoint to create a submission or list "my submissions"; submissions are written through `/sync`. The frontend calls `GET /assignments/my-submissions`, which returns 404 (gap G-2).
+Create submissions through `POST /sync`. The app polls the scoped list for grade and feedback changes.
 
-`SubmissionRead`: `{id, assignment_id, student_id, content, submitted_at, sync_status, grade, version, is_deleted, created_at, updated_at}`.
+`SubmissionRead` includes `id`, `assignment_id`, `student_id`, `content`, `submitted_at`, `sync_status`, `grade`, `feedback`, `attachments`, `student_name`, `assignment_title`, `version`, `is_deleted`, `created_at` and `updated_at`.
 
 ## Sync (`routers/sync.py`)
 
 | Method | Path | Who | Body | Response |
 | :--- | :--- | :--- | :--- | :--- |
-| POST | `/sync` | any | `SyncBatchRequest`; may be gzip with `Content-Encoding: gzip` | 200 `SyncBatchResponse` |
+| POST | `/sync` | active account | `actor_id` and up to 50 transactions, optionally gzip | `SyncBatchResponse` with individual receipts or rejection codes |
+| POST | `/sync/campus` | paired campus secret | Required `actor_id` and transactions for one active student or educator | Same per-item receipts. Disabled on campus receivers and when the secret is unset. |
 
-Full contract, semantics and examples: [06-sync-engine.md](06-sync-engine.md#wire-contract-backendappschemassyncpy).
+See the [sync contract and examples](06-sync-engine.md#wire-contract-backendappschemassyncpy).
 
 ## Admin (`routers/admin.py`)
 
@@ -94,7 +97,7 @@ All require role `admin` unless noted.
 
 | Method | Path | Body / query | Response |
 | :--- | :--- | :--- | :--- |
-| GET | `/admin/conflicts` | `skip`, `limit` | `ConflictSubmissionRead[]` (conflict, not resolved, not deleted) with assignment title and student name/email |
+| GET | `/admin/conflicts` | `skip`, `limit` | Unresolved conflicts with student, assignment and stored `conflict_payload` |
 | POST | `/admin/conflicts/{submission_id}/resolve` | `{strategy: keep_server|accept_client|manual_merge, content?, grade?, resolution_note?}` | `ConflictSubmissionRead`; 400 if not in unresolved conflict |
 | GET | `/admin/health` | | `{status, database, total_transaction_logs, unresolved_conflicts, max_server_sequence, users_count{role: n}}` |
 | GET | `/admin/dashboard-stats` | | `{total_students, total_educators, active_accounts, suspended_accounts, unresolved_conflicts, pending_sync_items, recent_audit_events[]}` |

@@ -1,5 +1,7 @@
 'use client';
 
+import { enqueue } from '@/lib/offline';
+
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { sanitizeHtml } from '@/lib/sanitize';
 import { db, type CachedModule } from '@/lib/db';
@@ -234,14 +236,13 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
   const toggleCompleted = async () => {
     if (!module) return;
     const nextStatus = !isCompletedState;
-    setIsCompletedState(nextStatus);
-    await db.cachedModules.update(module.id, { isCompleted: nextStatus });
+    const store = db;
 
     const offlineUuid = generateUUID();
-    await db.transactionLogs.add({
+    await enqueue(store, {
       offlineId: offlineUuid,
       action: 'COMPLETE_MODULE',
-      entityType: 'Module',
+      entityType: 'module_progress',
       entityId: module.id,
       payload: {
         courseId: module.courseId,
@@ -250,7 +251,8 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
       },
       timestamp: new Date().toISOString(),
       status: 'pending',
-    });
+    }, () => store.cachedModules.update(module.id, { isCompleted: nextStatus }));
+    setIsCompletedState(nextStatus);
   };
 
   const handleNotesChange = async (notes: string) => {
@@ -724,7 +726,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
 
                   {onOpenAssignment && (
                     <button
-                      onClick={() => onOpenAssignment(module.assignmentId || `assign-${module.id}`)}
+                      onClick={() => onOpenAssignment(module.id)}
                       className="mt-2 w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
                     >
                       <ExternalLink className="w-4 h-4" />
@@ -897,10 +899,7 @@ const QuizRunnerWidget: React.FC<QuizRunnerWidgetProps> = ({ module, modalLang =
     });
 
     const pct = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
-    setScorePercentage(pct);
-    setSubmitted(true);
-
-    await db.transactionLogs.add({
+    await enqueue(db, {
       offlineId: generateUUID(),
       action: 'SUBMIT_ASSIGNMENT',
       entityType: 'quiz_attempt',
@@ -917,6 +916,8 @@ const QuizRunnerWidget: React.FC<QuizRunnerWidgetProps> = ({ module, modalLang =
       timestamp: new Date().toISOString(),
       status: 'pending',
     });
+    setScorePercentage(pct);
+    setSubmitted(true);
   };
 
   const isPassed = scorePercentage >= (quizSchema.passingScorePercentage || 70);

@@ -3,6 +3,8 @@ import { generateUUID } from './uuid';
 
 export interface TransactionLogItem {
   id?: number;
+  ownerId?: string;
+  schemaVersion?: number;
   offlineId: string; // UUID v4 collision-safe offline record ID (FR-14)
   action:
     | 'CREATE_SUBMISSION'
@@ -19,12 +21,11 @@ export interface TransactionLogItem {
   entityId: string;
   payload: Record<string, unknown>;
   timestamp: string;
-  status: 'pending' | 'synced' | 'failed';
+  status: 'pending' | 'synced' | 'failed' | 'superseded';
   errorMessage?: string;
   serverSeqNum?: number; // Server-authoritative conflict resolution sequence (FR-15)
   retryCount?: number;   // Exponential backoff retry counter (FR-16)
   nextRetryAt?: string;  // Next scheduled retry timestamp (FR-16)
-  lastAckedId?: number;  // Last acknowledged log ID for sync resume (FR-16)
 }
 
 export interface CachedCourse {
@@ -130,9 +131,11 @@ export interface CachedSubmission {
   content: string;
   attachments?: AttachmentFile[];
   submittedAt: string;
-  syncStatus: 'synced' | 'pending' | 'failed';
+  syncStatus: 'draft' | 'synced' | 'pending' | 'failed';
+  pendingId?: string;
+  version?: number;
+  encryptedConflict?: string;
   conflictStatus?: 'none' | 'resolved_lww';
-  receiptHash?: string;
   draftHistory?: DraftSnapshot[];
   serverSeqNum?: number;
   deviceConflictDrafts?: DraftSnapshot[];
@@ -173,6 +176,7 @@ export interface IndexedDBUser {
   role: 'student' | 'educator' | 'admin';
   preferredLanguage: 'en' | 'ar';
   status?: 'active' | 'suspended';
+  offlineVerifier?: string;
   requiresGuardianConsent?: boolean;
   guardianEmail?: string;
 }
@@ -198,8 +202,10 @@ export class AsalaHubDatabase extends Dexie {
   cachedCohorts!: Table<CachedCohort, string>;
   cohortEnrollments!: Table<CohortEnrollment, string>;
 
-  constructor() {
-    super('AsalaHubDB');
+  readonly abort = new AbortController();
+
+  constructor(readonly ownerId?: string | null) {
+    super(ownerId === undefined ? 'AsalaHubDB' : 'AsalaHubDB:' + (ownerId || 'guest'));
     this.version(4).stores({
       transactionLogs: '++id, offlineId, action, entityType, entityId, timestamp, status, serverSeqNum',
       cachedCourses: 'id, title, code, educatorName',
@@ -242,30 +248,33 @@ export class AsalaHubDatabase extends Dexie {
       cachedCohorts: 'id, name, courseId, educatorId',
       cohortEnrollments: 'id, cohortId, studentId, studentName, status',
     });
+
+    this.version(8).stores({
+      transactionLogs: '++id, offlineId, ownerId, action, entityType, entityId, timestamp, status, serverSeqNum, [status+id], [status+nextRetryAt]',
+      cachedCourses: 'id, title, code, educatorName',
+      cachedSubmissions: 'id, assignmentId, studentName, syncStatus, serverSeqNum, [assignmentId+syncStatus]',
+      users: 'id, email, role, status',
+      userSession: 'id, token, rememberMe, expiresAt',
+      cachedModules: 'id, courseId, type, sequenceOrder, isCachedOffline, [courseId+sequenceOrder]',
+      cachedCohorts: 'id, name, courseId, educatorId',
+      cohortEnrollments: 'id, cohortId, studentId, studentName, status',
+    });
   }
 }
 
-export const db = new AsalaHubDatabase();
+// Only account discovery and the current session live in the original database.
+// Pre-v8 work has no verifiable author. Never adopt it on the next login.
+export const identities = new AsalaHubDatabase();
+export let db = new AsalaHubDatabase(null);
+
+export function activateAccount(ownerId: string | null) {
+  db.abort.abort();
+  db.close();
+  db = new AsalaHubDatabase(ownerId);
+}
 
 export async function initializeDatabase() {
-  try {
-    // Session role verification
-    const currentSession = await db.userSession.get('current_session');
-    if (
-      currentSession &&
-      (currentSession.user.email.includes('educator') || currentSession.user.email.includes('prof'))
-    ) {
-      if (currentSession.user.role !== 'educator') {
-        currentSession.user.role = 'educator';
-        await db.userSession.put(currentSession);
-      }
-    }
-  } catch (err) {
-    console.warn('Error initializing database:', err);
-  }
+  await db.open();
 }
 
-// Backwards-compatibility alias for initializeDatabase
 export const seedInitialMockData = initializeDatabase;
-
-

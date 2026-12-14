@@ -9,9 +9,28 @@ import uuid
 from typing import List, Optional
 from sqlmodel import Session, select, func, col
 from sqlalchemy.orm import defer, joinedload
-from app.models import Module
+from app.models import Module, Assignment, ContentType
+from app.core.exceptions import ResourceConflictError
 from app.models.base import get_naive_utc_now
 from app.schemas.modules import ModuleCreate, ModuleUpdate
+
+def mirror_assignment(session: Session, module: Module) -> None:
+    """ONE identity for a gradable module and its submission foreign key."""
+    quiz = module.quiz_schema or {}
+    if module.content_type != ContentType.assignment and not (
+        quiz.get("isGradedAssignment") or quiz.get("is_graded_assignment")
+    ):
+        return
+    assignment = session.get(Assignment, module.id)
+    if assignment and assignment.course_id != module.course_id:
+        raise ResourceConflictError("Assignment belongs to another course")
+    if not assignment:
+        assignment = Assignment(id=module.id, course_id=module.course_id)
+    assignment.title = module.title
+    assignment.description = module.content
+    assignment.due_date = module.due_date
+    session.add(assignment)
+
 
 def create_module(
     session: Session, module_in: ModuleCreate, course_id: uuid.UUID, commit: bool = True
@@ -54,6 +73,7 @@ def create_module(
         assignment_schema=assign_dict,
     )
     session.add(module)
+    mirror_assignment(session, module)
     if commit:
         session.commit()
         session.refresh(module)
@@ -78,7 +98,7 @@ def get_modules_for_course(
     Returns:
         List[Module]: List of ordered Module model instances.
     """
-    query = select(Module).where(col(Module.course_id) == course_id).order_by(col(Module.order_index))
+    query = select(Module).where(col(Module.course_id) == course_id).order_by(col(Module.order_index), col(Module.id))
     if not include_content:
         query = query.options(defer(getattr(Module, "content")))
     return list(session.exec(query.offset(skip).limit(limit)).all())
@@ -129,6 +149,7 @@ def update_module(
         setattr(db_module, key, value)
     db_module.updated_at = get_naive_utc_now()
     session.add(db_module)
+    mirror_assignment(session, db_module)
     if commit:
         session.commit()
         session.refresh(db_module)
@@ -147,6 +168,7 @@ def reorder_course_modules(
             db_module.order_index = index
             db_module.updated_at = now
             session.add(db_module)
+    mirror_assignment(session, db_module)
     if commit:
         session.commit()
 

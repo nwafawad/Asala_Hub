@@ -4,10 +4,13 @@ Sync Engine API Router.
 Exposes endpoint for processing offline batch transactions from client IndexedDB queue (FR-20).
 """
 
-from fastapi import APIRouter, Depends, status, BackgroundTasks
+from secrets import compare_digest
+from app.core.config import settings
+from fastapi import Header, APIRouter, Depends, status, BackgroundTasks
 from sqlmodel import Session
 
 from app.core.database import get_session
+from app.core.exceptions import PermissionDeniedError
 from app.core.dependencies import get_current_user
 from app.models.user import User
 from app.schemas.sync import SyncBatchRequest, SyncBatchResponse
@@ -28,7 +31,7 @@ def sync_batch(
     Processes entity mutations idempotently and updates sync records.
 
     **Schema Versioning**:
-    - **Current Schema Version**: `1`
+    - **Current Schema Version**: `2`
     - **Minimum Supported Schema Version**: `1`
     - **Default Version**: `1` (if omitted by legacy callers)
 
@@ -36,8 +39,27 @@ def sync_batch(
     per-transaction with `status: "unsupported_schema_version"`. Older supported schema versions
     are automatically normalized before processing.
     """
+    if batch.actor_id is not None and batch.actor_id != current_user.id:
+        raise PermissionDeniedError("Account changed")
     response = sync_service.process_sync_batch(db, current_user.id, batch)
     background_tasks.add_task(
         sync_service.post_sync_telemetry, current_user.id, response.synced_count
     )
     return response
+
+
+def require_campus(authorization: str = Header(default="")) -> None:
+    """Only explicitly paired campus nodes may relay another actor's log."""
+    secret = settings.CAMPUS_SERVICE_ACCOUNT_TOKEN.strip()
+    if settings.CAMPUS_MODE or not secret or not compare_digest(
+        authorization.encode(), f"Bearer {secret}".encode()
+    ):
+        raise PermissionDeniedError()
+
+
+@router.post("/campus", response_model=SyncBatchResponse, dependencies=[Depends(require_campus)])
+def receive_campus_batch(batch: SyncBatchRequest, db: Session = Depends(get_session)):
+    actor = db.get(User, batch.actor_id) if batch.actor_id else None
+    if not actor or actor.role == "admin":
+        raise PermissionDeniedError()
+    return sync_service.process_sync_batch(db, actor.id, batch)

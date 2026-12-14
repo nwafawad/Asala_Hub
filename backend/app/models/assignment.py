@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from enum import Enum
 from typing import List, Optional, TYPE_CHECKING
-from sqlmodel import Field, Relationship, Column, Index, UniqueConstraint
+from sqlmodel import Field, Relationship, Column, JSON, Index, UniqueConstraint
 import sqlalchemy as sa
 
 from app.models.base import TimestampModel, SoftDeleteMixin, get_naive_utc_now
@@ -32,7 +32,7 @@ class Assignment(TimestampModel, table=True):
     course_id: uuid.UUID = Field(foreign_key="course.id", ondelete="CASCADE", nullable=False, index=True)
     title: str
     description: str
-    due_date: datetime
+    due_date: Optional[datetime] = None
 
 
     # Relationships
@@ -67,6 +67,9 @@ class Submission(TimestampModel, SoftDeleteMixin, table=True):
         )
     )
     grade: Optional[float] = Field(default=None, nullable=True)
+    attachments: Optional[list[dict]] = Field(default=None, sa_column=Column(JSON))
+    feedback: Optional[str] = None
+    conflict_payload: Optional[dict] = Field(default=None, sa_column=Column(JSON))
     resolution_status: Optional[str] = Field(default=None, nullable=True, index=True)
     resolved_by: Optional[uuid.UUID] = Field(default=None, foreign_key="user.id", nullable=True)
     resolved_at: Optional[datetime] = Field(default=None, nullable=True)

@@ -46,6 +46,7 @@ class ConflictSubmissionRead(BaseModel):
     sync_status: SyncStatus
     grade: Optional[float] = None
     version: int
+    conflict_payload: Optional[dict] = None
     resolution_status: Optional[str] = None
     resolved_by: Optional[uuid.UUID] = None
     resolved_at: Optional[datetime] = None

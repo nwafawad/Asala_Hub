@@ -18,7 +18,7 @@ flowchart LR
         direction TB
         B2[Campus browsers on LAN] -->|http://10.x:8000| K2[campus backend<br/>CAMPUS_MODE=true]
         K2 --> D2[(campus db)]
-        K2 -->|POST /sync over WAN| K3[cloud backend]
+        K2 -->|POST /sync/campus over WAN| K3[cloud backend]
         K3 --> D3[(cloud db)]
     end
 
@@ -30,7 +30,14 @@ flowchart LR
     end
 ```
 
-Topology 2 is the SRS's multi-site target (FR 7.2); the push path is not functional yet (gap G-3 in [06-sync-engine.md](06-sync-engine.md#campus-mode-cloud-push)).
+Campus mode supports [one-way forwarding](06-sync-engine.md#campus-mode-cloud-push). Provision matching user IDs at each site. Cloud-to-campus replication is still open (G-3).
+
+## Upgrading the sync engine
+
+1. Back up PostgreSQL and verify the restore procedure. Review unsent work with its author before changing a shared device. Original v7 queues remain isolated after upgrade because they lack an owner.
+2. Stop old writers. Apply `alembic upgrade head` on the cloud and campus servers before releasing the new client. The Compose entrypoint runs migrations at startup. Revision `i7d38e90123a` checks for duplicate submission pairs, repeated server sequences and cross-course assignment ID collisions. If it stops, reconcile the reported records with their owners and rerun. The migration never selects a winner or deletes duplicates.
+3. Confirm the revision with `alembic current`. Check a course, a gradable module, a submission, a replay and a grade using test accounts. On shared devices sign in online for each account to enable verified offline access. Reload the production app to activate the new worker.
+4. Historical campus rows already marked forwarded need a separate audit. Keep the old data until cloud receipt IDs are reconciled. Downgrading removes new metadata and requires every assignment to have a due date.
 
 ## 1. Local development
 
@@ -85,15 +92,16 @@ Production checklist (none of this is automated today):
 
 ### Campus (LAN) server
 
-Same as production, on a desktop tower (Ubuntu 22.04/24.04, ≥8 GB RAM). Set the machine's LAN address:
+Same as production, on a desktop tower (Ubuntu 22.04/24.04, ≥8 GB RAM). Configure HTTPS for both LAN origins. The worker and Web Crypto need a secure context outside localhost.
 
 ```env
-NEXT_PUBLIC_API_URL=http://192.168.1.50:8000
-ALLOWED_HOSTS=http://192.168.1.50:3000,http://localhost:3000
-CAMPUS_MODE=true            # starts the upstream push loop (see gap G-3)
+NEXT_PUBLIC_API_URL=https://api.campus.example.org
+ALLOWED_HOSTS=https://campus.example.org
+CAMPUS_MODE=true
+CLOUD_SYNC_ENDPOINT=https://api.example.org/sync/campus
 ```
 
-For the push loop you must also pass `CLOUD_SYNC_ENDPOINT` (for example `https://api.example.org/sync`) and `CAMPUS_SERVICE_ACCOUNT_TOKEN` into the backend container; neither Compose file forwards them today. Service workers require a secure context except on `localhost`, so over plain `http://192.168.x.x` browsers will **not** register the service worker; plan for local TLS (a local CA or a real domain with DNS challenge) on campus.
+Set the same strong `CAMPUS_SERVICE_ACCOUNT_TOKEN` in the backend secret configuration at both sites. Leave `CAMPUS_MODE=false` on the cloud receiver. Both Compose files pass the endpoint and secret. Keep the secret out of browser variables, logs and commits. Missing credentials disable relay. Check for outstanding campus work with `SELECT count(*) FROM transactionlog WHERE synced_at IS NULL`. A campus receipt alone does not confirm cloud delivery.
 
 ## 3. Hosted split (Render + Vercel)
 
@@ -116,7 +124,8 @@ For the push loop you must also pass `CLOUD_SYNC_ENDPOINT` (for example `https:/
 | `AUTO_SEED` | backend entrypoint | ✓ | ✓ | |
 | `RETENTION_DAYS` | db-backup | ✓ | ✓ | default 14 |
 | `NEXT_PUBLIC_API_URL` | frontend | ✓ | ✓ (build arg + env) | |
-| `CLOUD_SYNC_ENDPOINT`, `CAMPUS_SERVICE_ACCOUNT_TOKEN`, `CAMPUS_SYNC_*` | backend | ✗ | ✗ | add to Compose to use |
+| `CLOUD_SYNC_ENDPOINT`, `CAMPUS_SERVICE_ACCOUNT_TOKEN` | backend | ✓ | ✓ | Paired relay settings |
+| `CAMPUS_SYNC_INTERVAL_SECONDS`, `CAMPUS_SYNC_BATCH_SIZE`, `CAMPUS_SYNC_MAX_RETRIES` | backend | ✗ | ✗ | Defaults 30, 50 and 3. Set in backend environment to override. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | seed script | ✗ | ✗ | |
 | `JWT_ACCESS_TOKEN_EXPIRE_MINUTES`, `POOL_*`, `COOKIE_*`, `MEDIA_UPLOAD_DIR` | backend | ✗ | ✗ | defaults in `config.py` |
 | `PORT` | backend CMD | ✗ | ✗ | Render sets it |

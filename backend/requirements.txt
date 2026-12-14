@@ -1,6 +1,7 @@
-fastapi>=0.100.0
+fastapi>=0.115,<0.116
 uvicorn[standard]>=0.22.0
-sqlmodel>=0.0.14
+sqlmodel==0.0.24
+sqlalchemy>=2.0,<2.1
 alembic>=1.11.0
 psycopg2-binary>=2.9.6
 pydantic-settings>=2.0.0

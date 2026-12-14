@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { db, CachedCohort, CohortEnrollment, TransactionLogItem } from '@/lib/db';
 import { generateUUID } from '@/lib/uuid';
+import { enqueue } from '@/lib/offline';
 import { api } from '@/lib/api';
 import { useI18n } from '@/context/I18nContext';
 import { useOverlay } from '@/context/OverlayContext';
@@ -94,7 +95,8 @@ export const CohortRoster: React.FC = () => {
     newFlags: string[]
   ) => {
     try {
-      const enrollment = await db.cohortEnrollments.get(enrollmentId);
+      const store = db;
+      const enrollment = await store.cohortEnrollments.get(enrollmentId);
       if (!enrollment) return;
 
       const timestamp = new Date().toISOString();
@@ -105,8 +107,8 @@ export const CohortRoster: React.FC = () => {
         lastActiveAt: timestamp,
       };
 
-      // Put into Dexie cohortEnrollments
-      await db.cohortEnrollments.put(updatedEnrollment);
+      const cohort = await store.cachedCohorts.get(enrollment.cohortId);
+      if (!cohort) return;
 
       // Write UPDATE_ROSTER transaction log (FR 2.2 Transaction Log Queueing & FR 5.2 Asynchronous Grade Updating)
       const logItem: TransactionLogItem = {
@@ -116,6 +118,7 @@ export const CohortRoster: React.FC = () => {
         entityId: enrollmentId,
         payload: {
           enrollmentId,
+          courseId: cohort.courseId,
           studentId: enrollment.studentId,
           studentName: enrollment.studentName,
           cohortId: enrollment.cohortId,
@@ -126,7 +129,7 @@ export const CohortRoster: React.FC = () => {
         timestamp,
         status: 'pending',
       };
-      await db.transactionLogs.add(logItem);
+      await enqueue(store, logItem, () => store.cohortEnrollments.put(updatedEnrollment));
 
       showToast(
         'Roster Updated',

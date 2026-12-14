@@ -7,7 +7,8 @@ Location: `frontend/`. Next.js 15 App Router, React 19, TypeScript strict, Tailw
 ```bash
 cd frontend
 npm ci                     # install (package-lock.json is committed)
-npm run dev                # next dev --turbo on :3000
+npm test                   # Vitest and fake IndexedDB
+npx tsc --noEmit --incremental false
 npx tsc --noEmit           # type check (clean as of 14 Dec 2026)
 npm run lint               # next lint with @next/eslint-plugin-next rules
 npm run build && npm start # production build (output: 'standalone')
@@ -63,7 +64,7 @@ flowchart TB
 | :--- | :--- | :--- |
 | `I18nContext` | Language (`en`/`ar`), `dir` on `<html>`, `t` dictionary; persists to `localStorage` and `asala_lang` cookie | `useI18n()` → `language`, `direction`, `t`, `setLanguage`, `toggleLanguage` |
 | `OverlayContext` | Global toast and overlay stack | `useOverlay()` → `showToast(...)` |
-| `AuthContext` | Online and offline login, session restore from Dexie, encrypted token, PIN quick re-auth, idle timeout (educator 30 min, student 60 min), role switch, logout and storage purge | `useAuth()` → `user`, `isAuthenticated`, `login`, `logout`, `renewSession`, `setQuickPin`, `extendSession`, ... |
+| `AuthContext` | Account activation, online and verified offline login, encrypted session, PIN quick re-auth and idle timeout | `useAuth()` |
 | `StorageContext` | `navigator.storage.estimate()` usage against a 500 MB app budget; "near full" flag at 80% or under 50 MB free | `useStorage()` |
 | `SyncContext` | Online/offline detection, pending log counts, `syncNow()`, backoff retries, SW message listener, 30 s grade poll | `useSync()` → `isOnline`, `syncState`, `pendingCount`, `syncNow`, ... |
 
@@ -107,11 +108,11 @@ Largest and most behaviour-heavy files (read before editing): `student/ModuleVie
 
 ## Local database (Dexie)
 
-Defined in `src/lib/db.ts` as `AsalaHubDatabase` (IndexedDB name `AsalaHubDB`, schema **version 7**). Full table and index list: [05-data-model.md](05-data-model.md#client-indexeddb-schema). Rules:
+`src/lib/db.ts` declares `AsalaHubDatabase` version 8. `identities` opens the shared identity store and `db` points at the active user’s store. Capture the current store before asynchronous work. See the [schema](05-data-model.md#client-indexeddb-schema).
 
 - Bump the Dexie version and **repeat every store definition** when you change indexes; never edit an old version block.
 - Primary keys are client UUIDs (`lib/uuid.ts`) except `transactionLogs`, which uses an auto-increment `id` plus a UUID `offlineId` that becomes the server `transaction_id`.
-- `cachedSubmissions.content` is stored **LZ-compressed then AES-GCM encrypted** (`compressPayload` → `encryptText`), formatted `enc:<iv>:<ciphertext>`. Always read it through `decryptText` → `decompressPayload` (see `hooks/useAssignmentDraft.ts`).
+- Use `lib/offline.ts` to seal and read submission snapshots, including attachments, grade data and history. Send changes through `enqueue` so the snapshot and encrypted mutation commit together.
 - After writes, call `notifyStorageUpdated()` (`lib/events.ts`) so views listening with `useStorageUpdateListener` refresh.
 
 ## Data flow in the client
@@ -121,13 +122,13 @@ flowchart LR
     API[(FastAPI)] -- "GET /courses/, /courses/{id}/modules" --> RH[lib/rehydrate.ts<br/>throttled, batches of 5]
     RH -- "lib/mappers.ts DTO → Cached*" --> DEX[(Dexie tables)]
     DEX --> HOOKS[hooks/useDashboardData,<br/>useCourseSearch, ...] --> VIEWS[Views]
-    VIEWS -- "user action" --> W[write Cached* row<br/>+ transactionLogs.add]
+    VIEWS -- "user action" --> W[enqueue cache change and log atomically]
     W --> DEX
     DEX -- "status = pending" --> SC[SyncContext.syncNow]
     SC -- "gzip POST /sync" --> API
 ```
 
-`rehydrate.ts` merges server rows over local ones but **preserves local-only fields** such as `isCachedOffline` and `sizeMb`.
+`rehydrate.ts` preserves pending edits, drafts, local media, notes and completion flags. It checks the queue again before applying responses.
 
 ## Service worker and offline shell
 
@@ -135,13 +136,13 @@ flowchart LR
 
 | Event | Behaviour |
 | :--- | :--- |
-| `install` | `skipWaiting()`, pre-caches `/`, `/favicon.ico`, `/manifest.json` one by one (failures tolerated) into `asala-lms-v1` |
-| `activate` | Deletes caches other than `asala-lms-v1` and `asala-audio-v1`, then `clients.claim()` |
-| `fetch` GET to API-looking paths (`/api/`, `/auth/`, `/courses/`, `/assignments/`, `/admin/`, `/sync`, `/health`) | Network-first; successful responses are cached; on failure serves cache or `{"offline": true}` |
-| other GET | Cache-first, then network, caching successful responses (this is how Next.js chunks become available offline after first visit) |
-| `sync` with tag `asala-bg-sync` | Posts `ASALA_TRIGGER_BACKGROUND_SYNC` to open windows; `SyncContext` then calls `syncNow()` |
+| `install` | Precache `/`, `/favicon.ico` and `/manifest.json` individually in `asala-lms-v2`. |
+| `activate` | Remove obsolete `asala-lms-*` caches, including old private responses, and claim clients. |
+| API GET or Authorization header | Network only with `no-store`. IndexedDB provides the account-specific offline copy. |
+| Public shell and same-origin static chunks | Cache first. |
+| `sync` with tag `asala-bg-sync` | Notify open windows to recheck due work. |
 
-Caveats: the path matching runs against the **page origin's** paths, so when the API is on a different origin (the normal setup) API caching still applies because `url.pathname` is checked regardless of host. Nothing in the app calls `registration.sync.register('asala-bg-sync')`, so Background Sync never fires today. The SW is registered twice (in `SyncContext` always, in `ServiceWorkerRegister` only in production). Bump `CACHE_NAME` when you change pre-cached assets.
+`ServiceWorkerRegister` registers the worker once in production. Offline enqueue requests Background Sync when supported. Startup and reconnect events also schedule work. Bump `CACHE_NAME` when changing precached assets.
 
 Audio lectures are cached separately by `lib/audioCache.ts` in `asala-audio-v1` and played from object URLs.
 
@@ -152,9 +153,9 @@ Audio lectures are cached separately by `lib/audioCache.ts` in `asala-audio-v1` 
 Detailed in [09-security.md](09-security.md). Short version:
 
 1. `login()` derives an AES-GCM key from the password with PBKDF2 (310k iterations, salt includes the email) and keeps it **in memory only**.
-2. Online: form-encoded `POST /auth/login`, then `GET /auth/me`; the access token is stored encrypted in `db.userSession` and in plain form in `localStorage` (remember me) or `sessionStorage`.
-3. Offline: if a user with that email exists in `db.users`, a synthetic `offline-token-<ts>` session is created. `SyncContext` refuses to sync with an offline token.
-4. `api.ts` interceptors attach the Bearer token and perform a single-flight silent refresh on 401, emitting `asala:session-expired` if it fails.
+2. Online login verifies `/auth/me` and records an encrypted access token and password verifier. Live tokens stay in memory. Remembering the email is opt-in and a reload requires the password.
+3. Offline login verifies the password against the cached account. Its temporary session allows local writes. Sign in online to drain the queue.
+4. `lib/api.ts` rotates a token once for concurrent 401 responses. A session change invalidates outstanding refreshes.
 5. `ReAuthModal` lets the user unlock with a 4-digit PIN or the password after idle timeout.
 
 ## Window events used as an app bus
@@ -164,7 +165,7 @@ Detailed in [09-security.md](09-security.md). Short version:
 | `asala:storage-updated` | `notifyStorageUpdated()` after Dexie writes | `useStorageUpdateListener` consumers |
 | `asala:session-expired` | `api.ts` when refresh fails | `AuthContext` |
 | `asala:permission-denied` | `api.ts` on 403 | Toasts |
-| `asala:version-conflict` | `SyncContext` when the server rejects with a version error | `AssignmentWorkspace` (shows conflict drafts) |
+| `asala:version-conflict` | `lib/sync.ts` after saving the encrypted server copy | Matching assignment workspace |
 
 ## Internationalisation and RTL
 

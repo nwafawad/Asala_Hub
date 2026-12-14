@@ -41,119 +41,52 @@ export function extractErrorMessage(error: any, fallback = 'An unexpected error 
 }
 
 let inMemoryToken: string | null = null;
+let refreshToken: string | null = null;
+let sessionGeneration = 0;
+let rotation: Promise<string> | undefined;
 
-export function setAuthToken(token: string | null): void {
-  inMemoryToken = token;
-  if (token) {
-    api.defaults.headers.common.Authorization = `Bearer ${token}`;
-  } else {
-    delete api.defaults.headers.common.Authorization;
+export function setAuthToken(token: string | null, refresh?: string | null): void {
+  if (!token || refresh !== undefined) {
+    sessionGeneration++;
+    rotation = undefined;
+    refreshToken = refresh ?? null;
   }
+  inMemoryToken = token;
+  if (token) api.defaults.headers.common.Authorization = 'Bearer ' + token;
+  else delete api.defaults.headers.common.Authorization;
 }
 
-// Request Interceptor: Attach Bearer token
-api.interceptors.request.use(
-  config => {
-    if (typeof window !== 'undefined') {
-      if (!inMemoryToken) {
-        // Prioritize sessionStorage (current session) over localStorage
-        inMemoryToken = sessionStorage.getItem('asala_token') || localStorage.getItem('asala_token');
-      }
-      if (inMemoryToken && config.headers) {
-        if (typeof config.headers.set === 'function') {
-          config.headers.set('Authorization', `Bearer ${inMemoryToken}`);
-        } else {
-          config.headers.Authorization = `Bearer ${inMemoryToken}`;
-        }
-      }
-    }
-    return config;
-  },
-  error => Promise.reject(error)
-);
-
-// Silent Refresh Queue state
-let isRefreshing = false;
-let failedQueue: Array<{
-  resolve: (token: string) => void;
-  reject: (err: any) => void;
-}> = [];
-
-const processQueue = (error: any, token: string | null = null) => {
-  failedQueue.forEach(prom => {
-    if (error) {
-      prom.reject(error);
-    } else if (token) {
-      prom.resolve(token);
-    }
-  });
-  failedQueue = [];
-};
-
-// Response Interceptor: 401 Silent Token Rotation Queue & 403 Error Handling
+// A request may only be replayed by the session that sent it.
 api.interceptors.response.use(
   response => response,
   async error => {
-    const originalRequest = error.config;
-
-    if (error.response && error.response.status === 401 && !originalRequest?._retry) {
-      const requestUrl = originalRequest?.url || '';
-      const suppressEvent = originalRequest?.headers?.['X-Suppress-401-Event'];
-
-      // Do not attempt refresh on login or refresh endpoints themselves
-      if (requestUrl.includes('/auth/login') || requestUrl.includes('/auth/refresh') || suppressEvent) {
-        return Promise.reject(error);
-      }
-
-      if (typeof window !== 'undefined' && navigator.onLine) {
-        const token = sessionStorage.getItem('asala_token') || localStorage.getItem('asala_token');
-
-        if (token && !token.startsWith('offline-token-')) {
-          if (isRefreshing) {
-            return new Promise((resolve, reject) => {
-              failedQueue.push({ resolve, reject });
-            })
-              .then(newToken => {
-                originalRequest.headers.Authorization = `Bearer ${newToken}`;
-                return api(originalRequest);
-              })
-              .catch(err => Promise.reject(err));
-          }
-
-          originalRequest._retry = true;
-          isRefreshing = true;
-
-          try {
-            const res = await api.post(
-              '/auth/refresh',
-              {},
-              {
-                headers: { 'X-Suppress-401-Event': 'true' },
-              }
-            );
-            const newToken = res.data.access_token;
-            setAuthToken(newToken);
-
-            if (localStorage.getItem('asala_token')) {
-              localStorage.setItem('asala_token', newToken);
-            } else {
-              sessionStorage.setItem('asala_token', newToken);
+    const original = error.config;
+    const token = inMemoryToken;
+    if (error.response?.status === 401 && original && !original._retry &&
+        !original.url?.startsWith('/auth/') && token && refreshToken &&
+        original.headers.Authorization === 'Bearer ' + token && navigator.onLine) {
+      original._retry = true;
+      const generation = sessionGeneration;
+      if (!rotation) {
+        rotation = api.post('/auth/refresh', { refresh_token: refreshToken })
+          .then(({ data }) => {
+            if (generation !== sessionGeneration || !data.access_token) throw new Error('Session changed');
+            refreshToken = data.refresh_token;
+            setAuthToken(data.access_token);
+            return data.access_token;
+          }).catch(err => {
+            if (generation === sessionGeneration && err.response?.status === 401) {
+              window.dispatchEvent(new CustomEvent('asala:session-expired'));
             }
-
-            api.defaults.headers.common.Authorization = `Bearer ${newToken}`;
-            processQueue(null, newToken);
-
-            originalRequest.headers.Authorization = `Bearer ${newToken}`;
-            return api(originalRequest);
-          } catch (refreshErr) {
-            processQueue(refreshErr, null);
-            window.dispatchEvent(new CustomEvent('asala:session-expired'));
-            return Promise.reject(refreshErr);
-          } finally {
-            isRefreshing = false;
-          }
-        }
+            throw err;
+          }).finally(() => {
+            if (generation === sessionGeneration) rotation = undefined;
+          });
       }
+      const newToken = await rotation;
+      if (generation !== sessionGeneration) return Promise.reject(error);
+      original.headers.Authorization = 'Bearer ' + newToken;
+      return api(original);
     }
 
     // RBAC 403 Forbidden notification

@@ -19,11 +19,11 @@ Current phase: MVP built (Sprints 1 to 3); next is **pilot hardening**. The prio
 | `backend/app/crud/` | data access |
 | `backend/app/services/sync_service.py` | **sync engine**: idempotency, sequences, BR-4/BR-6 |
 | `backend/app/routers/` | `auth`, `courses`, `modules`, `assignments`, `sync`, `admin` (no `/api/v1` prefix) |
-| `backend/alembic/versions/` | 9 linear migrations |
-| `backend/tests/` | 43 pytest tests on in-memory SQLite |
-| `frontend/src/context/SyncContext.tsx` | **client sync engine**: triggers, batching, gzip, backoff |
+| `backend/alembic/versions/` | 10 linear migrations |
+| `backend/tests/` | SQLite fixtures plus opt-in migrated PostgreSQL tests |
+| `frontend/src/context/SyncContext.tsx`, `frontend/src/lib/sync.ts`, `frontend/src/lib/offline.ts` | Client scheduling, receipts, encrypted storage and retry |
 | `frontend/src/context/AuthContext.tsx` | online/offline login, encrypted session, PIN re-auth |
-| `frontend/src/lib/db.ts` | Dexie schema (version 7) |
+| `frontend/src/lib/db.ts` | Account-scoped Dexie schema (version 8) |
 | `frontend/src/lib/api.ts` | Axios client, auth + silent refresh |
 | `frontend/src/lib/dictionary.ts` | all UI strings, `en` and `ar` |
 | `frontend/public/sw.js` | hand-written service worker |
@@ -39,14 +39,15 @@ docker compose exec backend python -m app.scripts.seed_admin   # admin@asalahub.
 
 # Backend
 cd backend
-pip install -r requirements.txt "sqlmodel==0.0.24" "sqlalchemy<2.1" "fastapi<0.116"   # pins needed until D-1 is fixed
-PYTHONPATH=. pytest -q                       # expect 43 passed
+pip install -r requirements.txt
+PYTHONPATH=. pytest -q                       # Set ASALA_TEST_POSTGRES_URL for migration tests
 alembic revision --autogenerate -m "msg"     # after model changes; review the file
 
 # Frontend
 cd frontend
 npm ci
-npx tsc --noEmit                             # must stay clean
+npm test
+npx tsc --noEmit --incremental false        # must stay clean
 npm run lint
 npm run dev
 ```
@@ -70,12 +71,12 @@ Running `npx tsc` rewrites `frontend/tsconfig.tsbuildinfo`, which is tracked; do
 ## Traps (read before debugging)
 
 - Routes have **no `/api/v1` prefix**, whatever older text says.
-- `GET /assignments/my-submissions` is called by the frontend but does not exist (G-2).
-- The UI's "assignments" are `Module` rows with `content_type='assignment'`; the `Assignment` table is a separate REST-only model (G-5).
-- Submission ids from the workspace are `sub-<assignmentId>` and collide across students (G-6).
-- Student `COMPLETE_MODULE` sync transactions are rejected by RBAC (G-8).
-- Campus mode push never finds rows to send (G-3).
-- Tests run on SQLite with `create_all`; they do not enforce FKs or run migrations.
+- `GET /assignments/my-submissions` returns the current student’s work or submissions to the educator’s courses.
+- Assignment modules and graded quizzes share an ID with their `Assignment` row. Use `submissionId` from `frontend/src/lib/offline.ts` for new student work.
+- Keep unowned legacy v7 rows isolated. New writes go through the active account’s encrypted queue.
+- Student completion, quiz attempts and roster changes are log-only on the server.
+- Campus forwarding requires a paired service secret and a cloud `/sync/campus` endpoint.
+- SQLite fixtures use `create_all`. Only `test_sync_postgres.py` exercises migrations and PostgreSQL locking.
 - `isEducatorUser()` treats emails containing `educator`/`prof`/`teacher` as educators in the UI.
 - The seed script creates only the admin, with password `AdminPassword123!`.
 - FFmpeg is not in the backend image; media "transcoding" writes a placeholder file and still reports success.

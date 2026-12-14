@@ -1,8 +1,9 @@
 'use client';
 
+import { readSubmissions } from '@/lib/offline';
+
 import React, { useState, useEffect } from 'react';
 import { db } from '@/lib/db';
-import { api } from '@/lib/api';
 import { rehydrateStorage } from '@/lib/rehydrate';
 import { useI18n } from '@/context/I18nContext';
 import {
@@ -44,7 +45,7 @@ export const PerformanceDashboard: React.FC = () => {
         // 1. Instant Load from IndexedDB cache
         let [enrollments, submissions, modules] = await Promise.all([
           db.cohortEnrollments.toArray(),
-          db.cachedSubmissions.toArray(),
+          readSubmissions(),
           db.cachedModules.toArray(),
         ]);
 
@@ -90,7 +91,7 @@ export const PerformanceDashboard: React.FC = () => {
         if (typeof window !== 'undefined' && navigator.onLine) {
           await rehydrateStorage();
           if (isMounted) {
-            const updatedSubs = await db.cachedSubmissions.toArray();
+            const updatedSubs = await readSubmissions();
             calculateAndSetStats(enrollments, updatedSubs, modules);
           }
         }

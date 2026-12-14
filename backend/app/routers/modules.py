@@ -71,6 +71,17 @@ def list_modules(
     return crud_modules.get_course_syllabus(session, course.id)
 
 
+@router.get("/{course_id}/modules/full", response_model=List[ModuleRead])
+def list_full_modules(
+    course: Course = Depends(get_valid_course),
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+    skip: int = 0,
+) -> List[Module]:
+    """Content-bearing pages for offline caching. The syllabus stays lightweight."""
+    return crud_modules.get_modules_for_course(session, course.id, skip=skip)
+
+
 @router.get("/{course_id}/modules/{module_id}", response_model=ModuleRead)
 def get_module(
     course_id: uuid.UUID,

@@ -29,6 +29,8 @@ services:
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-asala_hub_prod_secret_key_928374928374}
       - ENVIRONMENT=production
       - CAMPUS_MODE=${CAMPUS_MODE:-false}
+      - CLOUD_SYNC_ENDPOINT=${CLOUD_SYNC_ENDPOINT:-http://localhost:8000/sync/campus}
+      - CAMPUS_SERVICE_ACCOUNT_TOKEN=${CAMPUS_SERVICE_ACCOUNT_TOKEN:-}
       - AUTO_SEED=${AUTO_SEED:-false}
     volumes:
       - backend_uploads_prod:/app/uploads

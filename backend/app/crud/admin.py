@@ -95,6 +95,7 @@ def get_unresolved_conflicts(
             sync_status=sub.sync_status,
             grade=sub.grade,
             version=sub.version,
+            conflict_payload=sub.conflict_payload,
             resolution_status=sub.resolution_status,
             resolved_by=sub.resolved_by,
             resolved_at=sub.resolved_at,
@@ -112,6 +113,8 @@ def get_submission_for_resolution(session: Session, submission_id: uuid.UUID) ->
     return session.exec(
         select(Submission)
         .where(col(Submission.id) == submission_id, col(Submission.is_deleted) == False)
+        .with_for_update(of=Submission)
+        .execution_options(populate_existing=True)
         .options(
             joinedload(getattr(Submission, "assignment")),
             joinedload(getattr(Submission, "student")),
@@ -134,6 +137,12 @@ def resolve_submission_conflict(
     if resolution_in.grade is not None:
         submission.grade = resolution_in.grade
 
+    if resolution_in.strategy == "accept_client" and submission.conflict_payload:
+        if resolution_in.content is None:
+            submission.content = submission.conflict_payload.get("content", "")
+        if "attachments" in submission.conflict_payload:
+            submission.attachments = submission.conflict_payload["attachments"]
+    submission.conflict_payload = None
     submission.sync_status = SyncStatus.synced
     submission.resolution_status = "resolved"
     submission.resolved_by = admin_user.id

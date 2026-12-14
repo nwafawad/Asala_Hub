@@ -2,7 +2,7 @@
 
 This is the working backlog for anyone (human or agent) picking up Asala Hub. Items are grouped by theme with stable IDs that other docs reference. When you fix one, delete it here and update [11-requirements-traceability.md](11-requirements-traceability.md).
 
-All items below were found by reading the code at commit `9f847e3` (14 Dec 2026). Items marked *(verify)* are strongly suggested by the code but were not reproduced against a running PostgreSQL stack.
+Updated 14 December 2026 after the [sync fixes](06-sync-engine.md). The [test inventory](10-testing.md) separates automated coverage from deployment checks.
 
 ## Where the project is
 
@@ -16,9 +16,9 @@ Ordered so that each step unblocks the next.
 
 ```mermaid
 flowchart LR
-    P0["Phase 0<br/>Stabilise the build<br/>D-1, D-2, T-1"] --> P1["Phase 1<br/>Fix data integrity in sync<br/>G-5, G-6, G-7, G-8, G-9"]
-    P1 --> P2["Phase 2<br/>Close security holes<br/>S-1…S-6"]
-    P2 --> P3["Phase 3<br/>Complete the loops<br/>G-2, G-4, G-12, FR 6.2 UI"]
+    P0["Migration rehearsal and CI<br/>D-2, T-1"] --> P1["Review legacy queues<br/>G-15"]
+    P1 --> P2["Account controls<br/>S-1, S-2, S-3, S-7…S-9"]
+    P2 --> P3["Cross-device reads and admin UI<br/>G-4, G-8, G-13, P-5"]
     P3 --> P4["Phase 4<br/>Prove the NFRs<br/>T-2…T-5"]
     P4 --> P5["Phase 5<br/>Campus mode + media<br/>G-3, M-1…M-3"]
 ```
@@ -27,33 +27,27 @@ flowchart LR
 
 | ID | Issue | Fix |
 | :--- | :--- | :--- |
-| D-1 | `backend/requirements.txt` is unpinned; a fresh install breaks 39/43 tests (SQLModel naive datetimes, SQLAlchemy 2.1 `psycopg` default) | Pin exact versions (`sqlmodel==0.0.24`, `sqlalchemy>=2.0,<2.1`, `fastapi<0.116` known good) or commit a lock file |
-| D-2 | No CI | GitHub Actions: backend pytest on Postgres service + `alembic upgrade head`; frontend `npm ci && npx tsc --noEmit && npm run lint && npm run build` |
+| D-2 | No CI | Run pytest with `ASALA_TEST_POSTGRES_URL` plus `npm ci`, `npm test`, TypeScript, lint and production build |
 | D-3 | `frontend/tsconfig.tsbuildinfo` is committed and changes on every type check | Remove from git, add to `.gitignore` |
 | D-4 | `pytest` and `httpx` are in runtime `requirements.txt` | Split into `requirements-dev.txt` |
 | D-5 | Python 3.11 is the target but nothing enforces it locally | Add `.python-version` / `pyproject.toml` |
 
 ## Sync and data integrity (G)
 
+The sync update addressed G-2, G-5 through G-7 and G-9 through G-12. Version 2 adds verified receipts, atomic account-specific storage, attachment transfer and conflict persistence. Offline credential checks and sync ownership address S-4 and S-6. The worker registration issues P-3 and P-4 and dependency compatibility issue D-1 are also addressed.
+
 | ID | Issue | Where | Fix |
 | :--- | :--- | :--- | :--- |
-| G-2 | Client polls `GET /assignments/my-submissions` (404). SSE endpoint exists but is unused, so grades never reach students automatically | `SyncContext.tsx`, `rehydrate.ts`, `useDashboardData.ts`, `routers/assignments.py` | Add `GET /assignments/my-submissions` (and an educator list endpoint for GradeBook) and/or consume the SSE stream with `EventSource` (cookie auth) |
-| G-3 | Campus push finds no rows (`synced_at` always set), forwards as the service user, env vars not wired | `campus_sync_service.py`, `sync_service.py`, Compose | Separate "applied locally" from "forwarded upstream" (e.g. `forwarded_at` column), forward with original `user_id`, add a service-account auth path, wire env vars, add cloud→campus pull |
-| G-4 | No server→client delta pull; devices only see others' changes via full REST rehydrate of courses/modules | `crud/sync.py:get_sync_delta` exists, unused | Expose `GET /sync?since=<server_sequence>` filtered by what the user may see |
-| G-5 | Two assignment models: `Assignment` table (REST, FK for submissions) vs `Module(content_type='assignment')` (UI and sync) | models, `CourseBuilder.tsx`, `sync_service.py` | Pick one. Simplest: make `Submission` reference `module.id` for module-assignments, or have sync create `Assignment` rows |
-| G-6 | Submission id is `sub-<assignmentId>` → same server UUID for every student; server does not check submission owner | `AssignmentWorkspace.tsx`, `sync_service.py` | Per-student id; enforce `student_id == caller` on edit |
-| G-7 *(verify)* | Submissions point at module ids; FK to `assignment.id` should fail on Postgres | as above | Resolved by G-5 |
-| G-8 | Student `COMPLETE_MODULE` (`entity_type='module'`) is rejected by the RBAC branch; progress never syncs | `ModuleViewerModal.tsx`, `sync_service.py` | New `module_progress` entity and table |
-| G-9 | `handleBatchSuccess` compares `entityType === 'Submission'`; logs use `'submission'`, so cached submissions stay `pending` | `SyncContext.tsx` | Case-insensitive compare |
-| G-10 | `failed` logs are terminal; no automatic re-queue | `SyncContext.tsx`, `SyncQueueView.tsx` | Retry policy per error class; "retry" action |
-| G-11 | Server sorts a batch by entity, not by client order | `sync_service.py` | Sort by `(entity, client order)` or keep input order within an entity |
-| G-12 | `GradeUpdate.feedback` and GradeBook feedback are never stored | `schemas/assignments.py`, models | Add `feedback` column + migration |
+| G-3 | The campus relay supports upstream push only | `campus_sync_service.py` | Test paired live deployments, reconcile historical rows, handle blocked actor groups and design cloud-to-campus pull |
+| G-4 | Clients poll full REST pages, including attachment data | `lib/rehydrate.ts` | Design an authorized delta feed safe under out-of-order commits. Consider fetching files on demand. |
+| G-8 | Completion is accepted as student activity but has no cross-device read model | `module_progress` | Materialize and return per-user progress |
 | G-13 | `quiz_attempt` and `cohort_enrollment` transactions are accepted but only logged; cohorts exist only on one device | sync, `CohortRoster.tsx` | Decide whether cohorts/quiz attempts are server entities; add tables |
 | G-14 | `client_timestamp` is not used for conflict decisions, unlike the SRS wording of LWW | `sync_service.py` | Either implement timestamp LWW for course/module edits or update the SRS to describe the version-based policy |
+| G-15 | Shared v7 work lacks reliable ownership | `frontend/src/lib/db.ts` | Preserve isolated originals. Design verified recovery for legacy devices and password resets. |
 
 ## Security (S)
 
-See the full table with fixes in [09-security.md](09-security.md#known-weaknesses-prioritised). Must-fix before any real users: **S-1** (public admin registration), **S-2** (student → educator switch), **S-3** (suspension not enforced), **S-4** (offline login without password check), **S-6** (no ownership checks on sync upserts), **S-8/S-9** (default secrets, wildcard CORS on Render).
+Before a pilot, review [account and deployment risks](09-security.md#known-weaknesses-prioritised), especially S-1 to S-3, S-7, S-8 and S-9.
 
 ## PWA and frontend (P)
 
@@ -61,8 +55,6 @@ See the full table with fixes in [09-security.md](09-security.md#known-weaknesse
 | :--- | :--- | :--- |
 | P-1 | Only 3 URLs pre-cached; first offline load after install depends on what was visited | Generate a precache manifest at build time (Serwist / Workbox `injectManifest`), keep custom fetch logic |
 | P-2 | Manifest only has a favicon; not installable on Android | Add 192/512 PNG and maskable icons |
-| P-3 | Background Sync tag never registered | Call `registration.sync.register('asala-bg-sync')` when enqueueing, where supported |
-| P-4 | SW registered twice | Keep one registration (`ServiceWorkerRegister`) |
 | P-5 | No admin UI for conflict resolution (FR 6.2) although the API exists | Add a Conflicts view to the admin console |
 | P-6 | No self-registration or "must change password" flow in the UI, though the API sets `must_change_password` | Add first-login password change |
 | P-7 | Role inferred from email substrings (S-5) | Use server role |
@@ -79,9 +71,9 @@ See the full table with fixes in [09-security.md](09-security.md#known-weaknesse
 
 | ID | Work |
 | :--- | :--- |
-| T-1 | Run backend tests on Postgres with migrations (catches G-7) |
-| T-2 | Contract tests that replay real frontend payloads through `/sync` |
-| T-3 | Frontend unit tests (Vitest + fake-indexeddb) for SyncContext, crypto, compress, mappers |
+| T-1 | Run the existing migrated PostgreSQL suite in CI and rehearse upgrades on representative copies |
+| T-2 | Replay captured client requests from all authoring and activity screens through the API in CI |
+| T-3 | Expand the Vitest client tests to cover browser compression and device-specific storage limits |
 | T-4 | Playwright offline E2E (submit offline → reconnect → server has it), with 15% loss via netem/Toxiproxy (NFR 6) |
 | T-5 | k6/Locust 500 concurrent `/sync` (NFR 5); bundle size budget (NFR 4); RTL switch timing (NFR 3); memory profile (NFR 2, 256 MB client) |
 

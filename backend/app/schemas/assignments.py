@@ -33,7 +33,7 @@ class AssignmentRead(BaseModel):
     course_id: uuid.UUID
     title: str
     description: str
-    due_date: datetime
+    due_date: Optional[datetime]
     created_at: datetime
     updated_at: datetime
 
@@ -45,6 +45,7 @@ class GradeUpdate(BaseModel):
     Schema for assigning or updating a grade on a submission.
     """
     grade: float = Field(..., ge=0.0, le=100.0, description="Grade percentage value (0.0 to 100.0)")
+    version: int = Field(default=1, ge=1, description="Reviewed submission version")
     feedback: Optional[str] = Field(default=None, max_length=2000, description="Optional educator feedback")
 
 
@@ -59,6 +60,10 @@ class SubmissionRead(BaseModel):
     submitted_at: datetime
     sync_status: SyncStatus
     grade: Optional[float] = None
+    feedback: Optional[str] = None
+    attachments: Optional[list[dict]] = None
+    student_name: Optional[str] = None
+    assignment_title: Optional[str] = None
     version: int
     is_deleted: bool
     created_at: datetime

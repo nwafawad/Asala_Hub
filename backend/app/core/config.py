@@ -45,7 +45,7 @@ class Settings(BaseSettings):
 
     # Campus Node Deployment Configurations
     CAMPUS_MODE: bool = False
-    CLOUD_SYNC_ENDPOINT: str = "http://localhost:8000/sync"
+    CLOUD_SYNC_ENDPOINT: str = "http://localhost:8000/sync/campus"
     CAMPUS_SERVICE_ACCOUNT_TOKEN: str = ""
     CAMPUS_SYNC_INTERVAL_SECONDS: int = 30
     CAMPUS_SYNC_BATCH_SIZE: int = 50

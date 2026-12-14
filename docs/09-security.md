@@ -16,7 +16,7 @@ Devices are shared, may be lost, and are often offline for days. Networks are ho
 | Transport | HttpOnly cookies `access_token` and `refresh_token` (`SameSite=lax`, `Secure` in production) **and** returned in the JSON body |
 | Rotation | Every refresh revokes the presented token and issues a new pair. Reusing a revoked token logs a security alert (but does not revoke the family) |
 | Logout / force logout | Revoke one token / all of a user's tokens |
-| Suspension | Login returns 403; existing sessions revoked; already-issued access tokens stay valid until expiry (≤15 min) because `get_current_user` does not check status |
+| Suspension | Login rejects suspended accounts. The sync processor also checks the active account before processing. Other routes using only `get_current_user` still have the access-token expiry window (S-3). |
 
 ### Online login and token rotation
 
@@ -32,10 +32,10 @@ sequenceDiagram
     A->>DB: insert RefreshToken(sha256)
     A-->>B: {access, refresh} + Set-Cookie x2
     B->>A: GET /auth/me (Bearer)
-    B->>B: userSession.token = AES-GCM(access), Web Storage = access
+    B->>B: Encrypt access token and verifier, keep live tokens in memory
     Note over B,A: ...15 minutes later...
     B->>A: GET /courses/ → 401
-    B->>A: POST /auth/refresh (cookie) [single-flight, queued requests wait]
+    B->>A: POST /auth/refresh with the session refresh token
     A->>DB: revoke old, insert new
     A-->>B: new pair + cookies
     B->>A: retry original request
@@ -47,10 +47,10 @@ sequenceDiagram
 | :--- | :---: | :---: | :---: |
 | Read courses, modules, assignments | ✓ | ✓ | ✓ |
 | Create/edit/delete own courses, modules, assignments (REST) | | ✓ (owner) | |
-| Course/module/assignment upsert via `/sync` | | ✓ (no owner check) | ✓ |
-| Create/edit own submission via `/sync` | ✓ | ✓ | ✓ |
+| Course/module/assignment upsert via `/sync` | | ✓ (owner) | ✓ |
+| Create/edit own submission via `/sync` | ✓ | | |
 | Grade via REST | | ✓ (owner) | |
-| Grade via `/sync` | | ✓ (any submission) | |
+| Grade via `/sync` | | ✓ (owner, reviewed version) | |
 | `/admin/*` | | | ✓ |
 | `/admin/consent/guardian-notify` | | ✓ | |
 
@@ -61,15 +61,17 @@ Guards: `backend/app/core/dependencies.py`. Ownership helpers in `routers/module
 | Element | Implementation | File |
 | :--- | :--- | :--- |
 | Key derivation | PBKDF2-SHA256, 310,000 iterations, salt = constant `AsalaHub_Salt_v2_2026_Intranet_Sec` + `:` + lower-cased email; AES-GCM 256, non-extractable, kept in a module variable, zeroed on logout | `frontend/src/lib/crypto.ts` |
-| What is encrypted | The session token in `db.userSession` and submission/draft `content` in `db.cachedSubmissions` (`enc:<iv>:<ct>`, 12-byte random IV) | `AuthContext.tsx`, `AssignmentWorkspace.tsx`, `useAssignmentDraft.ts` |
-| What is **not** encrypted | `transactionLogs.payload` (including submission text and grades), `cachedModules`, `cachedCourses`, `users`, cohorts, and the **plain access token** in `localStorage`/`sessionStorage` | |
+| Encrypted at rest | Session token, offline verifier, transaction payloads, submission snapshots including files, grades, history and remote conflict text | `AuthContext.tsx`, `lib/offline.ts` |
+| Visible database fields | Lookup and delivery metadata, course and module caches, user profiles, cohorts and PIN. Older v7 shared data stays isolated in the original store. | `lib/db.ts` |
 | Re-auth | Idle timer (educator 30 min, student 60 min) opens `ReAuthModal`; unlock with a 4-digit PIN (stored in plain text in `userSession.pinCode`) or the password (validated by trying to decrypt the token) | `useIdleTimer.ts`, `ReAuthModal.tsx` |
 | XSS | Educator HTML passed through DOMPurify (`lib/sanitize.ts`); no CSP header is set | |
-| Logout purge | Clears `asala_*` keys from both storages, the session row, cached data and synced logs | `AuthContext.tsx` |
+| Logout | Clears the active session and key, aborts requests and closes the account store. Encrypted pending work stays available to its owner. | `AuthContext.tsx` |
 
 ### Offline login
 
-When the API is unreachable, `login()` looks up the email in `db.users` and, if found, creates a session with a synthetic `offline-token-<timestamp>`. **The password is not verified against anything**: it only derives the AES key, so with a wrong password the user gets in but encrypted drafts show `[DECRYPTION FAILED - SECURE DATA LOCKED]`. Any person holding the device and knowing a previously used email can browse cached courses and write new (unencrypted) log rows under that identity. Sync then refuses to run with an offline token until the user logs in online. A proper fix stores a password verifier (for example an encrypted known plaintext) at online login and checks it offline.
+An online login creates a verifier by encrypting the authenticated UUID under the password-derived key. Offline login must decrypt it to the matching UUID. Accounts without a verifier must first sign in online. A page reload requires the password, and the opt-in remember setting only saves the email. An offline session can queue changes until an online login succeeds. Protect unsent work before resetting passwords because the encryption key depends on the password.
+
+The PWA keeps live tokens in memory. A late refresh cannot attach a previous account’s token to a new session. `/sync` checks the supplied actor and the browser pins read requests with `X-Asala-Actor`. The service worker excludes API responses from shared caches. Campus relay uses a separate backend secret and retains the original actor’s permissions.
 
 ## HTTP hardening
 
@@ -85,11 +87,9 @@ Security headers on every response (`core/middleware.py`): `X-Frame-Options: DEN
 | :--- | :--- | :--- | :--- | :--- |
 | S-1 | Critical | Public `POST /auth/register` accepts `role: "admin"` (or educator) | `schemas/auth.py`, `crud/user.py` | Force `student` on public registration or disable it; admins provision accounts |
 | S-2 | High | `POST /auth/switch-role` lets any student become an educator | `routers/auth.py` | Remove, or restrict to admins / users with multiple granted roles |
-| S-3 | High | Suspended users keep working until access token expiry; `get_current_user` ignores `status` | `core/dependencies.py` | Check `status` in `get_current_user` |
-| S-4 | High | Offline login does not verify the password | `context/AuthContext.tsx` | Store and check a verifier |
+| S-3 | High | Some non-sync routes still accept a suspended user’s unexpired access token | `core/dependencies.py` | Check account status for all protected routes |
 | S-5 | Medium | UI role inferred from email substrings (`educator`, `prof`, `teacher`) and session role rewritten | `lib/utils.ts`, `lib/db.ts` | Use the server role only |
-| S-6 | Medium | `/sync` course/module upserts do not check course ownership; any educator can overwrite another's course or module by id; grade writes via sync ignore course ownership | `services/sync_service.py` | Reuse ownership checks from the REST routers |
-| S-7 | Medium | Plain access token in Web Storage, PIN in plain text, logs unencrypted, static salt prefix | client | Keep tokens in memory + cookie only; encrypt log payloads; hash the PIN |
+| S-7 | Medium | The quick PIN and several local caches remain readable and the salt prefix is fixed | client | Protect PIN storage and review remaining cached fields |
 | S-8 | Medium | Default secrets in Compose (`asala_hub_dev_secret_key_...`, `asala_hub_prod_secret_key_...`), default DB password, seeded admin password in docs | Compose, README | Fail fast at startup in production if defaults are detected |
 | S-9 | Medium | `render.yaml` sets `ALLOWED_HOSTS="*"` → any HTTPS origin may make credentialed CORS requests | `render.yaml`, `core/middleware.py` | Exact origins only |
 | S-10 | Low | Refresh-token reuse only logs; no family revocation | `services/auth_service.py` | Revoke all user tokens on reuse |

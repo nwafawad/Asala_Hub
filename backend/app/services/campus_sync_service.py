@@ -3,7 +3,7 @@ Campus Sync Service.
 
 Manages scheduled background synchronization of on-campus PostgreSQL transaction logs
 to the central cloud deployment endpoint, featuring exponential backoff retries,
-service-account JWT authentication, and bulk database reconciliation.
+explicit service authentication, and bulk database reconciliation.
 """
 
 from __future__ import annotations
@@ -19,8 +19,7 @@ from sqlmodel import Session, select, update, col
 
 from app.core.config import settings
 from app.core.database import get_session
-from app.core.security import create_access_token
-from app.models import TransactionLog, UserRole
+from app.models import TransactionLog
 from app.models.base import get_naive_utc_now
 from app.schemas.sync import (
     SyncBatchRequest,
@@ -41,8 +40,8 @@ def get_unsynced_transaction_logs(
         session.exec(
             select(TransactionLog)
             .where(col(TransactionLog.synced_at) == None)
-            .order_by(col(TransactionLog.created_at).asc())
-            .limit(limit)
+            .order_by(col(TransactionLog.server_sequence).asc(), col(TransactionLog.created_at).asc())
+            .limit(min(limit, 50))
         ).all()
     )
 
@@ -53,34 +52,41 @@ def build_sync_batch_request(logs: List[TransactionLog]) -> SyncBatchRequest:
     """
     transactions: List[SyncTransactionIn] = []
     for log in logs:
-        action = "UPDATE"
-        if isinstance(log.payload, dict) and "action" in log.payload:
-            action = str(log.payload["action"])
+        if log.user_id != logs[0].user_id:
+            break  # Forward one consecutive actor group at a time.
 
         tx_in = SyncTransactionIn(
             transaction_id=log.id,
             entity_type=log.entity_type,
             entity_id=log.entity_id,
-            action=action,
+            action=log.action,
             payload=log.payload,
             client_timestamp=log.client_timestamp,
             schema_version=log.schema_version,
         )
         transactions.append(tx_in)
 
-    return SyncBatchRequest(transactions=transactions)
+    return SyncBatchRequest(actor_id=logs[0].user_id if logs else None, transactions=transactions)
 
 
 def get_effective_service_token() -> str:
     """
-    Get configured campus service account token or generate a service account JWT.
+    Use only an explicitly provisioned relay credential.
     """
-    if settings.CAMPUS_SERVICE_ACCOUNT_TOKEN and settings.CAMPUS_SERVICE_ACCOUNT_TOKEN.strip():
-        return settings.CAMPUS_SERVICE_ACCOUNT_TOKEN.strip()
+    return settings.CAMPUS_SERVICE_ACCOUNT_TOKEN.strip()
 
-    # Fallback default service account UUID
-    service_user_id = uuid.UUID("00000000-0000-0000-0000-000000000001")
-    return create_access_token(subject=service_user_id, role=UserRole.admin.value)
+
+def confirmed_ids(batch: SyncBatchRequest, response: SyncBatchResponse) -> List[uuid.UUID]:
+    accepted = []
+    for tx in batch.transactions:
+        matches = [r for r in response.results if r.transaction_id == tx.transaction_id]
+        if len(matches) != 1 or matches[0].status != "accepted" or (matches[0].server_sequence or 0) <= 0:
+            continue
+        if tx.entity_type == "submission" and tx.payload.get("attachments"):
+            if matches[0].attachment_refs != [a.get("sha256") for a in tx.payload["attachments"]]:
+                continue
+        accepted.append(tx.transaction_id)
+    return accepted
 
 
 def mark_logs_as_synced(session: Session, log_ids: List[uuid.UUID], logs_objs: Optional[List[TransactionLog]] = None) -> None:
@@ -117,6 +123,8 @@ def push_campus_batch_to_cloud(
 
     batch_request = build_sync_batch_request(logs)
     token = get_effective_service_token()
+    if not token:
+        return 0
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
@@ -140,11 +148,7 @@ def push_campus_batch_to_cloud(
 
                 if response.status_code == 200:
                     batch_response = SyncBatchResponse.model_validate(response.json())
-                    accepted_ids = [
-                        res.transaction_id
-                        for res in batch_response.results
-                        if res.status == "accepted"
-                    ]
+                    accepted_ids = confirmed_ids(batch_request, batch_response)
 
                     if accepted_ids:
                         mark_logs_as_synced(session, accepted_ids, logs_objs=logs)
@@ -152,15 +156,15 @@ def push_campus_batch_to_cloud(
                     logger.info(
                         f"Campus sync batch push success: {batch_response.synced_count} accepted, {batch_response.error_count} errors"
                     )
-                    return batch_response.synced_count
+                    return len(accepted_ids)
 
                 logger.warning(
-                    f"Campus sync HTTP {response.status_code} on attempt {attempt}/{max_retries}: {response.text}"
+                    f"Campus sync HTTP {response.status_code} on attempt {attempt}/{max_retries}"
                 )
 
-            except (httpx.RequestError, Exception) as e:
+            except Exception as e:
                 logger.warning(
-                    f"Campus sync connection error on attempt {attempt}/{max_retries}: {e}"
+                    f"Campus sync connection error on attempt {attempt}/{max_retries}: {type(e).__name__}"
                 )
 
             if attempt < max_retries:
@@ -186,6 +190,8 @@ async def push_campus_batch_to_cloud_async(
 
     batch_request = build_sync_batch_request(logs)
     token = get_effective_service_token()
+    if not token:
+        return 0
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
@@ -209,11 +215,7 @@ async def push_campus_batch_to_cloud_async(
 
                 if response.status_code == 200:
                     batch_response = SyncBatchResponse.model_validate(response.json())
-                    accepted_ids = [
-                        res.transaction_id
-                        for res in batch_response.results
-                        if res.status == "accepted"
-                    ]
+                    accepted_ids = confirmed_ids(batch_request, batch_response)
 
                     if accepted_ids:
                         mark_logs_as_synced(session, accepted_ids, logs_objs=logs)
@@ -221,15 +223,15 @@ async def push_campus_batch_to_cloud_async(
                     logger.info(
                         f"Campus sync batch push success: {batch_response.synced_count} accepted, {batch_response.error_count} errors"
                     )
-                    return batch_response.synced_count
+                    return len(accepted_ids)
 
                 logger.warning(
-                    f"Campus sync HTTP {response.status_code} on attempt {attempt}/{max_retries}: {response.text}"
+                    f"Campus sync HTTP {response.status_code} on attempt {attempt}/{max_retries}"
                 )
 
-            except (httpx.RequestError, Exception) as e:
+            except Exception as e:
                 logger.warning(
-                    f"Campus sync connection error on attempt {attempt}/{max_retries}: {e}"
+                    f"Campus sync connection error on attempt {attempt}/{max_retries}: {type(e).__name__}"
                 )
 
             if attempt < max_retries:
@@ -265,7 +267,7 @@ async def run_campus_sync_loop(stop_event: Optional[asyncio.Event] = None) -> No
                     finally:
                         session.close()
                 except Exception as exc:
-                    logger.error(f"Unexpected error in campus sync loop: {exc}")
+                    logger.error(f"Unexpected error in campus sync loop: {type(exc).__name__}")
 
             try:
                 await asyncio.sleep(settings.CAMPUS_SYNC_INTERVAL_SECONDS)

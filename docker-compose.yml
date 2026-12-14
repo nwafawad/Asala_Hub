@@ -35,6 +35,8 @@ services:
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-asala_hub_dev_secret_key_129384729384}
       - ENVIRONMENT=${ENVIRONMENT:-development}
       - CAMPUS_MODE=${CAMPUS_MODE:-false}
+      - CLOUD_SYNC_ENDPOINT=${CLOUD_SYNC_ENDPOINT:-http://localhost:8000/sync/campus}
+      - CAMPUS_SERVICE_ACCOUNT_TOKEN=${CAMPUS_SERVICE_ACCOUNT_TOKEN:-}
       - AUTO_SEED=${AUTO_SEED:-false}
     healthcheck:
       test: [ "CMD", "curl", "-f", "http://localhost:8000/healthz" ]

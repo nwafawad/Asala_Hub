@@ -1,11 +1,10 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { sanitizeHtml } from '@/lib/sanitize';
-import { db, seedInitialMockData, type AttachmentFile, type DraftSnapshot } from '@/lib/db';
-import { compressPayload, decompressPayload } from '@/lib/compress';
-import { generateUUID } from '@/lib/uuid';
-import { encryptText, decryptText } from '@/lib/crypto';
+import { db, type AttachmentFile, type DraftSnapshot, type CachedSubmission } from '@/lib/db';
+import { openSubmission, queueSubmission, saveDraft, submissionId, unseal } from '@/lib/offline';
+import { ASALA_STORAGE_UPDATED_EVENT } from '@/lib/events';
 import { useI18n } from '@/context/I18nContext';
 import { useSync } from '@/context/SyncContext';
 import { useOverlay } from '@/context/OverlayContext';
@@ -44,10 +43,10 @@ import {
 
 interface AssignmentWorkspaceProps {
   onBack?: () => void;
-  assignmentId?: string;
+  assignmentId: string;
 }
 
-export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack, assignmentId = 'assign-2' }) => {
+export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack, assignmentId }) => {
   const { t, language } = useI18n();
   const isRtl = language === 'ar';
   const { isOnline } = useSync();
@@ -70,7 +69,22 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
   const [attachments, setAttachments] = useState<AttachmentFile[]>([]);
   const [draftHistory, setDraftHistory] = useState<DraftSnapshot[]>([]);
   const [conflictDrafts, setConflictDrafts] = useState<DraftSnapshot[]>([]);
-  const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
+  const [delivery, setDelivery] = useState<CachedSubmission['syncStatus']>('draft');
+  const [submitting, setSubmitting] = useState(false);
+  const [reading, setReading] = useState(0);
+  const [ready, setReady] = useState(false);
+  const isSubmitted = delivery === 'synced';
+  const editingDisabled = !ready || submitting || delivery === 'pending';
+  const deliveryLabel = isSubmitted ? t.syncStatus.submitted : delivery === 'pending'
+    ? t.syncStatus.queued : delivery === 'failed' ? t.syncStatus.failed : t.syncStatus.draft;
+  const record = useRef<{ id: string; version: number }>({ id: '', version: 1 });
+  const revision = useRef(0);
+  const dirty = useRef(false);
+  const edited = () => {
+    revision.current++;
+    dirty.current = true;
+    setDelivery('draft');
+  };
   const [isHistoryOpen, setIsHistoryOpen] = useState<boolean>(false);
   const [gradeData, setGradeData] = useState<{
     score?: number;
@@ -81,100 +95,66 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
   } | null>(null);
 
   // Live autosave state
-  const [saveStatus, setSaveStatus] = useState<'saving' | 'saved'>('saved');
+  const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'failed'>('saved');
   const [secondsAgo, setSecondsAgo] = useState<number>(0);
   const [isDraggingFile, setIsDraggingFile] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const isFirstRender = useRef<boolean>(true);
+
   // Bug #5: stable ref always holding the latest draftHistory — avoids stale closure in the autosave timeout
   const draftHistoryRef = useRef<DraftSnapshot[]>([]);
 
-  // Load existing draft & history from IndexedDB strictly scoped by assignmentId
   useEffect(() => {
-    isFirstRender.current = true;
-    async function loadDraft() {
-      await seedInitialMockData();
+    const store = db;
+    let cancelled = false;
+    let loaded = false;
+    dirty.current = false;
+    setReady(false);
 
-      // Attempt to load associated module/assignment info
-      const modules = await db.cachedModules.toArray();
-      const matchModule = modules.find(
-        m => m.assignmentId === assignmentId || m.id === assignmentId
-      );
-      if (matchModule) {
-        const courses = await db.cachedCourses.toArray();
-        const parentCourse = courses.find(c => c.id === matchModule.courseId);
-        setAssignmentInfo({
-          title: matchModule.title,
-          courseCode: parentCourse?.code || 'COURSE',
-          points: matchModule.points || 100,
-          dueDate: matchModule.dueDate || '',
-        });
+    async function load() {
+      if (!user || store.ownerId !== user.id) return;
+      const module = await store.cachedModules.get(assignmentId);
+      const course = module && await store.cachedCourses.get(module.courseId);
+      const row = await store.cachedSubmissions.where('assignmentId').equals(assignmentId).first();
+      const existing = row && await openSubmission(row);
+      const id = existing?.id ?? await submissionId(user.id, assignmentId);
+      const server = existing?.encryptedConflict ? await unseal<string>(existing.encryptedConflict) : null;
+      if (cancelled || store !== db) return;
+      if (!dirty.current) record.current = { id, version: existing?.version ?? 1 };
+      if (module) setAssignmentInfo({ title: module.title, courseCode: course?.code ?? 'COURSE',
+        points: module.points ?? 100, dueDate: module.dueDate ?? '' });
+      if (!dirty.current) {
+        setDelivery(existing?.syncStatus ?? 'draft');
+        if (!loaded || existing?.syncStatus === 'synced') {
+          setContent(existing?.content ?? '');
+          setAttachments(existing?.attachments ?? []);
+          setDraftHistory(existing?.draftHistory ?? []);
+        }
       }
-
-      const existing = await db.cachedSubmissions
-        .where('assignmentId')
-        .equals(assignmentId)
-        .first();
-
-      if (existing) {
-        let decompressed = '';
-        if (existing.content) {
-          const decrypted = await decryptText(existing.content);
-          decompressed = decompressPayload(decrypted);
-        }
-        setContent(decompressed);
-        setAttachments(existing.attachments || []);
-        if (existing.score !== undefined && existing.score !== null) {
-          setGradeData({
-            score: existing.score,
-            maxScore: existing.maxScore || 100,
-            feedback: existing.feedback,
-            gradeStatus: existing.gradeStatus || 'graded',
-            gradedAt: existing.gradedAt,
-          });
-        } else {
-          setGradeData(null);
-        }
-        if (existing.syncStatus === 'pending' || existing.syncStatus === 'synced') {
-          setIsSubmitted(true);
-        }
-        if (existing.deviceConflictDrafts) setConflictDrafts(existing.deviceConflictDrafts);
-        if (existing.draftHistory && existing.draftHistory.length > 0) {
-          setDraftHistory(existing.draftHistory);
-        }
-      } else {
-        setAttachments([]);
-        setDraftHistory([]);
-        setGradeData(null);
+      setGradeData(existing?.score == null ? null : existing);
+      if (server === null) setConflictDrafts([]);
+      else {
+        setConflictDrafts([{ id: 'server', timestamp: new Date().toISOString(), content: server,
+          wordCount: server.split(/\s+/).length, sizeKb: server.length / 1024, isServerConflict: true }]);
       }
+      loaded = true;
+      setReady(true);
     }
-    loadDraft();
-
-    const handleVersionConflict = (evt: Event) => {
-      const customEvt = evt as CustomEvent;
-      const serverText =
-        customEvt.detail?.serverError ||
-        '# Server Version (Instructor Updated)\n\nThis content was updated on the server/another device.';
-      
-      const serverSnapshot: DraftSnapshot = {
-        id: `server-conflict-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        content: serverText,
-        wordCount: serverText.trim().split(/\s+/).length,
-        sizeKb: +(serverText.length / 1024).toFixed(2),
-        isServerConflict: true,
-        label: '⚠️ Server Version (Instructor Updated)',
-      };
-
-      setDraftHistory(prev => [serverSnapshot, ...prev]);
-      setIsHistoryOpen(true);
+    const refresh = () => { load().catch(() => { if (!cancelled) setSaveStatus('failed'); }); };
+    const conflict = (event: Event) => {
+      if ((event as CustomEvent).detail?.entityId === record.current.id) refresh();
     };
-
-    window.addEventListener('asala:version-conflict', handleVersionConflict);
-    return () => window.removeEventListener('asala:version-conflict', handleVersionConflict);
-  }, [assignmentId]);
+    refresh();
+    window.addEventListener(ASALA_STORAGE_UPDATED_EVENT, refresh);
+    window.addEventListener('asala:version-conflict', conflict);
+    return () => {
+      cancelled = true;
+      revision.current++;
+      window.removeEventListener(ASALA_STORAGE_UPDATED_EVENT, refresh);
+      window.removeEventListener('asala:version-conflict', conflict);
+    };
+  }, [assignmentId, user]);
 
   // Live Autosave relative time ticker (updates secondsAgo every second)
   useEffect(() => {
@@ -193,11 +173,9 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
 
   // Debounced 1.5s Auto-Save into Dexie IndexedDB with Draft History snapshots
   useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
-    }
-
+    if (!ready || !dirty.current || submitting) return;
+    const store = db;
+    const atEdit = revision.current;
     setSaveStatus('saving');
 
     const timer = setTimeout(async () => {
@@ -229,21 +207,12 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
             ]
           : latestSnaps.slice(0, 10);
 
-        const compressed = compressPayload(content);
-        const encryptedContent = await encryptText(compressed);
-
-        const targetSubId = `sub-${assignmentId}`;
-        await db.cachedSubmissions.put({
-          id: targetSubId,
-          assignmentId: assignmentId,
-          assignmentTitle: assignmentInfo.title,
-          studentName: user?.fullName || 'Asala Student',
-          content: encryptedContent,
-          attachments,
-          submittedAt: now.toISOString(),
-          syncStatus: 'pending',
-          draftHistory: updatedHistory,
-        });
+        await saveDraft(store, {
+          ...record.current, assignmentId, assignmentTitle: assignmentInfo.title,
+          studentName: user?.fullName ?? '', content, attachments,
+          submittedAt: now.toISOString(), syncStatus: 'draft', draftHistory: updatedHistory,
+        }, () => atEdit === revision.current && dirty.current);
+        if (atEdit !== revision.current) return;
 
         if (shouldSnapshot) {
           setDraftHistory(updatedHistory);
@@ -251,17 +220,17 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
         setSaveStatus('saved');
         setSecondsAgo(0);
       } catch (err) {
-        console.error('Error auto-saving draft to IndexedDB:', err);
+        if (atEdit === revision.current) setSaveStatus('failed');
       }
     }, 1500);
 
     return () => clearTimeout(timer);
-  }, [content, attachments, user]);
+  }, [content, attachments, user, ready, submitting, assignmentId, assignmentInfo.title, delivery]);
 
   // Format insertion helper for rich-text markdown toolbar
   const insertFormatting = (prefix: string, suffix: string = '') => {
     const textarea = textareaRef.current;
-    if (!textarea) return;
+    if (!textarea || editingDisabled) return;
 
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
@@ -270,6 +239,7 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
 
     const newContent =
       content.substring(0, start) + replacement + content.substring(end);
+    edited();
     setContent(newContent);
 
     setTimeout(() => {
@@ -283,21 +253,18 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
 
   // Helper to process uploaded file objects
   const processFiles = (files: File[]) => {
-    files.forEach(file => {
-      const reader = new FileReader();
-      reader.onload = evt => {
-        const arrayBuffer = evt.target?.result as ArrayBuffer;
-        const newAttachment: AttachmentFile = {
-          name: file.name,
-          size: file.size,
-          type: file.type,
-          arrayBuffer,
-        };
-        setAttachments(prev => [...prev, newAttachment]);
-        showToast('File Attached Offline', 'info', `${file.name} saved to IndexedDB.`);
-      };
-      reader.readAsArrayBuffer(file);
-    });
+    if (editingDisabled || reading) return;
+    if (attachments.length + files.length > 20 ||
+        [...attachments, ...files].reduce((n, f) => n + f.size, 0) > 10 * 1024 * 1024) {
+      showToast(t.syncStatus.files, 'warning');
+      return;
+    }
+    setReading(n => n + 1);
+    Promise.all(files.map(async file => ({ name: file.name, size: file.size, type: file.type,
+      arrayBuffer: await file.arrayBuffer() }))).then(next => {
+      edited();
+      setAttachments(prev => [...prev, ...next]);
+    }).catch(() => showToast(t.syncStatus.saveFailed, 'error')).finally(() => setReading(n => n - 1));
   };
 
   // Handle File Uploads
@@ -310,74 +277,44 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
 
   // Handle Attachment Removal
   const handleRemoveAttachment = (indexToRemove: number) => {
+    if (editingDisabled) return;
     const removedFile = attachments[indexToRemove];
+    edited();
     setAttachments(prev => prev.filter((_, idx) => idx !== indexToRemove));
     showToast('Attachment Removed', 'info', `${removedFile?.name || 'File'} removed from draft.`);
   };
 
-  // Submit Assignment Action — Always Enabled regardless of connectivity
   const handleSubmit = async () => {
-    setIsSubmitted(true);
+    if (editingDisabled || isSubmitted || !user || reading || db.ownerId !== user.id) return;
+    const atSubmit = ++revision.current;
+    dirty.current = false;
+    setSubmitting(true);
     try {
-      const nowIso = new Date().toISOString();
-      const submissionId = `sub-${assignmentId}`;
-      const offlineUuid = generateUUID();
-
-      // 1. Package submission into IndexedDB Transaction Log Queue
-      await db.transactionLogs.add({
-        offlineId: offlineUuid,
-        action: 'CREATE_SUBMISSION',
-        entityType: 'submission',
-        entityId: submissionId,
-        payload: {
-          assignment_id: assignmentId,
-          content,
-          submitted_at: nowIso,
-          attachments: attachments.map(a => ({ name: a.name, size: a.size, type: a.type })),
-        },
-        timestamp: nowIso,
-        status: 'pending',
-        retryCount: 0,
+      await queueSubmission(db, {
+        ...record.current, assignmentId, assignmentTitle: assignmentInfo.title, studentName: user.fullName,
+        content, attachments, draftHistory, submittedAt: new Date().toISOString(), syncStatus: 'pending',
       });
-
-      // 2. Put submission record in IndexedDB cachedSubmissions
-      // (merge onto the existing autosaved draft record so draftHistory/deviceConflictDrafts survive submission)
-      const existingRecord = await db.cachedSubmissions.get(submissionId);
-      await db.cachedSubmissions.put({
-        ...existingRecord,
-        id: submissionId,
-        assignmentId,
-        assignmentTitle: assignmentInfo.title,
-        studentName: user?.fullName || 'Student',
-        content,
-        attachments,
-        submittedAt: nowIso,
-        syncStatus: 'pending',
-        conflictStatus: 'none',
-      });
-
-      // 3. Trigger network-aware toasts
-      if (!isOnline || (typeof window !== 'undefined' && !navigator.onLine)) {
-        showToast(
-          t.assignmentPage.submittedOfflineState,
-          'warning',
-          t.assignmentPage.offlineToast
-        );
-      } else {
-        showToast(
-          t.assignmentPage.submittedOnlineState,
-          'success',
-          t.assignmentPage.onlineToast
-        );
+      if (revision.current === atSubmit) {
+        setDelivery('pending');
+        setSaveStatus('saved');
+        setConflictDrafts([]);
       }
-    } catch (err) {
-      console.error('Submission error:', err);
-      showToast('Submission Buffered', 'info', 'Saved locally to IndexedDB queue.');
+      showToast(t.syncStatus.queued, 'info');
+    } catch {
+      if (revision.current === atSubmit) {
+        dirty.current = true;
+        setSaveStatus('failed');
+      }
+      showToast(t.syncStatus.saveFailed, 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   // Restore previous draft version from snapshot history
   const handleRestoreVersion = (snapshot: DraftSnapshot) => {
+    if (editingDisabled) return;
+    edited();
     setContent(snapshot.content);
     showToast(
       t.assignmentPage.versionRestored,
@@ -443,9 +380,7 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
           label={
             gradeData?.score !== undefined
               ? `Graded (${gradeData.score}/${gradeData.maxScore || 100})`
-              : isSubmitted
-              ? 'Submitted (Pending Educator Review)'
-              : 'Drafting Offline'
+              : deliveryLabel
           }
           variant={gradeData?.score !== undefined ? 'success' : isSubmitted ? 'info' : 'warning'}
         />
@@ -459,12 +394,8 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
               {assignmentInfo.courseCode}
             </span>
             <InfoTooltip
-              title={isOnline ? 'Online Intranet Sync' : 'Offline Mode'}
-              content={
-                isOnline
-                  ? 'Connected to central server. Workspace submission drafts auto-sync in real-time.'
-                  : 'Working offline. Your workspace drafts are saved locally in IndexedDB until reconnected.'
-              }
+              title={deliveryLabel}
+              content={isOnline ? t.syncStatus.draftHelp : t.syncStatus.offlineHelp}
               position="bottom"
             />
           </div>
@@ -513,15 +444,12 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
             <div className="flex items-center gap-2">
               <GitMerge className="w-5 h-5 text-amber-600 dark:text-amber-400" />
               <h3 className="text-sm font-bold text-foreground">
-                Multi-Device Draft Conflict Detected
+                {t.syncStatus.conflict}
               </h3>
             </div>
-            <span className="text-xs font-mono text-amber-600 dark:text-amber-400 font-semibold">
-              Server Sequence #104
-            </span>
           </div>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Edits from another offline device were received for this assignment. Review the side-by-side comparison below and choose which draft to keep.
+            {t.syncStatus.choose}
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -529,21 +457,21 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
             <div className="p-4 rounded-xl bg-card border border-border flex flex-col justify-between gap-3">
               <div className="flex flex-col gap-1">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
-                  This Device (Current Active Draft)
+                  {t.syncStatus.local}
                 </span>
-                <p className="text-xs font-mono text-foreground line-clamp-3 bg-muted/30 p-2.5 rounded-lg border border-border">
+                <p className="text-xs font-mono text-foreground whitespace-pre-wrap max-h-48 overflow-auto bg-muted/30 p-2.5 rounded-lg border border-border">
                   {content}
                 </p>
               </div>
               <button
                 onClick={() => {
+                  edited();
                   setConflictDrafts([]);
-                  showToast('Conflict Resolved', 'success', 'Kept current local device draft.');
                 }}
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
               >
                 <Check className="w-4 h-4" />
-                <span>Keep Current Local Draft</span>
+                <span>{t.syncStatus.keep}</span>
               </button>
             </div>
 
@@ -551,22 +479,22 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
             <div className="p-4 rounded-xl bg-card border border-border flex flex-col justify-between gap-3">
               <div className="flex flex-col gap-1">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                  Remote Device Draft (Synced via Intranet)
+                  {t.syncStatus.serverCopy}
                 </span>
-                <p className="text-xs font-mono text-foreground line-clamp-3 bg-muted/30 p-2.5 rounded-lg border border-border">
-                  {conflictDrafts[0]?.content || 'Remote draft content...'}
+                <p className="text-xs font-mono text-foreground whitespace-pre-wrap max-h-48 overflow-auto bg-muted/30 p-2.5 rounded-lg border border-border">
+                  {conflictDrafts[0].content}
                 </p>
               </div>
               <button
                 onClick={() => {
-                  if (conflictDrafts[0]?.content) setContent(conflictDrafts[0].content);
+                  edited();
+                  setContent(conflictDrafts[0]?.content ?? '');
                   setConflictDrafts([]);
-                  showToast('Conflict Resolved', 'success', 'Applied remote device draft.');
                 }}
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-muted text-foreground border border-border text-xs font-semibold hover:bg-muted/80 transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4 text-primary" />
-                <span>Adopt Remote Device Draft</span>
+                <span>{t.syncStatus.adopt}</span>
               </button>
             </div>
           </div>
@@ -718,7 +646,7 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
                 }`}
               />
               <span>
-                {saveStatus === 'saving'
+                {saveStatus === 'failed' ? t.syncStatus.saveFailed : saveStatus === 'saving'
                   ? t.assignmentPage.saving
                   : secondsAgo < 3
                   ? t.assignmentPage.savedJustNow
@@ -733,7 +661,8 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
           <textarea
             ref={textareaRef}
             value={content}
-            onChange={e => setContent(e.target.value)}
+            disabled={editingDisabled}
+            onChange={e => { edited(); setContent(e.target.value); }}
             dir={isRtl ? 'rtl' : 'ltr'}
             rows={10}
             className="w-full p-4 rounded-xl border border-border bg-background text-xs font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all resize-y rtl:text-right"
@@ -888,11 +817,12 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
           {!isOnline && (
             <span className="text-xs text-amber-600 dark:text-amber-400 font-medium inline-flex items-center gap-1.5">
               <WifiOff className="w-4 h-4" />
-              Offline mode: Submit will save locally & queue for sync
+              {t.syncStatus.offlineHelp}
             </span>
           )}
 
           <button
+            disabled={editingDisabled || reading > 0 || isSubmitted}
             onClick={handleSubmit}
             className={`inline-flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-semibold transition-all cursor-pointer shadow-sm ${
               isSubmitted
@@ -900,10 +830,10 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
                 : 'bg-primary text-primary-foreground hover:opacity-90'
             }`}
           >
-            {isSubmitted ? (
+            {isSubmitted || delivery === 'pending' ? (
               <>
                 <CheckCircle2 className="w-4.5 h-4.5 text-white" />
-                <span>{t.assignmentPage.submittedOfflineState}</span>
+                <span>{deliveryLabel}</span>
               </>
             ) : (
               <>

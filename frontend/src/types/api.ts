@@ -1,6 +1,6 @@
 import { UserRoleType, AccountStatusType } from './admin';
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 export const MIN_SUPPORTED_SCHEMA_VERSION = 1;
 
 // User & Auth DTOs
@@ -73,6 +73,9 @@ export interface ModuleReadDTO {
   points?: number | null;
   due_date?: string | null;
   media_url?: string | null;
+  video_offline_text?: string | null;
+  quiz_schema?: import('@/lib/db').QuizSchema;
+  assignment_schema?: import('@/lib/db').AssignmentSchema;
   media_variants?: Record<string, any> | null;
   created_at: string;
   updated_at: string;
@@ -113,7 +116,7 @@ export interface AssignmentReadDTO {
   course_id: string;
   title: string;
   description: string;
-  due_date: string;
+  due_date: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -126,6 +129,7 @@ export interface AssignmentCreateDTO {
 
 export interface GradeUpdateDTO {
   grade: number;
+  version?: number;
   feedback?: string | null;
 }
 
@@ -137,6 +141,10 @@ export interface SubmissionReadDTO {
   submitted_at: string;
   sync_status: 'synced' | 'pending' | 'failed' | 'conflict';
   grade?: number | null;
+  feedback?: string | null;
+  student_name?: string;
+  assignment_title?: string;
+  attachments?: SubmissionFileDTO[] | null;
   version: number;
   is_deleted: boolean;
   created_at: string;
@@ -144,7 +152,16 @@ export interface SubmissionReadDTO {
 }
 
 // Sync DTOs
+export interface SubmissionFileDTO {
+  name: string;
+  type: string;
+  size: number;
+  data: string;
+  sha256: string;
+}
+
 export interface SubmissionContentPayloadDTO {
+  attachments?: SubmissionFileDTO[];
   assignment_id: string;
   content?: string;
   version?: number | null;
@@ -152,6 +169,7 @@ export interface SubmissionContentPayloadDTO {
 
 export interface GradePayloadDTO {
   grade: number;
+  feedback?: string | null;
   version?: number | null;
 }
 
@@ -166,6 +184,8 @@ export interface SyncTransactionInDTO {
 }
 
 export interface SyncBatchRequestDTO {
+  actor_id?: string;
+  client_last_acked_id?: number;
   transactions: SyncTransactionInDTO[];
 }
 
@@ -175,6 +195,11 @@ export interface SyncTransactionResultDTO {
   server_sequence?: number | null;
   synced_at?: string | null;
   error?: string | null;
+  retryable?: boolean;
+  code?: string | null;
+  server_content?: string | null;
+  submission_version?: number | null;
+  attachment_refs?: string[];
 }
 
 export interface SyncBatchResponseDTO {

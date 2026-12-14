@@ -4,26 +4,34 @@
 
 | Suite | Command | Result |
 | :--- | :--- | :--- |
-| Backend pytest | `cd backend && PYTHONPATH=. pytest -q` | **43 passed** with `sqlmodel==0.0.24`, `sqlalchemy 2.0.x`, `fastapi 0.115.x`. **39 errors** with the latest versions that `requirements.txt` resolves to today (see below) |
-| Frontend types | `cd frontend && npm ci && npx tsc --noEmit` | Clean (exit 0) |
-| Frontend lint | `npm run lint` | Not part of CI |
-| Frontend unit / E2E tests | none | No Jest, Vitest or Playwright setup exists |
-| CI | none | No `.github/workflows` |
+| Backend | `PYTHONPATH=. pytest -q` from `backend/` | 49 ordinary tests plus 4 opt-in PostgreSQL cases. All 53 passed with PostgreSQL enabled. |
+| Frontend | `npm test` from `frontend/` | 11 passed using Vitest and fake IndexedDB |
+| Frontend verification | `npx tsc --noEmit --incremental false`, `npm run lint` and `npm run build` | Passed locally |
 
-### The dependency drift problem
+## Running the suites
 
-`backend/requirements.txt` has only lower bounds. With SQLAlchemy 2.1 and SQLModel ≥0.0.25:
-
-- SQLModel rejects naive datetimes ("Datetime values must have timezone information"), and the models deliberately use naive UTC (`get_naive_utc_now`).
-- `postgresql://` URLs default to the `psycopg` (v3) driver, which is not installed (only `psycopg2-binary`).
-
-Workaround until a lock file is committed:
+Use a virtual environment. `backend/requirements.txt` constrains SQLModel, SQLAlchemy and FastAPI to compatible versions.
 
 ```bash
-pip install -r requirements.txt "sqlmodel==0.0.24" "sqlalchemy<2.1" "fastapi<0.116"
+cd backend
+pip install -r requirements.txt
+PYTHONPATH=. pytest -q
+
+# Optional. Choose a disposable PostgreSQL 16 database with permission to create schemas.
+ASALA_TEST_POSTGRES_URL=postgresql://localhost/asala_test PYTHONPATH=. pytest -q
 ```
 
-The permanent fix (roadmap item D-1) is to pin exact versions (`pip freeze` from a known-good env, or `pip-tools`/`uv` lock).
+```bash
+# From the repository root
+cd frontend
+npm ci
+npm test
+npx tsc --noEmit --incremental false
+npm run lint
+npm run build
+```
+
+The production build fetches Google Fonts. The non-incremental type check leaves the tracked build info alone.
 
 ## How the backend tests work
 
@@ -33,7 +41,7 @@ The permanent fix (roadmap item D-1) is to pin exact versions (`pip freeze` from
 - `client` fixture: FastAPI `TestClient` with `get_session` overridden to the test session.
 - `test_educator`, `test_student`, `test_admin` fixtures create users; `*_token_headers` fixtures give `Authorization: Bearer` headers built with `create_access_token`.
 
-Because tests run on SQLite, they do **not** exercise: Postgres sequences (`ServerSequenceGenerator` uses the SQLite fallback), foreign-key enforcement (SQLite FKs are off by default), JSON column behaviour differences, or migrations.
+`backend/tests/test_sync_postgres.py` uses a real PostgreSQL database when `ASALA_TEST_POSTGRES_URL` is set. It creates a randomly named schema per case, sets the search path, applies Alembic through head and drops that schema during teardown. Other tests retain their SQLite fixtures. Without that variable, PostgreSQL cases skip.
 
 ## Test inventory
 
@@ -48,19 +56,26 @@ Because tests run on SQLite, they do **not** exercise: Postgres sequences (`Serv
 | `test_admin_user_management.py` | 7 | Directory, detail, password reset, suspend/reactivate, dashboard stats, create user, CSV bulk import |
 | `test_media.py` | 2 | Upload RBAC, upload → transcoding pipeline (placeholder audio without FFmpeg) |
 | `test_backup_health.py` | 3 | `/healthz` with missing, fresh, stale backup status |
-| `test_campus_sync.py` | 4 | Unsynced log query, push success, retry on network failure, end-to-end against the cloud router |
-| **Total** | **43** | |
+| `test_campus_sync.py` | 5 | Separate campus and cloud test databases, preserved actor and action, credentials, retries and receipts |
+| `test_sync_integrity.py` | 5 | Assignment identity, scoped reads, two students, attachment validation, ownership, missing and stale grades, conflicts, rollback and schema compatibility |
+| `test_sync_postgres.py` | 4 | Fresh and populated upgrades, duplicate detection, simultaneous replay, both orders of grade and edit, eight workers allocating 64,000 distinct sequence values |
+| **Backend total** | **53** | |
 
-(`conftest.py` also has three fixture functions whose names start with `test_`; they are fixtures, not tests, which is why some counts say 46.)
+## Client regressions
+
+- `frontend/tests/sync.test.tsx` mounts real React providers and the assignment workspace with a mock transport. It verifies encrypted drafts, rollback after a failed insert, account switching, incorrect offline passwords, automatic delivery, manual retries below newer successes, a 151-item queue, health failures, receipt validation, file hashes, conflicts and refresh protection.
+- `frontend/tests/session.test.ts` exercises the worker’s cache policy during an outage and a late Axios refresh during an account switch.
+
+## Pilot smoke test
+
+Use synthetic accounts on a disposable deployment. Author a course and assignment offline, reconnect and confirm both appear on another device. Queue student A’s answer with an attachment. Switch to B before upload and verify B cannot see or send A’s answer. Submit a different answer as B. Return to A, drop one successful HTTP response and let the retry complete. Confirm one submission per student, identical file hashes, one durable receipt per mutation and the correct grade and feedback after the next poll. Repeat through a paired campus node.
 
 ## Gaps in coverage (what to add next)
 
-1. **Postgres integration job**: run the suite against a `postgres:16` service with `alembic upgrade head` instead of `create_all`. Would have caught G-7 (FK) and validates the sequence allocator.
-2. **Contract tests for the real frontend payloads**: replay the exact `transactionLogs` shapes produced by `AssignmentWorkspace`, `ModuleViewerModal`, `CourseBuilder`, `GradeBook`, `CohortRoster` through `/sync` (would have caught G-6, G-8).
-3. **Ownership tests on `/sync`** (S-6) and registration role (S-1).
-4. **Frontend unit tests** (Vitest + `fake-indexeddb`) for `SyncContext` backoff and state transitions, `crypto.ts` round trip, `compress.ts` round trip, mappers.
-5. **E2E** (Playwright, which is pre-installed in agent containers): log in, go offline (`context.setOffline(true)`), submit an assignment, go online, assert the server has it.
-6. **NFR verification**:
+1. Run the migrated PostgreSQL cases automatically in CI and rehearse upgrades on populated databases.
+2. Exercise the smoke test in a real browser with controlled packet loss and the production service worker.
+3. Add registration role checks (S-1) and contract tests covering all activity types.
+4. Measure performance and resilience.
    - NFR 3: Playwright timing of the language toggle to the `dir` change and layout settle.
    - NFR 4: measure `.next/static` + precached assets size in CI.
    - NFR 5: Locust or k6 with 500 concurrent `/sync` posts.

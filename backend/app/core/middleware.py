@@ -56,6 +56,9 @@ async def security_and_logging_middleware(request: Request, call_next):
     response: Response = await call_next(request)
     process_time = (time.time() - start_time) * 1000
 
+    if request.url.path.startswith(("/auth/", "/courses", "/assignments", "/admin", "/sync")):
+        response.headers["Cache-Control"] = "private, no-store"
+
     # Inject OWASP recommended security headers
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"

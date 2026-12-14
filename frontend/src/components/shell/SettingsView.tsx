@@ -70,10 +70,9 @@ export const SettingsView: React.FC = () => {
 
   const handleExportData = async () => {
     try {
-      const [submissions, modules, usersList, logs] = await Promise.all([
+      const [submissions, modules, logs] = await Promise.all([
         db.cachedSubmissions.toArray(),
         db.cachedModules.toArray(),
-        db.users.toArray(),
         db.transactionLogs.toArray(),
       ]);
 
@@ -105,10 +104,9 @@ export const SettingsView: React.FC = () => {
 
   const handleDeleteLocalData = async () => {
     try {
+      const account = db;
       await logout();
-      localStorage.clear();
-      sessionStorage.clear();
-      await db.delete();
+      await account.delete();
       showToast('Local Data Purged', 'info', 'All local records cleared.');
     } catch (err) {
       console.error('Delete data failed:', err);

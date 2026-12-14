@@ -15,7 +15,7 @@ flowchart TB
         CTX["React contexts<br/>Auth, Sync, I18n, Storage, Overlay"]
         DEX[("IndexedDB 'AsalaHubDB'<br/>Dexie 4: frontend/src/lib/db.ts")]
         SW["Service worker<br/>frontend/public/sw.js"]
-        CACHE[("Cache Storage<br/>asala-lms-v1, asala-audio-v1")]
+        CACHE[("Cache Storage<br/>asala-lms-v2, asala-audio-v1")]
         UI <--> CTX
         CTX <--> DEX
         SW <--> CACHE
@@ -52,7 +52,7 @@ Note that the browser talks to the backend **directly** on `NEXT_PUBLIC_API_URL`
 | UI framework | Next.js `^15.2` App Router, React 19, TypeScript 5.7 (strict) | `frontend/package.json`, `frontend/tsconfig.json` |
 | Styling | Tailwind CSS 4, `tw-animate-css`, `class-variance-authority`, `tailwind-merge`, `next-themes` | `frontend/package.json`, `frontend/src/app/globals.css` |
 | UI primitives | Radix Dialog/Dropdown/Tooltip, `lucide-react` icons, `react-virtuoso` for long lists | `frontend/package.json` |
-| Local DB | Dexie 4 over IndexedDB, schema version 7 | `frontend/src/lib/db.ts` |
+| Local DB | Dexie 4 over IndexedDB, per-account schema version 8 | `frontend/src/lib/db.ts` |
 | HTTP client | Axios with auth and silent-refresh interceptors | `frontend/src/lib/api.ts` |
 | Sanitisation | DOMPurify / isomorphic-dompurify | `frontend/src/lib/sanitize.ts` |
 | Offline shell | **Hand-written** service worker (not Workbox / `next-pwa`) | `frontend/public/sw.js` |
@@ -65,7 +65,7 @@ Note that the browser talks to the backend **directly** on `NEXT_PUBLIC_API_URL`
 | Containers | Docker multi-stage images, Compose dev and prod files | `backend/Dockerfile`, `frontend/Dockerfile`, `docker-compose*.yml` |
 | Hosted options | Render (backend, `render.yaml`), Vercel (frontend, `frontend/vercel.json`) | repo root, `frontend/` |
 
-> **Dependency pinning warning.** `backend/requirements.txt` uses only `>=` bounds. A fresh install on 14 Dec 2026 resolved SQLAlchemy 2.1 / SQLModel 0.0.50 and **39 of 43 tests errored** (naive datetimes rejected, `postgresql://` now defaulting to the `psycopg` v3 driver). Pinning `sqlmodel==0.0.24`, `sqlalchemy<2.1`, `fastapi<0.116` makes all 43 pass. See [10-testing.md](10-testing.md).
+The compatible SQLModel, SQLAlchemy and FastAPI ranges are in `backend/requirements.txt`. See [testing](10-testing.md).
 
 ## Repository layout
 
@@ -86,7 +86,7 @@ asala_hub/
 ├── docs/                      # This documentation set
 ├── backend/
 │   ├── Dockerfile, entrypoint.sh, requirements.txt, alembic.ini
-│   ├── alembic/versions/      # 9 linear migrations (16da51baf570 → h6c27d89012f)
+│   ├── alembic/versions/      # 10 linear migrations through i7d38e90123a
 │   ├── app/
 │   │   ├── main.py            # App factory, middleware, /health, /healthz, routers, /uploads
 │   │   ├── core/              # config, database, security, dependencies (RBAC), middleware, exceptions
@@ -96,7 +96,7 @@ asala_hub/
 │   │   ├── services/          # sync, auth, media, campus_sync business logic
 │   │   ├── routers/           # auth, courses, modules, assignments, sync, admin
 │   │   └── scripts/seed_admin.py
-│   └── tests/                 # 43 pytest tests over in-memory SQLite
+│   └── tests/                 # SQLite tests plus isolated PostgreSQL migration and concurrency checks
 └── frontend/
     ├── Dockerfile             # base → deps → dev | builder → runner (standalone)
     ├── next.config.ts         # reactStrictMode, output: 'standalone' (no PWA plugin)
@@ -115,21 +115,21 @@ asala_hub/
 | # | Decision | Why | Consequence |
 | :--- | :--- | :--- | :--- |
 | AD-1 | **Client is the primary write path** for learning data. Students and educators write to IndexedDB first and enqueue a transaction log row. | Connectivity is the exception, not the rule. | Most domain writes reach the server only via `POST /sync`, not via REST `POST/PUT`. The REST write endpoints exist and are tested but the UI barely uses them. |
-| AD-2 | **One generic sync endpoint** taking typed transactions (`entity_type`, `action`, `payload`). | Lets the client batch many heterogeneous mutations into one compressed request. | Server must interpret loosely typed payloads; unknown `entity_type`s are logged and accepted without effect (see [06-sync-engine.md](06-sync-engine.md#entity-coverage)). |
-| AD-3 | **Server-assigned sequence numbers** (`tx_log_server_seq`) and **idempotency by transaction UUID**. | Safe retries over lossy links; total ordering for audit. | Duplicate retries return `accepted` with the original sequence. |
-| AD-4 | **Educator grade writes always win; graded submissions are frozen** (business rule BR-4). Stale student edits go through a **line-based three-way merge** (BR-6). | Protect grading integrity. | Not pure timestamp LWW as the SRS words it; see [06-sync-engine.md](06-sync-engine.md#conflict-policy). |
-| AD-5 | **Stateless JWT access tokens (15 min) + rotating DB-backed refresh tokens (7 days)**, accepted from either an HttpOnly cookie or a Bearer header. | Works for cookie-based browsers and for service-to-service (campus) calls. | Suspension takes effect at next refresh, not instantly. |
+| AD-2 | Client sync accepts batches of typed transactions. | Heterogeneous writes travel together. | Unknown entities are rejected per item. |
+| AD-3 | Database-backed idempotency and unique server sequences. | Retrying the same mutation is safe. | Sequence allocation and commit order may differ. |
+| AD-4 | Educators grade a reviewed version. Graded work is frozen to students (BR-4). | Preserve the link between content and grade. | Stale edits use the [BR-6 merge policy](06-sync-engine.md#conflict-policy). |
+| AD-5 | Short-lived access tokens and rotating refresh tokens. | Authenticated API requests can resume after rotation. | A bearer header takes precedence over the access cookie. |
 | AD-6 | **Docker Compose everywhere**, migrations at boot, backup as a sidecar. | Campus IT staff can run one command on a PC tower. | No orchestrator, no horizontal scaling story yet. |
-| AD-7 | **Campus mode** is the same backend image with `CAMPUS_MODE=true`, pushing its log upstream. | One codebase for cloud and edge. | Only push is implemented, and it currently finds nothing to push (gap G-3). |
+| AD-7 | Campus mode uses the same image with `CAMPUS_MODE=true`. | The local server accepts work during WAN outages. | One-way push to the paired cloud server. See G-3. |
 
 ## Runtime request paths
 
 | Path | Mechanism |
 | :--- | :--- |
-| App shell | Next.js page `/` (student/educator) or `/admin`. `HomeContent` is loaded client-only (`ssr: false`). SW caches `/`, `/manifest.json`, `/favicon.ico` and later every successful GET |
-| Read data | `lib/rehydrate.ts` and data hooks call `GET /courses/`, `GET /courses/{id}/modules`, and map DTOs into Dexie tables (`lib/mappers.ts`) |
-| Write data | Components write Dexie rows + `db.transactionLogs.add(...)`; `SyncContext.syncNow()` gzips and posts to `/sync` |
-| Grades to students | Server exposes SSE at `/assignments/my-submissions-stream`, but the client currently polls a non-existent `/assignments/my-submissions` every 30 s instead (gap G-2) |
+| App shell | The service worker caches public shell assets and Next.js chunks. API reads bypass shared caches. |
+| Read data | `lib/rehydrate.ts` pages through courses, full modules and visible submissions while protecting local edits. |
+| Write data | `lib/offline.ts` commits the snapshot and log together. `lib/sync.ts` sends due work and verifies receipts. |
+| Grades to students | The provider polls `GET /assignments/my-submissions` every 30 seconds when online with a valid session. |
 | Admin | `hooks/useAdminApi.ts` calls `/admin/*` directly, online only |
 
 ## Cross-cutting concerns
@@ -138,4 +138,4 @@ asala_hub/
 - **Errors:** domain exceptions (`backend/app/core/exceptions.py`) map to JSON `{"detail": "..."}`; the client turns them into strings with `extractErrorMessage` (`frontend/src/lib/api.ts`).
 - **Logging:** backend logs every request with latency (`security_and_logging_middleware`); frontend uses `lib/debug.ts` and console.
 - **i18n:** `lib/dictionary.ts` (`en` and `ar`), `I18nContext` sets `<html dir>`; the server reads the `asala_lang` cookie in `app/layout.tsx` so the first paint already has the right direction.
-- **Compression:** gzip both ways (`GZipMiddleware` for responses over 500 B, `gzip_request_decompression_middleware` for request bodies). Drafts in IndexedDB are LZ-compressed (`lib/compress.ts`).
+- **Compression:** gzip both ways (`GZipMiddleware` for responses over 500 B, `gzip_request_decompression_middleware` for request bodies). Submission snapshots in IndexedDB use AES-GCM.

@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { startViewTransition } from '@/lib/view-transition';
 import { db, seedInitialMockData, type CachedCourse, type CachedModule, isAssignmentModule } from '@/lib/db';
-import { api } from '@/lib/api';
+import { rehydrateStorage } from '@/lib/rehydrate';
 import { useAuth } from '@/context/AuthContext';
 import { useI18n } from '@/context/I18nContext';
 import { useOverlay } from '@/context/OverlayContext';
@@ -67,82 +67,12 @@ export const CourseBrowser: React.FC<CourseBrowserProps> = ({ onOpenAssignment }
       setModulesMap(grouped);
       setLoading(false);
 
-      // 2. Optional Background Sync with central API (suppressing modal on 401 fallback)
-      const isOfflineToken = token ? token.startsWith('offline-token-') : false;
-      if (typeof window !== 'undefined' && navigator.onLine && !isOfflineSession && !isOfflineToken) {
-        try {
-          const res = await api.get('/courses/', { headers: { 'X-Suppress-401-Event': 'true' } });
-          if (res.data && Array.isArray(res.data)) {
-            const apiCourses: CachedCourse[] = [];
-            const apiModules: CachedModule[] = [];
-
-            for (const c of res.data) {
-              let modulesForCourse: any[] = [];
-              try {
-                const modRes = await api.get(`/courses/${c.id}/modules`, {
-                  headers: { 'X-Suppress-401-Event': 'true' },
-                });
-                if (modRes.data && Array.isArray(modRes.data)) {
-                  modulesForCourse = modRes.data;
-                }
-              } catch (modErr) {
-                // Ignore single course module fetch failure
-              }
-
-              apiCourses.push({
-                id: c.id,
-                title: c.title,
-                code: c.code || `COURSE-${c.title.substring(0, 3).toUpperCase()}`,
-                educatorName: c.educator_name || 'Campus Educator',
-                moduleCount: modulesForCourse.length || c.module_count || 0,
-                isCachedOffline: true,
-                sizeMb: +(1.5 + modulesForCourse.length * 2.1).toFixed(1),
-                updatedAt: c.updated_at || new Date().toISOString(),
-              });
-
-              modulesForCourse.forEach((m: any) => {
-                const modType: CachedModule['type'] = (m.content_type as CachedModule['type']) || 'reading';
-
-                apiModules.push({
-                  id: m.id,
-                  courseId: c.id,
-                  title: m.title,
-                  titleAr: m.title_ar || undefined,
-                  type: modType,
-                  sequenceOrder: m.order_index || 1,
-                  isCachedOffline: true,
-                  sizeMb: 1.5,
-                  content: m.content || '',
-                  assignmentId: modType === 'assignment' ? (m.assignment_id || `assign-${m.id}`) : undefined,
-                  dueDate: m.due_date || undefined,
-                  points: m.points ?? undefined,
-                  audioUrl: m.audio_url || (modType === 'audio' ? m.media_url : undefined),
-                  videoUrl: m.video_url || (modType === 'video' ? m.media_url : undefined),
-                  videoOfflineText: m.video_offline_text || undefined,
-                  quizSchema: m.quiz_schema || undefined,
-                  assignmentSchema: m.assignment_schema || undefined,
-                });
-              });
-            }
-
-            if (apiCourses.length > 0) {
-              await db.cachedCourses.bulkPut(apiCourses);
-              setCourses(await db.cachedCourses.toArray());
-            }
-            if (apiModules.length > 0) {
-              await db.cachedModules.bulkPut(apiModules);
-              const updatedMods = await db.cachedModules.toArray();
-              const updatedGrouped: Record<string, CachedModule[]> = {};
-              updatedMods.forEach(mod => {
-                if (!updatedGrouped[mod.courseId]) updatedGrouped[mod.courseId] = [];
-                updatedGrouped[mod.courseId].push(mod);
-              });
-              setModulesMap(updatedGrouped);
-            }
-          }
-        } catch (apiErr) {
-          console.warn('Backend courses API offline, using IndexedDB local store');
-        }
+      if (!isOfflineSession && token) {
+        await rehydrateStorage();
+        setCourses(await db.cachedCourses.toArray());
+        const updated: Record<string, CachedModule[]> = {};
+        for (const mod of await db.cachedModules.toArray()) (updated[mod.courseId] ??= []).push(mod);
+        setModulesMap(updated);
       }
 
       await refreshStorageEstimate();

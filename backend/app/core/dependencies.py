@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from typing import List, Union, Optional
-from fastapi import Depends, HTTPException, status, Request
+from fastapi import Depends, Header, HTTPException, status, Request
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, ExpiredSignatureError
 from sqlmodel import Session
@@ -39,7 +39,7 @@ def get_token_from_request(
     Extract JWT token from HttpOnly cookie or Authorization header.
     """
     cookie_token = request.cookies.get("access_token")
-    token = cookie_token or header_token
+    token = header_token or cookie_token
     if not token:
         raise AuthenticationError("Could not validate credentials")
     return token
@@ -72,6 +72,7 @@ def get_current_user_claims(
 
 def get_current_user(
     claims: UserAuthClaims = Depends(get_current_user_claims),
+    x_asala_actor: Optional[str] = Header(default=None),
     session: Session = Depends(get_session)
 ) -> User:
     """
@@ -82,6 +83,8 @@ def get_current_user(
     Returns:
         User: The authenticated User database model.
     """
+    if x_asala_actor and x_asala_actor != str(claims.user_id):
+        raise PermissionDeniedError("Account changed")
     user = session.get(User, claims.user_id)
     if user is None:
         raise AuthenticationError("Could not validate credentials")

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { retryItem } from '@/lib/sync';
 import { useSync } from '@/context/SyncContext';
 import { useI18n } from '@/context/I18nContext';
 import { useOverlay } from '@/context/OverlayContext';
@@ -59,7 +60,7 @@ export const SyncQueueView: React.FC = () => {
     setIsActionLoading(true);
     try {
       await syncNow();
-      showToast('Sync Triggered', 'info', 'Processing pending queue over campus network...');
+
     } catch (err) {
       showToast('Sync Error', 'error', 'Failed to execute manual sync.');
     } finally {
@@ -82,16 +83,7 @@ export const SyncQueueView: React.FC = () => {
   const handleRetryItem = async (logItem: TransactionLogItem) => {
     if (!logItem.id) return;
     try {
-      await db.transactionLogs.update(logItem.id, {
-        status: 'pending',
-        retryCount: 0,
-        errorMessage: undefined,
-        nextRetryAt: undefined,
-      });
-      showToast('Retry Scheduled', 'info', `Transaction ${logItem.offlineId?.slice(0, 8)} reset to pending.`);
-      if (isOnline) {
-        await syncNow();
-      }
+      await retryItem(db, logItem);
     } catch (err) {
       showToast('Retry Failed', 'error', 'Could not reset log status.');
     }
@@ -305,7 +297,7 @@ export const SyncQueueView: React.FC = () => {
                                 title="Force Retry Transaction"
                               >
                                 <RefreshCw className="w-3 h-3" />
-                                <span>Retry Now</span>
+                                <span>{t.syncStatus.retry}</span>
                               </button>
                             )}
 
@@ -335,7 +327,7 @@ export const SyncQueueView: React.FC = () => {
                                 )}
                               </div>
                               <pre className="p-3 rounded-lg bg-card border border-border text-[11px] font-mono text-foreground overflow-x-auto leading-relaxed">
-                                {JSON.stringify(log.payload || log, null, 2)}
+                                {log.errorMessage === 'upgrade' ? t.syncStatus.upgrade : log.errorMessage === 'locked' ? t.syncStatus.locked : t.syncStatus.protected}
                               </pre>
                             </div>
                           </td>
@@ -430,7 +422,7 @@ export const SyncQueueView: React.FC = () => {
                   {log.errorMessage && (
                     <div className="mt-3 p-2.5 rounded-lg bg-destructive/10 border border-destructive/20 text-xs text-destructive flex items-center gap-2">
                       <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>{log.errorMessage}</span>
+                      <span>{log.errorMessage === 'upgrade' ? t.syncStatus.upgrade : log.errorMessage === 'locked' ? t.syncStatus.locked : t.syncStatus.failed}</span>
                     </div>
                   )}
 
@@ -443,7 +435,7 @@ export const SyncQueueView: React.FC = () => {
                         </span>
                       </span>
                       <pre className="p-3.5 rounded-xl bg-muted/60 border border-border text-[11px] font-mono text-foreground overflow-x-auto max-h-60">
-                        {JSON.stringify(log.payload || log, null, 2)}
+                        {log.errorMessage === 'upgrade' ? t.syncStatus.upgrade : log.errorMessage === 'locked' ? t.syncStatus.locked : t.syncStatus.protected}
                       </pre>
                     </div>
                   )}

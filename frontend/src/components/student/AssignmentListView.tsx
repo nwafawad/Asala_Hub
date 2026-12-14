@@ -1,8 +1,9 @@
 'use client';
 
+import { readSubmissions } from '@/lib/offline';
+
 import React, { useState, useEffect, useMemo } from 'react';
-import { db, type CachedModule, type CachedCourse, type CachedSubmission } from '@/lib/db';
-import { api } from '@/lib/api';
+import { db, isAssignmentModule, type CachedModule, type CachedCourse, type CachedSubmission } from '@/lib/db';
 import { rehydrateStorage } from '@/lib/rehydrate';
 import { useI18n } from '@/context/I18nContext';
 import { useStorageUpdateListener } from '@/hooks/useStorageUpdateListener';
@@ -30,7 +31,7 @@ interface AssignmentItem {
   courseTitle: string;
   points: number;
   dueDate: string;
-  status: 'drafting' | 'submitted' | 'graded';
+  status: 'drafting' | 'queued' | 'failed' | 'submitted' | 'graded';
   score?: number;
   submittedAt?: string;
   hasAttachments?: boolean;
@@ -64,23 +65,23 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
         submissions.map(s => [s.assignmentId, s])
       );
 
-      const assignmentModules = modules.filter(
-        m => m.type === 'assignment' || Boolean(m.assignmentId) || m.title.toLowerCase().includes('assignment')
-      );
+      const assignmentModules = modules.filter(isAssignmentModule);
 
-      return assignmentModules.map((m: any) => {
+      return assignmentModules.map(m => {
         const parentCourse = coursesMap.get(m.courseId);
-        const sub = submissionsMap.get(m.assignmentId || m.id);
+        const sub = submissionsMap.get(m.id);
 
-        let status: 'drafting' | 'submitted' | 'graded' = 'drafting';
+        let status: 'drafting' | 'queued' | 'failed' | 'submitted' | 'graded' = 'drafting';
         if (sub) {
           if (sub.score !== undefined) status = 'graded';
-          else if (sub.syncStatus === 'pending' || sub.syncStatus === 'synced') status = 'submitted';
+          else if (sub.syncStatus === 'synced') status = 'submitted';
+          else if (sub.syncStatus === 'pending') status = 'queued';
+          else if (sub.syncStatus === 'failed') status = 'failed';
         }
 
         return {
           id: m.id,
-          assignmentId: m.assignmentId || m.id,
+          assignmentId: m.id,
           title: m.title,
           courseCode: parentCourse?.code || 'CS-101',
           courseTitle: parentCourse?.title || 'Core Syllabus',
@@ -88,7 +89,7 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
           dueDate: m.dueDate || '2026-08-15',
           status,
           score: sub?.score,
-          submittedAt: sub?.submittedAt,
+          submittedAt: sub?.syncStatus === 'synced' ? sub.submittedAt : undefined,
           hasAttachments: Boolean(sub?.attachments && sub.attachments.length > 0),
         };
       });
@@ -101,7 +102,7 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
         const [modules, courses, submissions] = await Promise.all([
           db.cachedModules.toArray(),
           db.cachedCourses.toArray(),
-          db.cachedSubmissions.toArray(),
+          readSubmissions(),
         ]);
 
         if (isMounted) {
@@ -114,7 +115,7 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
         if (typeof window !== 'undefined' && navigator.onLine) {
           await rehydrateStorage();
           if (isMounted) {
-            const updatedSubs = await db.cachedSubmissions.toArray();
+            const updatedSubs = await readSubmissions();
             const updatedItems = buildAssignmentItems(modules, courses, updatedSubs);
             setAssignments(updatedItems);
           }
@@ -139,8 +140,8 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
         item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
         item.courseCode.toLowerCase().includes(searchQuery.toLowerCase());
 
-      if (filterTab === 'pending' && item.status !== 'drafting') return false;
-      if (filterTab === 'submitted' && item.status === 'drafting') return false;
+      if (filterTab === 'pending' && ['submitted', 'graded'].includes(item.status)) return false;
+      if (filterTab === 'submitted' && !['submitted', 'graded'].includes(item.status)) return false;
 
       return matchesSearch;
     });
@@ -190,7 +191,7 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            In Progress / Drafts ({assignments.filter(a => a.status === 'drafting').length})
+            In Progress / Drafts ({assignments.filter(a => !['submitted', 'graded'].includes(a.status)).length})
           </button>
           <button
             onClick={() => setFilterTab('submitted')}
@@ -200,7 +201,7 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            Submitted & Graded ({assignments.filter(a => a.status !== 'drafting').length})
+            Submitted & Graded ({assignments.filter(a => ['submitted', 'graded'].includes(a.status)).length})
           </button>
         </div>
 
@@ -253,12 +254,12 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
                     ) : item.status === 'submitted' ? (
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-primary/15 text-primary flex items-center gap-1">
                         <Clock className="w-3 h-3" />
-                        Submitted (Queued Sync)
+                        {t.syncStatus.submitted}
                       </span>
                     ) : (
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center gap-1">
                         <Clock className="w-3 h-3" />
-                        Drafting Offline
+                        {item.status === 'queued' ? t.syncStatus.queued : item.status === 'failed' ? t.syncStatus.failed : t.syncStatus.draft}
                       </span>
                     )}
                   </div>

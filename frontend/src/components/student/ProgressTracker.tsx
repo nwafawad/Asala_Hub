@@ -1,12 +1,12 @@
 'use client';
 
+import { readSubmissions, canPrintReceipt } from '@/lib/offline';
+
 import React, { useEffect, useState, useMemo } from 'react';
 import { db, seedInitialMockData, type CachedSubmission } from '@/lib/db';
-import { api } from '@/lib/api';
 import { rehydrateStorage } from '@/lib/rehydrate';
 import { useI18n } from '@/context/I18nContext';
 import { useSync } from '@/context/SyncContext';
-import { useOverlay } from '@/context/OverlayContext';
 import { useStorageUpdateListener } from '@/hooks/useStorageUpdateListener';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
@@ -29,7 +29,6 @@ import {
 export const ProgressTracker: React.FC = () => {
   const { t } = useI18n();
   const { pendingCount, pendingSubmissionsCount, isOnline } = useSync();
-  const { showToast } = useOverlay();
   const [submissions, setSubmissions] = useState<CachedSubmission[]>([]);
   const [courses, setCourses] = useState<{ id: string; code: string; title: string; completed: number; total: number }[]>([]);
   const [txLogs, setTxLogs] = useState<any[]>([]);
@@ -49,10 +48,10 @@ export const ProgressTracker: React.FC = () => {
       await seedInitialMockData();
       // 1. Instant Load from IndexedDB cache
       const [allSubmissions, allCourses, allModules, logs] = await Promise.all([
-        db.cachedSubmissions.toArray(),
+        readSubmissions().then(rows => rows.filter(s => s.syncStatus !== 'draft')),
         db.cachedCourses.toArray(),
         db.cachedModules.toArray(),
-        db.transactionLogs.toArray(),
+        db.transactionLogs.reverse().filter(log => log.status !== 'superseded').limit(5).toArray(),
       ]);
 
       if (isMounted) {
@@ -76,15 +75,15 @@ export const ProgressTracker: React.FC = () => {
         });
 
         setCourses(courseStats);
-        setTxLogs(logs.slice(-5).reverse());
+        setTxLogs(logs);
       }
 
       // 2. Background sync with server API if online (throttled & parallel)
       if (typeof window !== 'undefined' && navigator.onLine) {
         await rehydrateStorage();
         if (isMounted) {
-          const updatedSubs = await db.cachedSubmissions.toArray();
-          setSubmissions(updatedSubs);
+          const updatedSubs = await readSubmissions();
+          setSubmissions(updatedSubs.filter(s => s.syncStatus !== 'draft'));
         }
       }
     }
@@ -100,55 +99,29 @@ export const ProgressTracker: React.FC = () => {
     return submissions.find(s => s.id === selectedSubId) || submissions[0] || null;
   }, [submissions, selectedSubId]);
 
-  const handlePrintReceipt = React.useCallback(
-    (sub: CachedSubmission) => {
-      const iframe = document.createElement('iframe');
-      iframe.style.cssText =
-        'position:absolute;width:0;height:0;border:none;left:-9999px;top:-9999px;';
-      document.body.appendChild(iframe);
-
-      const doc = iframe.contentWindow?.document;
-      if (doc) {
-        doc.open();
-        doc.write(`
-        <html>
-          <head>
-            <title>Offline Submission Receipt - ${sub.assignmentTitle}</title>
-            <style>
-              body { font-family: sans-serif; padding: 24px; color: #1c1b18; }
-              h1 { font-size: 18px; margin-bottom: 4px; }
-              .box { border: 1px solid #e6e4df; padding: 16px; border-radius: 8px; margin-top: 12px; }
-              .hash { font-family: monospace; font-size: 11px; background: #f4f3ef; padding: 6px; border-radius: 4px; }
-            </style>
-          </head>
-          <body>
-            <h1>Asala Hub — Offline Submission Receipt</h1>
-            <p>Official cryptographic proof of student assignment submission stored in browser IndexedDB.</p>
-            <div class="box">
-              <p><strong>Assignment:</strong> ${sub.assignmentTitle}</p>
-              <p><strong>Student:</strong> ${sub.studentName}</p>
-              <p><strong>Submitted At:</strong> ${new Date(sub.submittedAt).toLocaleString()}</p>
-              <p><strong>Status:</strong> ${sub.syncStatus.toUpperCase()}</p>
-              <p><strong>Receipt Hash:</strong> <span class="hash">${sub.receiptHash || `hash-${sub.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 10)}`}</span></p>
-            </div>
-          </body>
-        </html>
-      `);
-        doc.close();
-
-        setTimeout(() => {
-          iframe.contentWindow?.focus();
-          iframe.contentWindow?.print();
-          iframe.contentWindow?.addEventListener('afterprint', () => {
-            document.body.removeChild(iframe);
-          });
-        }, 300);
-      }
-
-      showToast('Receipt Printed', 'success', 'Official local submission receipt generated.');
-    },
-    [showToast]
-  );
+  const handlePrintReceipt = React.useCallback((sub: CachedSubmission) => {
+    if (!canPrintReceipt(sub)) return;
+    const iframe = document.createElement('iframe');
+    iframe.style.cssText = 'position:absolute;width:0;height:0;border:none;left:-9999px;top:-9999px;';
+    document.body.appendChild(iframe);
+    const target = iframe.contentWindow;
+    if (!target) {
+      iframe.remove();
+      return;
+    }
+    const doc = target.document;
+    doc.title = t.progressTracker.receipt;
+    doc.documentElement.dir = document.documentElement.dir;
+    for (const line of [t.progressTracker.receipt, sub.assignmentTitle, sub.studentName,
+      new Date(sub.submittedAt).toLocaleString(), sub.id, t.progressTracker.sequence + ' #' + sub.serverSeqNum]) {
+      const paragraph = doc.createElement('p');
+      paragraph.textContent = line;
+      doc.body.appendChild(paragraph);
+    }
+    target.addEventListener('afterprint', () => iframe.remove(), { once: true });
+    target.focus();
+    target.print();
+  }, [t]);
 
   const timelineSteps = useMemo(() => {
     if (!selectedSub) {
@@ -190,7 +163,7 @@ export const ProgressTracker: React.FC = () => {
       {
         title: t.progressTracker.step4,
         desc: isSynced
-          ? 'Transmitted over TLS 1.2+ / Intranet Connection'
+          ? t.progressTracker.confirmed
           : isOnline
           ? 'Network online — sync in progress'
           : 'Waiting for network connection (Offline)',
@@ -201,12 +174,12 @@ export const ProgressTracker: React.FC = () => {
       {
         title: t.progressTracker.step5,
         desc: isSynced
-          ? `Server validated & ${selectedSub.serverSeqNum != null ? `sequence #${selectedSub.serverSeqNum}` : 'server sequence'} acknowledged`
+          ? t.progressTracker.confirmed
           : isFailed
           ? 'Rejection / Conflict encountered'
           : 'Awaiting server sequence ACK',
         icon: GitCommit,
-        done: isSynced && selectedSub.serverSeqNum != null,
+        done: isSynced,
         active: false,
       },
     ];
@@ -356,7 +329,7 @@ export const ProgressTracker: React.FC = () => {
                     <span className="text-[10px] text-muted-foreground font-mono">
                       {new Date(sub.submittedAt).toLocaleTimeString()}
                     </span>
-                    <button
+                    {canPrintReceipt(sub) && <button
                       onClick={e => {
                         e.stopPropagation();
                         handlePrintReceipt(sub);
@@ -364,8 +337,8 @@ export const ProgressTracker: React.FC = () => {
                       className="inline-flex items-center gap-1 text-xs text-primary font-semibold hover:underline cursor-pointer"
                     >
                       <Printer className="w-3.5 h-3.5" />
-                      <span>Receipt</span>
-                    </button>
+                      <span>{t.progressTracker.printReceipt}</span>
+                    </button>}
                   </div>
                 </div>
               );
@@ -471,7 +444,7 @@ export const ProgressTracker: React.FC = () => {
                     </div>
                     {expandedLogId === log.id && (
                       <pre className="p-3 rounded-lg bg-card border border-border text-[10px] font-mono text-muted-foreground overflow-x-auto">
-                        {JSON.stringify(log.payload || log, null, 2)}
+                        {t.syncStatus.protected}
                       </pre>
                     )}
                   </div>
