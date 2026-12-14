@@ -58,6 +58,17 @@ Before a pilot, review [account and deployment risks](09-security.md#known-weakn
 | P-5 | No admin UI for conflict resolution (FR 6.2) although the API exists | Add a Conflicts view to the admin console |
 | P-6 | No self-registration or "must change password" flow in the UI, though the API sets `must_change_password` | Add first-login password change |
 | P-7 | Role inferred from email substrings (S-5) | Use server role |
+| P-8 | Most screens still hard-code English, including admin pages, toasts and the course browser (review F-11). Shell, offline banner, storage warning, clear-data dialog, admin navigation and new error states now use `dictionary.ts` | Move remaining literals into `dictionary.ts` (en and ar), student screens first |
+| P-9 | "Download for offline" and "Evict" only toggle flags; nothing is fetched or freed (F-13) | Fetch module media on download; delete blobs on evict |
+| P-10 | Navigation is tab state, not the URL: back button, refresh and deep links lose the user's place (F-16) | Drive tabs from the URL with the App Router |
+| P-11 | Student dashboard shows static or misleading figures; educator journey invents course codes and counts (F-14, F-18) | Compute from cached data; show the real course code |
+| P-12 | Quiz runner lacks retries, time limit and answer reveal (F-19) | Implement per `QuizSchema` |
+| P-13 | Dates are shown in UTC or unformatted (F-24) | Format with `Intl.DateTimeFormat` in the user's language |
+| P-14 | Educator audio and PDF modules publish device-only links (F-07); depends on M-3 | Label as device-only until upload exists |
+| P-15 | Remaining accessibility gaps: course cards not keyboard-reachable, consent box pre-ticked on login, hand-rolled dialogs in Settings and the grader lack focus trapping (F-12, F-23) | Use the shared Radix `Modal` everywhere; real opt-in consent |
+| P-16 | Dead code: `ModuleEditor`, `StudioToolbar`, `SecuritySettingsPanel`, `StorageMetricsPanel`, `useCourseSearch` (F-28) | Delete after confirming no imports |
+| P-17 | ESLint ignores every source file, so hooks and a11y rules never run (F-30) | Fix `eslint.config.mjs` file globs; add `react-hooks` and `jsx-a11y` |
+| P-18 | A full page reload after login returns to the sign-in screen on the local stack | Check with the auth owner whether session restore on reload is intended |
 
 ## Media pipeline (M)
 
