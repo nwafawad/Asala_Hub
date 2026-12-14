@@ -4,7 +4,7 @@ set -e
 # Asala Hub Backend Entrypoint Script
 # Waits for database readiness, executes Alembic migrations, optionally seeds initial data, and executes main command.
 
-DB_URL="${DATABASE_URL:-postgresql://postgres:postgres@db:5432/asalahub}"
+python -c 'from app.core.config import settings'
 
 echo "[entrypoint] Waiting for database connection..."
 python -c "
@@ -30,8 +30,8 @@ echo "[entrypoint] Running database migrations (alembic upgrade head)..."
 alembic upgrade head
 
 if [ "${AUTO_SEED:-false}" = "true" ]; then
-    echo "[entrypoint] AUTO_SEED is enabled. Seeding admin user and mock accounts..."
-    python -m app.scripts.seed_admin || echo "[entrypoint] WARNING: Auto-seeding failed or partially completed."
+    echo "[entrypoint] AUTO_SEED is enabled. Seeding admin user..."
+    python -m app.scripts.seed_admin
 fi
 
 echo "[entrypoint] Starting backend application..."

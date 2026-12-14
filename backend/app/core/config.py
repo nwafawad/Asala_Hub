@@ -6,6 +6,9 @@ and security variables used across the application via Pydantic settings.
 """
 
 import os
+from urllib.parse import urlsplit, unquote
+
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings
 
 from typing import Literal
@@ -15,7 +18,7 @@ class Settings(BaseSettings):
     Application settings loaded from environment variables and an optional .env file.
     """
     # Environment mode: 'development', 'staging', or 'production'
-    ENVIRONMENT: str = "development"
+    ENVIRONMENT: Literal["development", "staging", "production", "prod", "test"] = "development"
 
     # Database URL configuration
     DATABASE_URL: str = "postgresql://postgres:postgres@db:5432/asalahub"
@@ -64,8 +67,36 @@ class Settings(BaseSettings):
     BACKUP_STATUS_FILE: str = "backups/last_backup_status.json"
 
 
+    @field_validator("ENVIRONMENT", mode="before")
+    @classmethod
+    def normalize_environment(cls, value):
+        return value.strip().lower() if isinstance(value, str) else value
 
-
+    @model_validator(mode="after")
+    def validate_deployment(self):
+        if not self.is_production:
+            return self
+        if len(self.JWT_SECRET_KEY.strip()) < 32 or self.JWT_SECRET_KEY.strip() in {
+            "CHANGE-ME-IN-PRODUCTION-DEFAULT-SECRET-KEY",
+            "CHANGE_THIS_TO_A_COMPLEX_SECRET_IN_PRODUCTION",
+            "asala_hub_prod_secret_key_928374928374",
+            "asala_hub_dev_secret_key_129384729384",
+        }:
+            raise ValueError("Provide a private JWT_SECRET_KEY of at least 32 characters")
+        database = urlsplit(self.normalized_database_url)
+        if database.scheme != "postgresql" or unquote(database.password or "").strip() in ("", "postgres"):
+            raise ValueError("Provide a PostgreSQL URL with a non-default password")
+        if not self.allowed_hosts_list:
+            raise ValueError("Provide at least one frontend origin")
+        for origin in self.allowed_hosts_list:
+            parsed = urlsplit(origin)
+            if (not parsed.hostname or parsed.username is not None or "*" in origin
+                    or origin != f"https://{parsed.netloc}" or any(c.isspace() for c in origin)
+                    or parsed.port == 0):
+                raise ValueError("ALLOWED_HOSTS requires exact HTTPS origins")
+        if self.CAMPUS_MODE and not self.CLOUD_SYNC_ENDPOINT.startswith("https://"):
+            raise ValueError("Use HTTPS for the cloud relay")
+        return self
 
     @property
     def is_production(self) -> bool:
@@ -94,7 +125,8 @@ class Settings(BaseSettings):
 
     model_config = {
         "env_file": ".env",
-        "extra": "ignore"
+        "extra": "ignore",
+        "hide_input_in_errors": True
     }
 
 # Global settings instance

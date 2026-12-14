@@ -5,7 +5,7 @@ services:
     restart: always
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD for production}
       POSTGRES_DB: ${POSTGRES_DB:-asalahub}
     volumes:
       - postgres_data_prod:/var/lib/postgresql/data
@@ -24,14 +24,14 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres@db:5432/asalahub}
-      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-http://localhost:3000}
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-asala_hub_prod_secret_key_928374928374}
+      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL for production}
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:?Set ALLOWED_HOSTS for production}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?Set JWT_SECRET_KEY for production}
       - ENVIRONMENT=production
       - CAMPUS_MODE=${CAMPUS_MODE:-false}
       - CLOUD_SYNC_ENDPOINT=${CLOUD_SYNC_ENDPOINT:-http://localhost:8000/sync/campus}
       - CAMPUS_SERVICE_ACCOUNT_TOKEN=${CAMPUS_SERVICE_ACCOUNT_TOKEN:-}
-      - AUTO_SEED=${AUTO_SEED:-false}
+      - AUTO_SEED=false
     volumes:
       - backend_uploads_prod:/app/uploads
       - backups_prod:/backups
@@ -52,7 +52,7 @@ services:
     environment:
       - POSTGRES_HOST=db
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD for production}
       - POSTGRES_DB=${POSTGRES_DB:-asalahub}
       - RETENTION_DAYS=${RETENTION_DAYS:-14}
     volumes:
@@ -74,13 +74,13 @@ services:
       dockerfile: Dockerfile
       target: runner
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?Set NEXT_PUBLIC_API_URL for production}
     container_name: asala_frontend_prod
     restart: always
     ports:
       - "3000:3000"
     environment:
-      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:?Set NEXT_PUBLIC_API_URL for production}
       - NODE_ENV=production
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000"]

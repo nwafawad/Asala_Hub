@@ -12,10 +12,10 @@ services:
       - key: BACKUP_STATUS_SOURCE
         value: database
       - key: AUTO_SEED
-        value: "true"
+        value: "false"
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET_KEY
         generateValue: true
       - key: ALLOWED_HOSTS
-        value: "*"
+        sync: false
