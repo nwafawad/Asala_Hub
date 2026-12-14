@@ -175,8 +175,10 @@ it('retains rejected content until a newer server resolution arrives and keeps i
     code: 'version_conflict', server_content: 'server', submission_version: 2 }] } });
   await syncPage(db);
   const refresh = async (version: number) => {
-    get.mockResolvedValueOnce({ data: [{ id: sub.id, assignment_id: sub.assignmentId, version,
-      submitted_at: now(), sync_status: 'synced', content: 'resolved' }] });
+    const metadata = { id: sub.id, version, updated_at: now(), sync_status: 'synced' };
+    get.mockImplementation(async path => ({ data: [path.endsWith('/metadata') ? metadata : {
+      ...metadata, assignment_id: sub.assignmentId, submitted_at: now(), content: 'resolved',
+    }] }));
     await rehydrateStorage(true, true);
   };
   await refresh(2);

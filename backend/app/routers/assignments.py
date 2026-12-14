@@ -9,10 +9,9 @@ import uuid
 import json
 import asyncio
 from typing import List, Optional
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import StreamingResponse
-from sqlmodel import Session, select
-from sqlalchemy.orm import joinedload
+from sqlmodel import Session
 
 from app.core.database import get_session
 from app.core.exceptions import ResourceNotFoundError, PermissionDeniedError, ResourceConflictError
@@ -29,9 +28,11 @@ from app.schemas.assignments import (
     AssignmentUpdate,
     AssignmentRead,
     GradeUpdate,
+    SubmissionMetadata,
     SubmissionRead,
 )
 import app.crud.assignments as crud_assignments
+from app.crud import submission_reads
 
 router = APIRouter(tags=["assignments"])
 
@@ -154,19 +155,29 @@ def grade_submission(
 def list_visible_submissions(
     current_user: User = Depends(require_role(UserRole.student, UserRole.educator)),
     session: Session = Depends(get_session),
-    skip: int = 0,
-) -> List[SubmissionRead]:
-    query = (select(Submission).join(Assignment).join(Course)
-             .options(joinedload(Submission.student), joinedload(Submission.assignment))
-             .where(Submission.is_deleted == False, Course.is_deleted == False))
-    if current_user.role == UserRole.student:
-        query = query.where(Submission.student_id == current_user.id)
-    else:
-        query = query.where(Course.educator_id == current_user.id)
-    rows = session.exec(query.order_by(Submission.id).offset(skip).limit(50)).all()
-    return [SubmissionRead.model_validate(row).model_copy(update={
-        "student_name": row.student.full_name, "assignment_title": row.assignment.title,
-    }) for row in rows]
+    skip: int = Query(0, ge=0),
+):
+    return submission_reads.submission_details(session, current_user, skip=skip)
+
+
+@router.get("/assignments/my-submissions/metadata", response_model=List[SubmissionMetadata])
+def list_submission_metadata(
+    current_user: User = Depends(require_role(UserRole.student, UserRole.educator)),
+    session: Session = Depends(get_session),
+    skip: int = Query(0, ge=0),
+):
+    """Read up to 200 change markers, including updates that only change a grade."""
+    return submission_reads.submission_metadata(session, current_user, skip)
+
+
+@router.get("/assignments/my-submissions/batch", response_model=List[SubmissionRead])
+def download_visible_submissions(
+    ids: List[uuid.UUID] = Query(..., min_length=1, max_length=10),
+    current_user: User = Depends(require_role(UserRole.student, UserRole.educator)),
+    session: Session = Depends(get_session),
+):
+    """Check current visibility again, omitting unavailable IDs from the result."""
+    return submission_reads.submission_details(session, current_user, ids=ids)
 
 
 @router.get("/assignments/my-submissions-stream")

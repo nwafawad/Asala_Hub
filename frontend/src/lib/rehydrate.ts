@@ -1,4 +1,4 @@
-import { api } from './api';
+import { pages, rememberSubmissions, submissionPages } from './hydrationReads';
 import { db, type CachedSubmission, type AsalaHubDatabase } from './db';
 import { QUEUE_CHANGED, assertActive, openSubmission, protectSubmission } from './offline';
 import { mapCourseReadToCached, mapModuleReadToCached, mapSubmissionReadToCached } from './mappers';
@@ -8,26 +8,12 @@ import { notifyStorageUpdated } from './events';
 const requests = new WeakMap<AsalaHubDatabase, Promise<void>>();
 const lastRefresh = new WeakMap<AsalaHubDatabase, number>();
 
-async function pages<T>(store: AsalaHubDatabase, path: string, size: number) {
-  const items: T[] = [];
-  for (;;) {
-    assertActive(store);
-    const response = await api.get<T[]>(path, {
-      params: { skip: items.length }, signal: store.abort.signal,
-      headers: { 'X-Asala-Actor': store.ownerId },
-    });
-    if (!Array.isArray(response.data)) throw new Error('Invalid page');
-    items.push(...response.data);
-    if (response.data.length < size) return items;
-  }
-}
-
 async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
   const startId = (await store.transactionLogs.orderBy('id').last())?.id ?? 0;
   const dirty = new Set<string>();
   const staleGrades = new Set<string>();
   const conflicts = new Set<string>();
-  const replaceable = (existing: CachedSubmission, incoming: CachedSubmission) => {
+  const replaceable = (existing: CachedSubmission, incoming: Pick<CachedSubmission, 'version' | 'syncStatus'>) => {
     if ((existing.version ?? 1) > (incoming.version ?? 1)) return false;
     if (existing.syncStatus === 'synced') return true;
     if (existing.syncStatus !== 'failed') return false;
@@ -38,7 +24,7 @@ async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
       (incoming.version ?? 1) > (existing.version ?? 1);
   };
   const collect = async () => {
-    await store.transactionLogs.filter(log => log.status === 'pending' || log.status === 'failed' || (log.id ?? 0) > startId)
+    await store.transactionLogs.where('status').anyOf(['pending', 'failed']).or('id').above(startId)
       .each(log => {
         if (log.action === 'GRADE_ASSIGNMENT' && log.status === 'failed' && log.errorMessage === 'stale_grade') {
           staleGrades.add(log.offlineId);
@@ -57,21 +43,24 @@ async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
       pages<ModuleReadDTO>(store, '/courses/' + course.id + '/modules/full', 100).catch(() => [])));
     modules.push(...group.flat());
   }
-  const submissions = await pages<SubmissionReadDTO>(store, '/assignments/my-submissions', 50).catch(() => []);
+  const submissions = await submissionPages(store, gradesOnly, dirty, replaceable).catch(() => []);
+  if (gradesOnly && !submissions.length) return;
   assertActive(store);
   // Do asynchronous cryptography outside IndexedDB's transaction lifetime.
-  const rows: CachedSubmission[] = [];
+  const rows: { row: CachedSubmission; dto: SubmissionReadDTO }[] = [];
   for (const dto of submissions) {
     const row = await store.cachedSubmissions.get(dto.id);
     const fresh = mapSubmissionReadToCached(dto);
     if (row && !replaceable(row, fresh)) continue;
     const old = row && await openSubmission(row);
-    rows.push(await protectSubmission({ ...fresh, draftHistory: old?.draftHistory,
+    const encrypted = await protectSubmission({ ...fresh, draftHistory: old?.draftHistory,
       deviceConflictDrafts: old?.deviceConflictDrafts,
-      serverSeqNum: old?.version === fresh.version ? old?.serverSeqNum : undefined }));
+      serverSeqNum: old?.version === fresh.version ? old?.serverSeqNum : undefined });
+    rows.push({ row: encrypted, dto });
   }
   assertActive(store);
   let queueChanged = false;
+  const applied: SubmissionReadDTO[] = [];
   await store.transaction('rw', [store.cachedCourses, store.cachedModules, store.cachedSubmissions,
     store.transactionLogs], async () => {
     await collect();
@@ -91,7 +80,7 @@ async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
         isCompleted: old?.isCompleted, userNotes: old?.userNotes, audioArrayBuffer: old?.audioArrayBuffer,
         attachmentFile: old?.attachmentFile, videoOfflineText: fresh.videoOfflineText ?? old?.videoOfflineText });
     }
-    for (const row of rows) {
+    for (const { row, dto } of rows) {
       const old = await store.cachedSubmissions.get(row.id);
       if (dirty.has(row.id) || (old && !replaceable(old, row))) continue;
       if (old?.pendingId && conflicts.has(old.pendingId)) {
@@ -100,10 +89,12 @@ async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
         queueChanged = true;
       }
       await store.cachedSubmissions.put(row);
+      applied.push(dto);
     }
   });
+  rememberSubmissions(store, applied);
   if (store === db && queueChanged) window.dispatchEvent(new Event(QUEUE_CHANGED));
-  if (store === db && (rows.length || modules.length || courses.length)) notifyStorageUpdated();
+  if (store === db && (applied.length || modules.length || courses.length)) notifyStorageUpdated();
 }
 
 export async function rehydrateStorage(force = false, gradesOnly = false) {

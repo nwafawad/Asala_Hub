@@ -39,7 +39,7 @@ flowchart TB
 
     Device -- "HTML/JS/CSS" --> FE
     CTX -- "REST JSON + Bearer/cookie JWT<br/>gzip POST /sync" --> BE
-    CTX -- "Poll GET /assignments/my-submissions every 30 s" --> BE
+    CTX -- "Poll submission metadata every 30 s" --> BE
     BE -- "If CAMPUS_MODE=true, POST /sync/campus to cloud" --> CLOUD
 ```
 
@@ -130,7 +130,7 @@ asala_hub/
 | Session recovery | `AuthContext.tsx` uses the tab key and the sealed IndexedDB record to [restore a valid session](09-security.md#offline-login) on reload. |
 | Read data | `lib/rehydrate.ts` pages through courses, full modules and visible submissions while protecting local edits. |
 | Write data | `lib/offline.ts` commits the snapshot and log together. `lib/sync.ts` sends due work and verifies receipts. |
-| Grades to students | The provider polls `GET /assignments/my-submissions` every 30 seconds when online with a valid session. |
+| Grades to students | The provider polls `GET /assignments/my-submissions/metadata` every 30 seconds while online and enabled. It requests changed submissions through `GET /assignments/my-submissions/batch`. |
 | Admin | `hooks/useAdminApi.ts` calls `/admin/*` online. The dashboard, directory and user details offer retries after failed reads. |
 
 ## Cross-cutting concerns
