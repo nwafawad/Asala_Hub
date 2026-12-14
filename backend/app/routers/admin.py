@@ -38,6 +38,7 @@ from app.schemas.admin import (
     AdminDashboardStats,
 )
 import app.crud.admin as crud_admin
+from app.services import admin_accounts
 
 logger = logging.getLogger("asala_hub")
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -136,7 +137,7 @@ def create_user_for_admin(
     Directly provision a new student or educator account. Requires elevated admin authentication.
     Generates temporary credentials and sets must_change_password=True.
     """
-    return crud_admin.create_user_by_admin(
+    return admin_accounts.create_user_by_admin(
         session=session,
         payload=payload,
         admin_user=current_user,
@@ -144,7 +145,7 @@ def create_user_for_admin(
 
 
 @router.post("/users/bulk-import", response_model=BulkUserImportResponse)
-async def bulk_import_users(
+def bulk_import_users(
     file: UploadFile = File(...),
     current_user: User = Depends(require_admin),
     session: Session = Depends(get_session),
@@ -157,8 +158,8 @@ async def bulk_import_users(
     if file.filename and not file.filename.lower().endswith(".csv") and file.content_type not in ("text/csv", "application/vnd.ms-excel", "text/plain", "application/octet-stream"):
         raise DomainException("Uploaded file must be a valid CSV file (.csv)", status_code=status.HTTP_400_BAD_REQUEST)
 
-    contents = await file.read()
-    return crud_admin.bulk_import_users_by_admin(
+    contents = file.file.read()
+    return admin_accounts.bulk_import_users_by_admin(
         session=session,
         csv_bytes=contents,
         admin_user=current_user,
@@ -214,7 +215,7 @@ def reset_user_password(
     Reset user password (generated or custom). Requires elevated admin re-auth.
     Forces must_change_password=True and revokes active sessions.
     """
-    success, temp_pass = crud_admin.reset_user_password(
+    success, temp_pass = admin_accounts.reset_user_password(
         session=session,
         user_id=user_id,
         admin_user=current_user,
@@ -241,7 +242,7 @@ def suspend_user(
     """
     Suspend account, revoke active sessions, and log audit event. Requires elevated admin re-auth.
     """
-    success, had_unsynced = crud_admin.suspend_user(
+    success, had_unsynced = admin_accounts.suspend_user(
         session=session,
         user_id=user_id,
         admin_user=current_user,
@@ -265,7 +266,7 @@ def reactivate_user(
     """
     Reactivate suspended account and log audit event. Requires elevated admin re-auth.
     """
-    success = crud_admin.reactivate_user(
+    success = admin_accounts.reactivate_user(
         session=session,
         user_id=user_id,
         admin_user=current_user,
@@ -285,7 +286,7 @@ def force_logout_user(
     """
     Revoke all active refresh token sessions for target user.
     """
-    success = crud_admin.force_logout_user(
+    success = admin_accounts.force_logout_user(
         session=session,
         user_id=user_id,
         admin_user=current_user,

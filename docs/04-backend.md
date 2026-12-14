@@ -100,6 +100,12 @@ Endpoint-by-endpoint reference: [07-api-reference.md](07-api-reference.md).
 
 ## Services
 
+### Admin accounts and queries
+
+`backend/app/services/admin_accounts.py` commits new users and audit records together. CSV imports run in a synchronous route on the worker thread pool, validate rows, group duplicate lookups, and use a savepoint per accepted account. Invalid rows are reported by row number. An unexpected failure rolls back the import. A custom reset requires a password. Revocation workflows lock the account before invalidating its refresh sessions.
+
+`backend/app/crud/admin_queries.py` loads directory counts in four queries per nonempty page. User details share the same totals and limit recent submission previews to five. Audit labels load with their events.
+
 ### `services/auth_service.py`
 `register_new_user`, `authenticate_user` (constant-time-ish via dummy bcrypt hash; blocks `suspended`), `refresh_tokens` (revokes old refresh token, issues a new pair, logs reuse of revoked tokens), `logout_user`, and the shared `_issue_tokens_and_session` that writes the `RefreshToken` row and sets both cookies.
 
