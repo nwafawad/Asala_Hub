@@ -121,6 +121,8 @@ export const AssignmentStudio: React.FC<AssignmentStudioProps> = ({
       };
 
       const updatedModulePayload: Partial<CachedModule> = {
+        id: initialModule?.id,
+        sequenceOrder: initialModule?.sequenceOrder,
         courseId,
         title: title.trim(),
         titleAr: titleAr.trim() || undefined,

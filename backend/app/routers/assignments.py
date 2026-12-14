@@ -118,7 +118,7 @@ def delete_assignment(
     """
     Delete an assignment.
     Only the owning Educator of the parent course is authorized to delete assignments.
-    Cascades to delete all child submissions.
+    Removes any mirrored module. Existing submissions block deletion.
     """
     assignment = _get_assignment_or_raise(session, assignment_id, course_id, current_user.id)
     crud_assignments.delete_assignment(session, assignment)

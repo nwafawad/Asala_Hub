@@ -3,8 +3,9 @@ from __future__ import annotations
 import uuid
 from typing import List, Optional
 from sqlmodel import Session, select, col
-from sqlalchemy.orm import joinedload
-from app.models import Assignment, Submission, SyncStatus
+from sqlalchemy.orm import contains_eager, joinedload
+from app.models import Assignment, Course, Submission, SyncStatus
+from app.services import curriculum_service
 from app.models.base import get_naive_utc_now
 from app.schemas.assignments import AssignmentCreate, AssignmentUpdate, GradeUpdate
 
@@ -18,7 +19,7 @@ def create_assignment(
     assignment = Assignment(
         title=assignment_in.title,
         description=assignment_in.description,
-        due_date=assignment_in.due_date,
+        due_date=curriculum_service.naive_due_date(assignment_in.due_date),
         course_id=course_id
     )
     session.add(assignment)
@@ -51,9 +52,11 @@ def get_assignment_by_id_and_course(
     Retrieve an assignment by ID and parent course ID.
     Optionally loads the parent course eagerly to allow owner verification.
     """
-    query = select(Assignment).where(col(Assignment.id) == assignment_id, col(Assignment.course_id) == course_id)
+    query = select(Assignment).join(Course).where(
+        col(Assignment.id) == assignment_id, col(Assignment.course_id) == course_id, col(Course.is_deleted) == False
+    )
     if load_course:
-        query = query.options(joinedload(getattr(Assignment, "course")))
+        query = query.options(contains_eager(Assignment.course))
     return session.exec(query).first()
 
 
@@ -63,11 +66,7 @@ def update_assignment(
     """
     Update assignment fields.
     """
-    update_data = assignment_in.model_dump(exclude_unset=True)
-    for key, value in update_data.items():
-        setattr(db_assignment, key, value)
-    db_assignment.updated_at = get_naive_utc_now()
-    session.add(db_assignment)
+    curriculum_service.edit_assignment(session, db_assignment, assignment_in)
     if commit:
         session.commit()
         session.refresh(db_assignment)
@@ -76,9 +75,9 @@ def update_assignment(
 
 def delete_assignment(session: Session, db_assignment: Assignment, commit: bool = True) -> None:
     """
-    Delete an assignment and cascade to its child submissions.
+    Delete an unused assignment with its module, if present.
     """
-    session.delete(db_assignment)
+    curriculum_service.remove_item(session, db_assignment)
     if commit:
         session.commit()
 

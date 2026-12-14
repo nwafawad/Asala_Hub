@@ -56,18 +56,20 @@ curl -s -X POST http://localhost:8000/auth/login \
 | Method | Path | Who | Body | Response |
 | :--- | :--- | :--- | :--- | :--- |
 | POST | `/courses/{course_id}/modules` | edu-owner | `ModuleCreate` | 201 `ModuleRead` |
-| GET | `/courses/{course_id}/modules` | any | | `ModuleSyllabusRead[]` (no `content`, no schemas) ordered by `order_index` |
+| GET | `/courses/{course_id}/modules` | any | `skip=0`, `limit=100` (1–100) | `ModuleSyllabusRead[]` ordered by `order_index`, then ID. Omits lesson content, schema JSON and media fields. |
 | GET | `/courses/{course_id}/modules/full` | any | `skip=0` | Up to 100 `ModuleRead` entries including content, assignment and quiz schemas |
 | GET | `/courses/{course_id}/modules/{module_id}` | any | | `ModuleRead` |
 | PUT | `/courses/{course_id}/modules/{module_id}` | edu-owner | `ModuleUpdate` (all optional) | `ModuleRead` |
-| DELETE | `/courses/{course_id}/modules/{module_id}` | edu-owner | | 204; hard delete |
+| DELETE | `/courses/{course_id}/modules/{module_id}` | edu-owner | | 204 for an unused module and its mirror. 409 if a submission exists. |
 | POST | `/courses/{course_id}/modules/{module_id}/media` | edu-owner | multipart `file` | 202 `{status: "processing", message, module_id, original_filename}`; background job fills `media_variants` |
 
-`ModuleCreate`: `title`, `title_ar?`, `content_type` (`text|reading|audio|video|quiz|assignment|pdf`), `content=""`, `order_index ≥ 0`, `duration_minutes=15`, `points=100`, `due_date?`, `media_url?`, `video_offline_text?`, `quiz_schema? {questions[{id, type, prompt, prompt_ar?, options?[{id, text, text_ar?, is_correct}], correct_answer?, points, explanation?}], passing_score_percentage=70, time_limit_minutes?, allow_retries=true}`, `assignment_schema? {instructions, instructions_ar?, allowed_file_types?, max_file_size_mb=10, rubric_criteria?}`.
+`ModuleCreate`: `title`, `title_ar?`, `content_type` (`text|reading|audio|video|quiz|assignment|pdf`), `content=""`, `order_index ≥ 0`, `duration_minutes=15`, `points=100`, `due_date?`, `media_url?`, `video_offline_text?`, `quiz_schema? {questions[{id, type, prompt, prompt_ar?, options?[{id, text, text_ar?, is_correct}], correct_answer?, points, explanation?}], passing_score_percentage=70, time_limit_minutes?, allow_retries=true, is_graded_assignment=false}`, `assignment_schema? {instructions, instructions_ar?, submission_method? (online_text|file_upload|graded_quiz), allowed_file_types?, max_file_size_mb=10, rubric_criteria?}`.
 
 `ModuleRead` adds `id`, `course_id`, `media_variants {original, audio, summary}`, timestamps.
 
-Note: the `GET` list endpoint has `skip`/`limit` parameters but ignores them.
+The curriculum service in `backend/app/services/curriculum_service.py` shares module and assignment writes between REST and offline sync. Both accept snake case and camel case in quiz and assignment schemas. Assignment modules and graded quizzes have an assignment with the same ID. Updating either side keeps the title, instructions and due date aligned. When both content and assignment instructions are supplied, the instructions take precedence. Converting to ungraded content removes an unused mirror. Existing submissions block removal or conversion with HTTP 409 or a rejected sync item. REST-only assignments can remain standalone.
+
+A deleted course hides its child module and assignment endpoints, including direct lookups and media uploads. Both REST and offline course edits advance the stored course version.
 
 ## Assignments and grading (`routers/assignments.py`)
 
@@ -77,7 +79,7 @@ Note: the `GET` list endpoint has `skip`/`limit` parameters but ignores them.
 | GET | `/courses/{course_id}/assignments` | any | `skip`, `limit` | `AssignmentRead[]` |
 | GET | `/courses/{course_id}/assignments/{assignment_id}` | any | | `AssignmentRead` |
 | PUT | `/courses/{course_id}/assignments/{assignment_id}` | edu-owner | `AssignmentUpdate` | `AssignmentRead` |
-| DELETE | `/courses/{course_id}/assignments/{assignment_id}` | edu-owner | | 204; cascades to submissions |
+| DELETE | `/courses/{course_id}/assignments/{assignment_id}` | edu-owner | | 204 for an unused assignment and its mirror. 409 if a submission exists. |
 | PUT | `/assignments/{assignment_id}/submissions/{submission_id}/grade` | edu-owner | `{grade, version=1, feedback?}` | Persists grade and feedback. HTTP 409 if the reviewed version changed or a conflict is open. |
 | GET | `/assignments/my-submissions` | student or educator | `skip=0` | Up to 50 submissions belonging to the student or the educator’s courses |
 | GET | `/assignments/my-submissions-stream` | any | | `text/event-stream`: `grade_update` events with `[{id, grade, updated_at}]` and `heartbeat` every 15 s |

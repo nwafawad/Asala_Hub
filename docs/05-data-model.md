@@ -135,9 +135,9 @@ erDiagram
 | Table | File | Notes |
 | :--- | :--- | :--- |
 | `user` | `models/user.py` | Email unique. `password_hash` is bcrypt. `status` added by migration 7 |
-| `course` | `models/course.py` | Soft-deleted via `is_deleted`; every read in `crud/courses.py` filters it out. `version` exists but is not incremented by REST updates |
+| `course` | `models/course.py` | Soft-deleted via `is_deleted`; every read in `crud/courses.py` filters it out. REST and sync edits both increment `version` |
 | `module` | `models/module.py` | Assignment modules and graded quizzes populate the matching `assignment` row through `crud/modules.py`. |
-| `assignment` | `models/assignment.py` | Uses the module UUID for mirrored work. The due date is optional. REST-only assignments are supported. |
+| `assignment` | `models/assignment.py` | Uses the module UUID for mirrored work. The due date is optional. REST-only assignments are supported. The curriculum service blocks deletion or ungrading when submissions exist. |
 | `submission` | `models/assignment.py` | Unique student and assignment pair. Stores version, content, files, grade, feedback, conflicting payload and resolution metadata. |
 | `backup_status` | `models/backup.py` | Single external backup receipt with naive UTC completion time, success and byte count. No backup data. |
 | `transactionlog` | `models/transaction.py` | Durable receipt keyed by transaction UUID with actor, action, normalized payload, unique sequence and applied submission version. Campus `synced_at` records cloud confirmation. |

@@ -17,11 +17,12 @@ from sqlmodel import Session
 
 from app.core.config import settings
 from app.core.exceptions import DomainException, PermissionDeniedError
-from app.crud.modules import mirror_assignment
+from app.services import curriculum_service
+from app.schemas.courses import CourseCreate, CourseUpdate
 from app.crud.assignments import get_user_submission_for_assignment
 from app.models.base import get_naive_utc_now
 from app.models.user import User, UserRole, AccountStatus
-from app.models import Assignment, Course, Module, ContentType
+from app.models import Assignment, Course, Module
 from app.models.transaction import TransactionLog
 from app.models.assignment import Submission, SyncStatus
 from app.schemas.sync import (
@@ -152,43 +153,19 @@ def _author(session: Session, actor: User, tx: SyncTransactionIn, data: dict) ->
         course = session.get(Course, tx.entity_id, with_for_update=True, populate_existing=True)
         if course:
             _course(session, actor, course.id)
+            curriculum_service.edit_course(course, CourseUpdate.model_validate(data))
         else:
-            course = Course(id=tx.entity_id, educator_id=actor.id, description="")
-        course.title = data["title"]
-        course.description = data.get("description", course.description)
-        session.add(course)
+            fields = CourseCreate.model_validate(data)
+            session.add(Course(id=tx.entity_id, educator_id=actor.id, **fields.model_dump()))
         return
 
-    module = session.get(Module, tx.entity_id, with_for_update=True, populate_existing=True)
+    module = session.get(Module, tx.entity_id)
     parent = data.get("course_id", data.get("courseId"))
     course_id = _coerce_uuid(parent) if parent else (module.course_id if module else None)
     if not course_id or (module and module.course_id != course_id):
         raise Rejection("Invalid module course")
     _course(session, actor, course_id)
-    if not module:
-        module = Module(id=tx.entity_id, course_id=course_id, content="", order_index=0)
-    module.title = data["title"]
-    kind = data.get("content_type", data.get("type", "assignment" if tx.entity_type == "assignment" else "reading"))
-    module.content_type = ContentType("reading" if kind == "text" else kind)
-    module.content = data.get("content", module.content)
-    module.order_index = int(data.get("order_index", data.get("sequenceOrder", module.order_index)))
-    for field, alias in (("title_ar", "titleAr"), ("duration_minutes", "durationMinutes"),
-                         ("points", "points"), ("quiz_schema", "quizSchema"),
-                         ("assignment_schema", "assignmentSchema"), ("video_offline_text", "videoOfflineText")):
-        if field in data or alias in data:
-            setattr(module, field, data.get(field, data.get(alias)))
-    if any(k in data for k in ("media_url", "videoUrl", "video_url", "audioUrl")):
-        module.media_url = data.get("media_url") or data.get("videoUrl") or data.get("video_url") or data.get("audioUrl")
-    if "due_date" in data or "dueDate" in data:
-        due = data.get("due_date", data.get("dueDate"))
-        if due and not isinstance(due, str):
-            raise Rejection("Invalid due date")
-        module.due_date = _to_naive_utc(datetime.fromisoformat(due.replace("Z", "+00:00")), get_naive_utc_now()) if due else None
-    if any(value is not None and not isinstance(value, dict)
-           for value in (module.quiz_schema, module.assignment_schema)):
-        raise Rejection("Invalid module schema")
-    session.add(module)
-    mirror_assignment(session, module)
+    curriculum_service.sync_module(session, module, tx.entity_id, course_id, tx.entity_type, data)
 
 
 def _submission(session: Session, actor: User, tx: SyncTransactionIn, data: dict,

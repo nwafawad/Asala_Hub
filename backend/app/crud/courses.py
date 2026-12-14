@@ -7,6 +7,7 @@ from sqlalchemy.orm import selectinload, joinedload
 from app.models import Course
 from app.models.base import get_naive_utc_now
 from app.schemas.courses import CourseCreate, CourseUpdate
+from app.services import curriculum_service
 
 
 def create_course(
@@ -147,12 +148,8 @@ def update_course(
     Returns:
         Course: The updated Course database model instance.
     """
-    update_data = course_in.model_dump(exclude_unset=True)
-    for key, value in update_data.items():
-        setattr(db_course, key, value)
-    db_course.version += 1
-    db_course.updated_at = get_naive_utc_now()
-    session.add(db_course)
+    session.refresh(db_course, with_for_update=True)
+    curriculum_service.edit_course(db_course, course_in)
     if commit:
         session.commit()
         session.refresh(db_course)
