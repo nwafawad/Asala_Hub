@@ -49,6 +49,16 @@ class GradeUpdate(BaseModel):
     feedback: Optional[str] = Field(default=None, max_length=2000, description="Optional educator feedback")
 
 
+class SubmissionMetadata(BaseModel):
+    """Lightweight poll response. Grades and feedback can change at the same version."""
+    id: uuid.UUID
+    version: int
+    updated_at: datetime
+    sync_status: SyncStatus
+    student_name: str
+    assignment_title: str
+
+
 class SubmissionRead(BaseModel):
     """
     Read-only schema representing a student Submission.

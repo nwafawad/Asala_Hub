@@ -82,9 +82,11 @@ A deleted course hides its child module and assignment endpoints, including dire
 | DELETE | `/courses/{course_id}/assignments/{assignment_id}` | edu-owner | | 204 for an unused assignment and its mirror. 409 if a submission exists. |
 | PUT | `/assignments/{assignment_id}/submissions/{submission_id}/grade` | edu-owner | `{grade, version=1, feedback?}` | Persists grade and feedback. HTTP 409 if the reviewed version changed or a conflict is open. |
 | GET | `/assignments/my-submissions` | student or educator | `skip=0` | Up to 50 submissions belonging to the student or the educator’s courses |
+| GET | `/assignments/my-submissions/metadata` | student or educator | `skip=0` | Up to 200 visible rows with `id`, `version`, `updated_at`, `sync_status`, `student_name` and `assignment_title` |
+| GET | `/assignments/my-submissions/batch` | student or educator | Repeat the `ids` query parameter with 1 to 10 UUIDs | Visible `SubmissionRead[]` for the requested IDs |
 | GET | `/assignments/my-submissions-stream` | any | | `text/event-stream`: `grade_update` events with `[{id, grade, updated_at}]` and `heartbeat` every 15 s |
 
-Create submissions through `POST /sync`. The app polls the scoped list for grade and feedback changes.
+Create submissions through `POST /sync`. The initial list, metadata and batch endpoints all order by submission ID and exclude deleted submissions and courses. Each batch checks visibility again and omits missing or inaccessible IDs. See `backend/app/crud/submission_reads.py`.
 
 `SubmissionRead` includes `id`, `assignment_id`, `student_id`, `content`, `submitted_at`, `sync_status`, `grade`, `feedback`, `attachments`, `student_name`, `assignment_title`, `version`, `is_deleted`, `created_at` and `updated_at`.
 

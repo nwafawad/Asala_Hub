@@ -2,6 +2,7 @@ import { type AsalaHubDatabase, type TransactionLogItem, db } from './db';
 import { api } from './api';
 import { assertActive, seal, unseal, QUEUE_CHANGED } from './offline';
 import { notifyStorageUpdated } from './events';
+import { forgetSubmission } from './hydrationReads';
 import { compressGzipStream } from './compress';
 import { CURRENT_SCHEMA_VERSION, type SyncTransactionResultDTO, type SubmissionFileDTO } from '@/types/api';
 
@@ -75,6 +76,7 @@ async function record(store: AsalaHubDatabase, item: Entry, payload: Payload, re
       version: accepted || conflict ? result?.submission_version ?? sub.version : sub.version,
     });
   });
+  if (matched && accepted) forgetSubmission(store, item.entityId);
   if (matched && conflict && store === db) {
     window.dispatchEvent(new CustomEvent('asala:version-conflict', {
       detail: { entityId: item.entityId, code: result?.code },

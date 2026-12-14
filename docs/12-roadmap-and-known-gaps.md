@@ -18,7 +18,7 @@ Ordered so that each step unblocks the next.
 flowchart LR
     P0["Migration rehearsal and CI<br/>D-2, T-1"] --> P1["Review legacy queues<br/>G-15"]
     P1 --> P2["Account controls<br/>S-7…S-9"]
-    P2 --> P3["Cross-device reads and admin UI<br/>G-4, G-8, G-13, P-5"]
+    P2 --> P3["Cross-device reads and admin UI<br/>G-8, G-13, P-5"]
     P3 --> P4["Phase 4<br/>Prove the NFRs<br/>T-2…T-5"]
     P4 --> P5["Phase 5<br/>Campus mode + media<br/>G-3, M-1…M-3"]
 ```
@@ -34,12 +34,11 @@ flowchart LR
 
 ## Sync and data integrity (G)
 
-The sync update addressed G-2, G-5 through G-7 and G-9 through G-12. Version 2 adds verified receipts, atomic account-specific storage, attachment transfer and conflict persistence. Offline credential checks and sync ownership address S-4 and S-6. The worker registration issues P-3 and P-4 and dependency compatibility issue D-1 are also addressed.
+The sync update addressed G-2, G-5 through G-7 and G-9 through G-12. [Grade polling](03-frontend.md#assignments-and-grading) addresses G-4 by scanning visible metadata and downloading only changed submissions after initial hydration. Version 2 adds verified receipts, atomic account-specific storage, attachment transfer and conflict persistence. Offline credential checks and sync ownership address S-4 and S-6. The worker registration issues P-3 and P-4 and dependency compatibility issue D-1 are also addressed.
 
 | ID | Issue | Where | Fix |
 | :--- | :--- | :--- | :--- |
 | G-3 | The campus relay supports upstream push only | `campus_sync_service.py` | Test paired live deployments, reconcile historical rows, handle blocked actor groups and design cloud-to-campus pull |
-| G-4 | Clients poll full REST pages, including attachment data | `lib/rehydrate.ts` | Design an authorized delta feed safe under out-of-order commits. Consider fetching files on demand. |
 | G-8 | Completion is accepted as student activity but has no cross-device read model | `module_progress` | Materialize and return per-user progress |
 | G-13 | `quiz_attempt` and `cohort_enrollment` transactions are accepted but only logged; cohorts exist only on one device | sync, `CohortRoster.tsx` | Decide whether cohorts/quiz attempts are server entities; add tables |
 | G-14 | `client_timestamp` is not used for conflict decisions, unlike the SRS wording of LWW | `sync_service.py` | Either implement timestamp LWW for course/module edits or update the SRS to describe the version-based policy |

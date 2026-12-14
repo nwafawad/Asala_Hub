@@ -49,7 +49,9 @@ On initial entry, `HomeContent.tsx` uses `?tab=` if supplied, otherwise it resto
 - In `frontend/src/components/student/AssignmentWorkspace.tsx`, Arabic layouts prefer `assignmentSchema.instructionsAr`. The fallback order is the default instructions, module content and a translated empty state.
 - Saving a draft stores it encrypted on the device. Submit requires non-whitespace text or an attachment and waits for file reading to finish. Offline submissions stay in the account queue until a matching [sync receipt](06-sync-engine.md) confirms delivery.
 - In `frontend/src/components/educator/SubmissionGrader.tsx`, an ungraded score starts blank. Existing scores, including zero, are preserved. Blank, nonnumeric and out-of-range scores show an inline error. The upper limit is the submission maximum, defaulting to 100. `GradeBook.tsx` queues the score and feedback.
-- While online and enabled, `frontend/src/context/SyncContext.tsx` polls `GET /assignments/my-submissions` every 30 seconds for student grades and feedback. The client does not subscribe to the server's event stream.
+- Initial hydration uses `GET /assignments/my-submissions` for complete encrypted offline copies. Every 30 seconds while online and enabled, `frontend/src/context/SyncContext.tsx` polls `/assignments/my-submissions/metadata`. The client scans all visible IDs each time so a late commit is picked up on a later poll.
+- `frontend/src/lib/hydrationReads.ts` compares each version, update timestamp, sync status, student name and assignment title with the last successfully stored response. These markers live in memory for the active account. After accepted local work the client fetches the server copy again, even at the same version. It downloads new or changed work and files through `/assignments/my-submissions/batch` in groups of up to ten. HTTP 404 or 405 from an older server restores full-list polling.
+- `frontend/src/lib/rehydrate.ts` checks drafts, pending edits and unresolved conflicts again before committing. Failed downloads and failed IndexedDB writes leave changes eligible for retry.
 
 ## Admin console
 
