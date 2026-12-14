@@ -130,7 +130,7 @@ All require role `admin` unless noted.
 | GET | `/admin/health` | | `{status, database, total_transaction_logs, unresolved_conflicts, max_server_sequence, users_count{role: n}}` |
 | GET | `/admin/dashboard-stats` | | `{total_students, total_educators, active_accounts, suspended_accounts, unresolved_conflicts, pending_sync_items, recent_audit_events[]}` |
 | POST | `/admin/users` | `{full_name, email, role=student, preferred_language, mode: generate\|custom, custom_password?}` | 201 `{user, temporary_password, message}`. Sets `must_change_password` and records `account_created`. |
-| POST | `/admin/users/bulk-import` | multipart `file` (CSV with `full_name`, `email`, optional `role`, `preferred_language`/`language`) | `{total_rows, success_count, skipped_count, created_users[{..., temporary_password}], errors[{row_number, email, reason}], message}`; audit `bulk_accounts_created` |
+| POST | `/admin/users/bulk-import` | multipart `file` (CSV with `full_name`, `email`, optional `role`, `preferred_language`/`language`) | `{total_rows, success_count, skipped_count, created_users[{..., temporary_password, credential_invalidated}], errors[{row_number, email, reason}], message}`; audit `bulk_accounts_created` |
 | GET | `/admin/users` | `skip`, `limit`, `role?`, `status?`, `search?` | `AdminUserRead[]` with `course_count`, `submission_count`, `pending_sync_count` |
 | GET | `/admin/users/{user_id}` | | `AdminUserDetail` (+ `courses`, `recent_submissions`, `active_session_count`) |
 | POST | `/admin/users/{user_id}/reset-password` | `{mode: generate\|custom, custom_password?}` | `{success, temporary_password?, message}`. Custom mode requires a password. Revokes sessions and records `password_reset`. |

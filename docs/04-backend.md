@@ -166,6 +166,7 @@ Linear Alembic history in `backend/alembic/versions/`:
 | 15 | `m2c83de5678f` | Retain curriculum deletions and reference merged answers |
 | 16 | `m3d94ef67890` | Persist campus quarantine and retry times |
 | 17 | `n4ea50f78901` | Align course and assignment indexes and remove redundant identity indexes |
+| 18 | `o5fb61a89012` | Check legacy session uniqueness before rotation |
 
 Revision `m1b72cd4567e` rejects legacy session tables if the token hash cannot hold 64 characters, timestamps are timezone-aware or extra required columns prevent inserts. Inspect and back up affected installations first. Widen short columns, convert timestamps to naive UTC while preserving their instants and review required columns before retrying the upgrade. A downgrade drops the receipt table, including any pending import results.
 

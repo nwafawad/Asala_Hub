@@ -149,6 +149,8 @@ class BulkUserCreatedItem(BaseModel):
     email: str
     role: UserRole
     temporary_password: str
+    # True when a replayed result withholds a password that was since replaced.
+    credential_invalidated: bool = False
 
 
 class BulkUserImportError(BaseModel):

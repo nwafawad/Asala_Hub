@@ -149,3 +149,15 @@ def test_refuses_incompatible_session_storage(pg, change):
         conn.exec_driver_sql("ALTER TABLE refreshtoken ALTER COLUMN " + change)
     with pytest.raises(RuntimeError, match="Incompatible refreshtoken"):
         migrate("head")
+
+
+@pytest.mark.parametrize("pg", ["n4ea50f78901"], indirect=True)
+@pytest.mark.parametrize("ddl", [
+    "ALTER TABLE refreshtoken ADD UNIQUE (user_id)",
+    "CREATE UNIQUE INDEX legacy_single ON refreshtoken (user_id)",
+])
+def test_refuses_single_session_constraint(pg, ddl):
+    with pg.begin() as conn:
+        conn.exec_driver_sql(ddl)
+    with pytest.raises(RuntimeError, match="Incompatible refreshtoken uniqueness"):
+        migrate("head")

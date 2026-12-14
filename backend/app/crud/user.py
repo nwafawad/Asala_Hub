@@ -141,6 +141,7 @@ def update_user_password(
     Update a user's password securely with bcrypt hashing.
     """
     db_user.password_hash = get_password_hash(new_password)
+    db_user.must_change_password = False
     db_user.updated_at = get_naive_utc_now()
     session.add(db_user)
     if commit:

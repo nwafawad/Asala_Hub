@@ -78,7 +78,13 @@ On reload, `restoreSession` in `frontend/src/context/AuthContext.tsx` checks the
 
 Signing out clears the tab key and session, leaving local coursework on the device. [Clearing local data](03-frontend.md#storage-warnings-and-local-data) also deletes the active account database, including drafts and unsent transactions.
 
-The PWA keeps live tokens in memory and stores them only encrypted under the password-derived key. A late refresh cannot attach a previous account’s token to a new session. `/sync` checks the supplied actor and the browser pins read requests with `X-Asala-Actor`. The service worker excludes API responses from shared caches. Campus relay uses a separate backend secret and retains the original actor’s permissions.
+The PWA keeps live tokens in memory and stores them only encrypted under the password-derived key. A late refresh cannot attach a previous account’s token to a new session. `/sync` checks the supplied actor and the browser pins read requests with `X-Asala-Actor`.
+
+`GET /assignments/my-submissions`, `/metadata` and `/batch` authenticate, check the role and read inside one worker and release their transaction before the response, so polling bursts cannot hold pooled connections while waiting for a worker.
+
+A recovered bulk import withholds any temporary password that a later reset or user change replaced (`temporary_password` is empty and `credential_invalidated` is true) and never alters the reset. `seed_admin` fails when `ADMIN_EMAIL` belongs to a non-admin account and never promotes it. Migration `o5fb61a89012` refuses a legacy `refreshtoken` table with additional unique rules that include neither `id` nor `token_hash`. Review these before upgrading.
+
+The service worker excludes API responses from shared caches. Campus relay uses a separate backend secret and retains the original actor’s permissions.
 
 ## HTTP hardening
 
