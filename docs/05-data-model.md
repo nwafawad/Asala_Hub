@@ -221,3 +221,16 @@ Dexie version 9 in `frontend/src/lib/db.ts`. `AsalaHubDB` holds identities and t
 - `StorageContext` caps the estimated budget at 500 MB. Rounded use above 80% or less than 50 MB remaining triggers a [storage warning](03-frontend.md#storage-warnings-and-local-data).
 - Submission files use ArrayBuffers in memory, encrypted snapshots on disk and base64 with SHA-256 receipts in transit. The limit is 20 files totalling 10 MiB.
 - Synced logs older than 7 days are garbage-collected after each successful sync.
+
+### Campus decisions and failed delivery
+
+A campus admin resolution writes a dedicated `campus_resolution` transaction in the same commit as the reviewed answer. The paired receiver checks the student, the active admin, the prior answer fingerprint and revision before applying the next revision. The browser sync handler cannot issue this event. Deploy both sides before enabling forwarding. Historical decisions need separate reconciliation.
+
+A permanent rejection sets `transactionlog.relay_blocked_at` without setting `synced_at`. The relay holds subsequent work by that actor and on that target. Inspect pending records with the following query on the campus database.
+
+```sql
+SELECT id, entity_type, entity_id, user_id, server_sequence, relay_blocked_at, relay_retry_at
+FROM transactionlog WHERE synced_at IS NULL ORDER BY server_sequence;
+```
+
+Compare the affected record and receipts at both sites. Once the underlying mismatch is resolved, clear only the reviewed row's `relay_blocked_at` using its ID and `synced_at IS NULL`. The worker replays the same transaction ID. Verify cloud confirmation before releasing any additional rows. Never mark a row synced manually or edit its payload. A divergent cloud answer requires review with its owner.

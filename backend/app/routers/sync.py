@@ -14,7 +14,7 @@ from app.core.exceptions import PermissionDeniedError
 from app.core.dependencies import get_current_user
 from app.models.user import User
 from app.schemas.sync import SyncBatchRequest, SyncBatchResponse
-from app.services import sync_service
+from app.services import campus_decisions, sync_service
 
 router = APIRouter(prefix="/sync", tags=["Sync Engine"])
 
@@ -62,4 +62,8 @@ def receive_campus_batch(batch: SyncBatchRequest, db: Session = Depends(get_sess
     actor = db.get(User, batch.actor_id) if batch.actor_id else None
     if not actor or actor.role == "admin":
         raise PermissionDeniedError()
+    if any(tx.entity_type == campus_decisions.DECISION for tx in batch.transactions):
+        if len(batch.transactions) != 1:
+            raise PermissionDeniedError()
+        return campus_decisions.receive(db, actor, batch.transactions[0])
     return sync_service.process_sync_batch(db, actor.id, batch)
