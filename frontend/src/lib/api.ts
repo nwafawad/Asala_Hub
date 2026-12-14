@@ -73,6 +73,9 @@ api.interceptors.response.use(
             if (generation !== sessionGeneration || !data.access_token) throw new Error('Session changed');
             refreshToken = data.refresh_token;
             setAuthToken(data.access_token);
+            window.dispatchEvent(new CustomEvent('asala:tokens-rotated', {
+              detail: { accessToken: data.access_token, refreshToken: data.refresh_token ?? null },
+            }));
             return data.access_token;
           }).catch(err => {
             if (generation === sessionGeneration && err.response?.status === 401) {

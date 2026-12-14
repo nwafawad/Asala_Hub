@@ -189,6 +189,10 @@ export interface UserSession {
   expiresAt: string;
   lastLoginAt: string;
   pinCode?: string;
+  /** Refresh token encrypted under the password-derived key. */
+  refreshToken?: string;
+  /** Password-derived key sealed under a key that only this browser tab holds (lib/tabSession.ts). */
+  tabSeal?: string;
   hasAcceptedConsent?: boolean;
 }
 
