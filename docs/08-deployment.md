@@ -103,6 +103,8 @@ CLOUD_SYNC_ENDPOINT=https://api.example.org/sync/campus
 
 Set the same strong `CAMPUS_SERVICE_ACCOUNT_TOKEN` in the backend secret configuration at both sites. Leave `CAMPUS_MODE=false` on the cloud receiver. Both Compose files pass the endpoint and secret. Keep the secret out of browser variables, logs and commits. Missing credentials disable relay. Check for outstanding campus work with `SELECT count(*) FROM transactionlog WHERE synced_at IS NULL`. A campus receipt alone does not confirm cloud delivery.
 
+On the single-host Linux deployment, the Uvicorn workers share a nonblocking file lock while forwarding a batch. The relay releases its database connection before HTTP requests and retry delays, then records confirmed receipts in a short transaction. The lock file defaults to the system temporary directory. Set `CAMPUS_SYNC_LOCK_FILE` in the backend environment to choose a writable local path shared by all workers. Keep one relay host per campus database. Separate containers need a shared lock file on a filesystem supporting flock. On platforms without flock, run one worker. See `backend/app/services/campus_sync_service.py`.
+
 ## 3. Hosted split (Render + Vercel)
 
 - `render.yaml` deploys only the backend (`asala-hub-backend`, Docker, free plan, Oregon). It sets `ENVIRONMENT=production`, `AUTO_SEED="true"`, `ALLOWED_HOSTS="*"`, generates `JWT_SECRET_KEY`, and leaves `DATABASE_URL` to be set manually. The Dockerfile honours Render's `$PORT`.

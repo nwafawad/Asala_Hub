@@ -8,11 +8,13 @@ used during offline synchronization workflows.
 from __future__ import annotations
 
 import uuid
-from typing import List, Dict
+from typing import Iterable, List, Dict
 from sqlmodel import Session, select, func, col
 
 from app.models.transaction import TransactionLog
 from app.models.assignment import Submission
+from app.models.course import Course
+from app.models.module import Module
 
 
 def get_transaction_logs_by_ids(
@@ -34,6 +36,26 @@ def get_transaction_logs_by_ids(
         select(TransactionLog).where(col(TransactionLog.id).in_(transaction_ids))
     ).all()
     return {log.id: log for log in logs}
+
+
+def get_active_module_ids(
+    session: Session, module_ids: Iterable[uuid.UUID]
+) -> Dict[uuid.UUID, bool]:
+    """
+    Check in one read whether each module exists in a course that is not deleted.
+
+    Returns a flag for every requested ID. The query selects IDs only, so it
+    loads no ORM rows and leaves the identity map unchanged.
+    """
+    ids = list(dict.fromkeys(module_ids))
+    if not ids:
+        return {}
+    active = set(session.exec(
+        select(Module.id)
+        .join(Course, col(Course.id) == col(Module.course_id))
+        .where(col(Module.id).in_(ids), col(Course.is_deleted) == False)  # noqa: E712
+    ).all())
+    return {module_id: module_id in active for module_id in ids}
 
 
 def get_submissions_by_ids(
