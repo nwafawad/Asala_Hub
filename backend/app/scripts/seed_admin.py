@@ -12,6 +12,7 @@ from sqlmodel import Session, select
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
+from app.core.config import settings
 from app.core.database import engine
 from app.models.user import User, UserRole, AccountStatus
 from app.core.security import get_password_hash
@@ -23,6 +24,10 @@ logging.basicConfig(level=logging.INFO)
 def seed_admin_and_users():
     admin_email = os.getenv("ADMIN_EMAIL", "admin@asalahub.org").strip().lower()
     admin_password = os.getenv("ADMIN_PASSWORD", "AdminPassword123!").strip()
+
+    if settings.is_production and (admin_password == "AdminPassword123!"
+                                   or not 12 <= len(admin_password.encode()) <= 72):
+        raise RuntimeError("Set a private ADMIN_PASSWORD of 12 to 72 bytes before seeding")
 
     with Session(engine) as session:
         logger.info(f"Checking for existing Admin user ({admin_email})...")

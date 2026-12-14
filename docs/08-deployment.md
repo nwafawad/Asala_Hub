@@ -79,13 +79,13 @@ Differences from dev (`docker-compose.prod.yml`):
 - Frontend: `runner` stage (Next standalone `server.js`, non-root `nextjs` user). `NEXT_PUBLIC_API_URL` is a **build arg**; rebuild the image when it changes.
 - Volumes: `postgres_data_prod`, `backend_uploads_prod`, `backups_prod`.
 
-Production checklist (none of this is automated today):
+Before the first production restart, check the following settings. Invalid production defaults now stop startup before migrations.
 
-- [ ] `JWT_SECRET_KEY` set; the Compose fallback `asala_hub_prod_secret_key_928374928374` is public in the repo.
+- [ ] `JWT_SECRET_KEY` set to a fresh random secret of at least 32 characters.
 - [ ] `POSTGRES_PASSWORD` changed from `postgres` (the backup sidecar and `DATABASE_URL` must match).
-- [ ] `ALLOWED_HOSTS` is the exact frontend origin, never `*`.
+- [ ] `ALLOWED_HOSTS` is a comma-separated list of exact HTTPS frontend origins without trailing slashes. Add individual preview domains only when needed.
 - [ ] Put a TLS-terminating reverse proxy (Caddy, Nginx, Traefik) in front of ports 3000 and 8000; none is included. Secure cookies require HTTPS.
-- [ ] `AUTO_SEED=false` after the first admin exists, and change the admin password.
+- [ ] Keep auto-seeding disabled. For first provisioning, load a private `ADMIN_PASSWORD` of 12 to 72 bytes in the shell, run `docker compose -f docker-compose.prod.yml exec -e ADMIN_PASSWORD backend python -m app.scripts.seed_admin`, then unset it. Rotate existing default accounts separately.
 - [ ] Copy `backups_prod` off the host (the sidecar only writes locally).
 - [ ] Install FFmpeg in the backend image if media transcoding is wanted (`apt-get install ffmpeg`).
 - [ ] Provision educator and admin accounts through the admin console. Public registration creates students only.
@@ -107,9 +107,8 @@ On the single-host Linux deployment, the Uvicorn workers share a nonblocking fil
 
 ## 3. Hosted split (Render + Vercel)
 
-- `render.yaml` deploys only the backend (`asala-hub-backend`, Docker, free plan, Oregon). It sets `ENVIRONMENT=production`, `AUTO_SEED="true"`, `ALLOWED_HOSTS="*"`, generates `JWT_SECRET_KEY`, and leaves `DATABASE_URL` to be set manually. The Dockerfile honours Render's `$PORT`.
-- With `ALLOWED_HOSTS="*"`, CORS allows **any `https://` origin with credentials** (`allow_origin_regex=https://.*`). Replace with the real Vercel domain. `AUTO_SEED=true` re-runs the seeder on every boot (idempotent, but it keeps the default admin password alive if never changed).
-- `frontend/vercel.json` is a standard Next.js config; set `NEXT_PUBLIC_API_URL` to the Render URL in the Vercel project. `*.vercel.app` origins are always allowed by CORS.
+- The Render blueprint disables seeding and generates a JWT secret. Supply `DATABASE_URL` and `ALLOWED_HOSTS` before deployment. Update existing services separately.
+- `frontend/vercel.json` is a standard Next.js config; set `NEXT_PUBLIC_API_URL` to the Render URL in the Vercel project. List each approved Vercel origin explicitly.
 - Render's free plan sleeps; the first request after idle can take tens of seconds, which the client preflight (3 s) treats as offline.
 - Render runs without a shared backup volume. `BACKUP_STATUS_SOURCE=database` reads the external runner’s durable receipt. Configure the [encrypted backup runner](disaster-recovery.md#external-backup-runner) on an approved host. Until its first report, `last_backup.status` is `unverified` and `stale` is true. Provider recovery settings are independent.
 
@@ -120,10 +119,10 @@ On the single-host Linux deployment, the Uvicorn workers share a nonblocking fil
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | db, db-backup | ✓ | ✓ | |
 | `DATABASE_URL` | backend | ✓ | ✓ | host `db` inside Compose, `localhost` outside |
 | `ALLOWED_HOSTS` | backend | ✓ | ✓ | CORS |
-| `JWT_SECRET_KEY` | backend | ✓ | ✓ | Compose has insecure fallbacks |
+| `JWT_SECRET_KEY` | backend | ✓ | ✓ | Required in production |
 | `ENVIRONMENT` | backend | ✓ | fixed `production` | |
 | `CAMPUS_MODE` | backend | ✓ | ✓ | |
-| `AUTO_SEED` | backend entrypoint | ✓ | ✓ | |
+| `AUTO_SEED` | backend entrypoint | ✓ | fixed false | |
 | `RETENTION_DAYS` | db-backup | ✓ | ✓ | default 14 |
 | `NEXT_PUBLIC_API_URL` | frontend | ✓ | ✓ (build arg + env) | |
 | `CLOUD_SYNC_ENDPOINT`, `CAMPUS_SERVICE_ACCOUNT_TOKEN` | backend | ✓ | ✓ | Paired relay settings |

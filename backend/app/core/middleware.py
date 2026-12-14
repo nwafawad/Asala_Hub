@@ -8,7 +8,6 @@ and CORS origin management.
 import time
 import gzip
 import logging
-from typing import List
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
@@ -72,30 +71,11 @@ async def security_and_logging_middleware(request: Request, call_next):
 
 
 def setup_cors(app: FastAPI) -> None:
-    """
-    Configure CORS middleware on the FastAPI application instance.
-    Supports localhost, Vercel deployments (*.vercel.app), and configured ALLOWED_HOSTS.
-    """
-    raw_origins: List[str] = list(settings.allowed_hosts_list)
-    has_wildcard = "*" in raw_origins
-
-    origins = [o for o in raw_origins if o != "*"]
-    if not origins:
-        origins = [
-            "http://localhost:3000",
-            "http://127.0.0.1:3000",
-        ]
-    origins = list(set(origins))  # Remove duplicate origins
-
-    cors_kwargs = {
-        "allow_origins": origins,
-        "allow_credentials": True,
-        "allow_methods": ["*"],
-        "allow_headers": ["*"],
-    }
-    if has_wildcard:
-        cors_kwargs["allow_origin_regex"] = r"https://.*"
-    else:
-        cors_kwargs["allow_origin_regex"] = r"https://.*\.vercel\.app"
-
-    app.add_middleware(CORSMiddleware, **cors_kwargs)
+    """Only configured origins may make credentialed requests."""
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[origin for origin in settings.allowed_hosts_list if "*" not in origin],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
