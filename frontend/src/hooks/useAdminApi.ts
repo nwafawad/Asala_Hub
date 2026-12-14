@@ -106,10 +106,12 @@ export function useAdminApi() {
     return res.data;
   }, []);
 
-  const bulkImportUsers = useCallback(async (file: File) => {
+  const bulkImportUsers = useCallback(async (file: File, recoveryKey: string) => {
     const formData = new FormData();
     formData.append('file', file);
+    formData.append('recovery_key', recoveryKey);
     const res = await api.post<BulkUserImportResponse>('/admin/users/bulk-import', formData, {
+      timeout: 120_000,
       headers: {
         'Content-Type': 'multipart/form-data',
       },

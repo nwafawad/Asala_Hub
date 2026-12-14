@@ -22,6 +22,14 @@ class AdminActionType(str, Enum):
     bulk_accounts_created = "bulk_accounts_created"
 
 
+class ImportReceipt(TimestampModel, table=True):
+    """Only the browser has the recovery key for this short-lived result."""
+
+    actor_id: uuid.UUID = Field(foreign_key="user.id")
+    file_digest: str
+    encrypted_result: Optional[bytes] = None
+
+
 class AdminAuditEvent(TimestampModel, table=True):
     """
     Compliance-grade audit record for administrative actions.

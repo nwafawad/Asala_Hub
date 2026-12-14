@@ -48,7 +48,7 @@ Rules of thumb used in the codebase:
 5. Includes routers: `auth`, `courses`, `modules`, `assignments`, `sync`, `admin`. **No `/api/v1` prefix.**
 6. Mounts `StaticFiles` at `/uploads` (module media).
 
-In Docker, `entrypoint.sh` first waits up to 30 s for Postgres, runs `alembic upgrade head`, optionally runs `seed_admin` when `AUTO_SEED=true`, then `exec`s the command (`uvicorn ... --port ${PORT:-8000}`; prod Compose overrides with `--workers 4`).
+In Docker, `entrypoint.sh` validates deployment settings, then waits up to 30 s for Postgres, runs `alembic upgrade head`, optionally runs `seed_admin` when `AUTO_SEED=true`, then `exec`s the command (`uvicorn ... --port ${PORT:-8000}`; prod Compose overrides with `--workers 4`).
 
 ## Configuration (`app/core/config.py`)
 
@@ -56,8 +56,8 @@ In Docker, `entrypoint.sh` first waits up to 30 s for Postgres, runs `alembic up
 | :--- | :--- | :--- |
 | `ENVIRONMENT` | `development` | `production`/`prod` forces Secure cookies |
 | `DATABASE_URL` | `postgresql://postgres:postgres@db:5432/asalahub` | `postgres://` is normalised to `postgresql://`; `sqlite...` disables pooling |
-| `ALLOWED_HOSTS` | `http://localhost:3000,http://127.0.0.1:3000` | CORS origins, comma-separated. `*` switches to `allow_origin_regex=https://.*`; otherwise `https://*.vercel.app` is always allowed too |
-| `JWT_SECRET_KEY` | `CHANGE-ME-IN-PRODUCTION-DEFAULT-SECRET-KEY` | HS256 signing key |
+| `ALLOWED_HOSTS` | `http://localhost:3000,http://127.0.0.1:3000` | Exact CORS origins, comma-separated. Production requires HTTPS and rejects wildcards. |
+| `JWT_SECRET_KEY` | `CHANGE-ME-IN-PRODUCTION-DEFAULT-SECRET-KEY` | HS256 signing key. In production supply a private value of at least 32 characters. |
 | `JWT_ALGORITHM` | `HS256` | |
 | `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | `15` | |
 | `JWT_REFRESH_TOKEN_EXPIRE_DAYS` | `7` | |
@@ -102,9 +102,15 @@ Endpoint-by-endpoint reference: [07-api-reference.md](07-api-reference.md).
 
 ### Admin accounts and queries
 
-`backend/app/services/admin_accounts.py` commits new users and audit records together. CSV imports run in a synchronous route on the worker thread pool, validate rows, group duplicate lookups, and use a savepoint per accepted account. Invalid rows are reported by row number. An unexpected failure rolls back the import. A custom reset requires a password. Revocation workflows lock the account before invalidating its refresh sessions.
+`backend/app/services/admin_accounts.py` commits new users and audit records together. CSV imports validate rows, group duplicate lookups, hash passwords with up to five concurrent bcrypt operations per process and use a savepoint per accepted account. Rows containing unsupported fields or zero bytes are reported by row number. An unexpected failure rolls back the import. A custom reset requires a password. Revocation workflows lock the account before invalidating its refresh sessions.
 
-`backend/app/crud/admin_queries.py` loads directory counts in four queries per nonempty page. User details share the same totals and limit recent submission previews to five. Audit labels load with their events.
+`backend/app/crud/admin_queries.py` loads directory counts in four queries per nonempty page. User details share the same totals and limit both course and submission previews to five, including for educators. Audit labels load with their events.
+
+#### Recovering a lost import response
+
+`frontend/src/components/admin/BulkUserImportModal.tsx` creates a random 256-bit recovery key per upload. The import request uses a dedicated 120-second timeout. If the connection fails, keep the dialog open and retry the selected file without replacing it. The same administrator can recover the result for 15 minutes after processing finishes. Closing the dialog or reloading discards the key. If it is lost or expires, check the directory and use the account reset action for the missing credentials. Check for unsent work before resetting any account that has already been used.
+
+`POST /admin/users/bulk-import` accepts a multipart `file` and an optional `recovery_key` of 64 lowercase hex characters. Request a new random key for each new upload. `backend/app/services/import_recovery.py` derives the import ID from the key, binds it to the administrator and file digest, and atomically commits the encrypted report, new accounts and audit record. The same key with a different file or administrator returns 409. Expired retries return 410. Legacy clients without a key receive a one-time response. Responses contain `import_id`, also recorded in audit metadata for successful imports.
 
 ### `services/auth_service.py`
 `register_new_user`, `authenticate_user` (constant-time-ish via dummy bcrypt hash; blocks `suspended`), `refresh_tokens` (revokes old refresh token, issues a new pair, logs reuse of revoked tokens), `logout_user`, and the shared `_issue_tokens_and_session` that writes the `RefreshToken` row and sets both cookies.
@@ -156,6 +162,9 @@ Linear Alembic history in `backend/alembic/versions/`:
 | 11 | `j8e49fa1234b` | Singleton external backup receipt |
 | 12 | `k9f50ab2345c` | Create or adopt `refreshtoken` with existing sessions intact |
 | 13 | `l0a61bc3456d` | Rejected submission receipts and the current conflict transaction ID |
+| 14 | `m1b72cd4567e` | Verify adopted session storage and add import receipts |
+
+Revision `m1b72cd4567e` rejects legacy session tables if the token hash cannot hold 64 characters, timestamps are timezone-aware or extra required columns prevent inserts. Inspect and back up affected installations first. Widen short columns, convert timestamps to naive UTC while preserving their instants and review required columns before retrying the upgrade. A downgrade drops the receipt table, including any pending import results.
 
 Upgrade receiving APIs before campus relays and v3 clients. Revision `l0a61bc3456d` refuses to downgrade a populated conflict history. Keep a verified pre-upgrade backup.
 

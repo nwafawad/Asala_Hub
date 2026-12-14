@@ -4,6 +4,8 @@ import React, { useState, useRef } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useAdminApi } from '@/hooks/useAdminApi';
 import { useOverlay } from '@/context/OverlayContext';
+import { useI18n } from '@/context/I18nContext';
+import { extractErrorMessage } from '@/lib/api';
 import { BulkUserImportResponse } from '@/types/admin';
 import {
   UploadCloud,
@@ -30,6 +32,10 @@ export const BulkUserImportModal: React.FC<BulkUserImportModalProps> = ({
 }) => {
   const { bulkImportUsers } = useAdminApi();
   const { showToast } = useOverlay();
+  const { t } = useI18n();
+  // The key never enters browser storage. Keep it for retries of this file only.
+  const recoveryKey = useRef<string | null>(null);
+  const [notice, setNotice] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -44,6 +50,9 @@ export const BulkUserImportModal: React.FC<BulkUserImportModalProps> = ({
         showToast('Invalid File', 'error', 'Please select a valid CSV file (.csv).');
         return;
       }
+      if (isUploading) return;
+      recoveryKey.current = null;
+      setNotice('');
       setSelectedFile(file);
     }
   };
@@ -56,21 +65,35 @@ export const BulkUserImportModal: React.FC<BulkUserImportModalProps> = ({
         showToast('Invalid File', 'error', 'Please upload a valid CSV file (.csv).');
         return;
       }
+      if (isUploading) return;
+      recoveryKey.current = null;
+      setNotice('');
       setSelectedFile(file);
     }
   };
 
   const handleUpload = async () => {
-    if (!selectedFile) return;
+    if (!selectedFile || isUploading) return;
 
     setIsUploading(true);
+    setNotice('');
     try {
-      const data = await bulkImportUsers(selectedFile);
+      recoveryKey.current ??= Array.from(crypto.getRandomValues(new Uint8Array(32)),
+        byte => byte.toString(16).padStart(2, '0')).join('');
+      const data = await bulkImportUsers(selectedFile, recoveryKey.current);
+      recoveryKey.current = null;
       setResult(data);
-      showToast('Bulk Import Processed', 'success', data.message);
+      showToast(t.admin.importComplete, 'success', data.message);
       onSuccess();
-    } catch (err: any) {
-      showToast('Import Failed', 'error', err?.response?.data?.detail || 'Failed to process bulk CSV file.');
+    } catch (err: unknown) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 410) {
+        setNotice(t.admin.importExpired);
+      } else if (status === 400 || status === 422) {
+        setNotice(extractErrorMessage(err, t.admin.importInvalid));
+      } else {
+        setNotice(t.admin.importUnconfirmed);
+      }
     } finally {
       setIsUploading(false);
     }
@@ -107,6 +130,9 @@ export const BulkUserImportModal: React.FC<BulkUserImportModalProps> = ({
   };
 
   const handleResetModal = () => {
+    if (isUploading) return;
+    recoveryKey.current = null;
+    setNotice('');
     setSelectedFile(null);
     setResult(null);
     setIsUploading(false);
@@ -191,6 +217,8 @@ export const BulkUserImportModal: React.FC<BulkUserImportModalProps> = ({
                   </div>
                 )}
               </div>
+
+              {notice && <p role="alert" className="text-sm text-foreground">{notice}</p>}
 
               {/* Action Buttons */}
               <div className="flex justify-end gap-3 mt-2">
@@ -314,7 +342,10 @@ export const BulkUserImportModal: React.FC<BulkUserImportModalProps> = ({
               <div className="flex justify-end gap-2.5 mt-2">
                 <button
                   type="button"
-                  onClick={() => setResult(null)}
+                  onClick={() => {
+                    setSelectedFile(null);
+                    setResult(null);
+                  }}
                   className="px-4 py-2 rounded-xl border border-border bg-background text-xs font-semibold text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
                 >
                   Import Another File

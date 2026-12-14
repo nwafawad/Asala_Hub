@@ -78,6 +78,7 @@ export interface BulkUserImportError {
 }
 
 export interface BulkUserImportResponse {
+  import_id: string;
   total_rows: number;
   success_count: number;
   skipped_count: number;

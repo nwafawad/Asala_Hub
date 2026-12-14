@@ -102,11 +102,10 @@ def get_user_detail_for_admin(session: Session, user_id: uuid.UUID) -> Optional[
 
     course_count, submission_count = _directory_totals(session, [u])[u.id]
 
-    # Fetch courses
+    courses = select(Course.id, Course.title).where(col(Course.is_deleted).is_(False))
     if u.role == UserRole.educator:
-        courses_db = session.exec(select(Course).where(col(Course.educator_id) == u.id, col(Course.is_deleted) == False)).all()
-    else:
-        courses_db = session.exec(select(Course).where(col(Course.is_deleted) == False).order_by(Course.created_at.desc(), Course.id).limit(5)).all()
+        courses = courses.where(Course.educator_id == u.id)
+    courses_db = session.exec(courses.order_by(col(Course.created_at).desc(), Course.id).limit(5)).all()
 
     course_list = [CourseBasicInfo(id=c.id, title=c.title) for c in courses_db]
 

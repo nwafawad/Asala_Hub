@@ -2,9 +2,21 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Literal, Optional
-from pydantic import BaseModel, EmailStr, ConfigDict
+from typing import Annotated, Literal, Optional
+from pydantic import AfterValidator, BaseModel, EmailStr, ConfigDict
+from app.core.exceptions import DomainException
 from app.models import UserRole
+
+
+def _check_password(password: str) -> str:
+    # Avoid returning the raw input in a Pydantic validation response.
+    if len(password) < 6 or not password.strip() or len(password.encode("utf-8")) > 72:
+        raise DomainException("Use at least 6 characters and at most 72 UTF-8 bytes", status_code=422)
+    return password
+
+
+NewPassword = Annotated[str, AfterValidator(_check_password)]
+
 
 class UserRegister(BaseModel):
     """
@@ -12,11 +24,12 @@ class UserRegister(BaseModel):
     """
     full_name: str
     email: EmailStr
-    password: str
+    password: NewPassword
     role: Literal[UserRole.student] = UserRole.student
     preferred_language: str = "en"
     requires_guardian_consent: bool = False
     guardian_email: Optional[EmailStr] = None
+
 
 class UserLogin(BaseModel):
     """

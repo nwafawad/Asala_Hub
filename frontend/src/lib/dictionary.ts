@@ -85,6 +85,10 @@ export const dictionary = {
       statsFailed: 'Could not load system statistics. The numbers below are not available.',
       usersFailed: 'Could not load the user directory.',
       detailFailed: 'Could not load this account.',
+      importUnconfirmed: 'Some accounts may already exist. Keep this window open and retry the selected file within 15 minutes to recover the original results. If you close it, check the directory and reset only missing passwords.',
+      importExpired: 'The recovery window has closed. Check the directory and reset only missing passwords.',
+      importInvalid: 'Check the CSV format and try again.',
+      importComplete: 'Import complete',
     },
     nav: {
       dashboard: 'Dashboard',
@@ -396,6 +400,10 @@ export const dictionary = {
       statsFailed: 'تعذّر تحميل إحصاءات النظام. الأرقام أدناه غير متاحة.',
       usersFailed: 'تعذّر تحميل دليل المستخدمين.',
       detailFailed: 'تعذّر تحميل هذا الحساب.',
+      importUnconfirmed: 'ربما أُنشئت بعض الحسابات بالفعل. اترك النافذة مفتوحة وأعد رفع الملف المحدد خلال ١٥ دقيقة لاستعادة النتائج الأصلية. إذا أغلقتها، راجع دليل الحسابات وأعد تعيين كلمات المرور المفقودة فقط.',
+      importExpired: 'انتهت مهلة الاستعادة. راجع دليل الحسابات وأعد تعيين كلمات المرور المفقودة فقط.',
+      importInvalid: 'تحقق من تنسيق ملف CSV ثم أعد المحاولة.',
+      importComplete: 'اكتمل الاستيراد',
     },
     nav: {
       dashboard: 'اللوحة الرئيسية',

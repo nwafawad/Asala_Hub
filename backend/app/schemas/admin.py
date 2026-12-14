@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, EmailStr
 from app.models.assignment import SyncStatus
 from app.models.user import UserRole, AccountStatus
 from app.models.audit import AdminActionType
+from app.schemas.auth import NewPassword
 
 
 class ConflictResolutionRequest(BaseModel):
@@ -127,9 +128,8 @@ class AdminUserCreatePayload(BaseModel):
     role: UserRole = UserRole.student
     preferred_language: str = Field(default="en", max_length=10)
     mode: Literal["generate", "custom"] = "generate"
-    custom_password: Optional[str] = Field(
+    custom_password: Optional[NewPassword] = Field(
         default=None,
-        min_length=6,
         description="Custom initial password string when mode is 'custom'"
     )
 
@@ -158,6 +158,7 @@ class BulkUserImportError(BaseModel):
 
 
 class BulkUserImportResponse(BaseModel):
+    import_id: uuid.UUID
     total_rows: int
     success_count: int
     skipped_count: int
@@ -171,9 +172,8 @@ class PasswordResetRequest(BaseModel):
     Payload for administrative password reset.
     """
     mode: Literal["generate", "custom"] = "generate"
-    custom_password: Optional[str] = Field(
+    custom_password: Optional[NewPassword] = Field(
         default=None,
-        min_length=6,
         description="Custom password string when mode is 'custom'"
     )
 

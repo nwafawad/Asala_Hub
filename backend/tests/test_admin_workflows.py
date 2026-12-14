@@ -37,6 +37,9 @@ def test_page_counts_and_preview_totals(session, test_educator, test_student):
     detail = admin.get_user_detail_for_admin(session, student)
     assert len(detail.courses) == len(detail.recent_submissions) == 5
     assert (detail.course_count, detail.submission_count) == (7, 7)
+    teaching = admin.get_user_detail_for_admin(session, educator)
+    assert teaching.course_count == 7 and len(teaching.courses) == 5
+    assert [c.id for c in teaching.courses] == [c.id for c in detail.courses]
 
 
 @pytest.mark.parametrize("bulk", [True, False])
@@ -86,3 +89,19 @@ def test_directory_search_treats_wildcards_as_text(session, test_student):
     for term in ("Class_100%", "% /", "_100"):
         assert [row.id for row in admin.get_users_for_admin(session, search=term)] == [test_student.id]
     assert not admin.get_users_for_admin(session, search="Class%Learner")
+
+
+def test_blank_custom_password_cannot_create_or_lock_out_an_account(
+    client, session, test_student, admin_token_headers,
+):
+    payload = {"mode": "custom", "custom_password": "      "}
+    before = test_student.password_hash
+    reset = client.post(f"/admin/users/{test_student.id}/reset-password",
+                        json=payload, headers=admin_token_headers)
+    assert reset.status_code == 422
+    session.refresh(test_student)
+    assert test_student.password_hash == before
+    create = client.post("/admin/users", headers=admin_token_headers,
+                         json={**payload, "full_name": "Student", "email": "new@example.org"})
+    assert create.status_code == 422
+    assert session.exec(select(User).where(User.email == "new@example.org")).first() is None

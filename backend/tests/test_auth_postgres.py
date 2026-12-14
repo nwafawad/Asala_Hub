@@ -139,3 +139,13 @@ def test_legacy_upgrade_keeps_course_and_submission(pg):
         columns = {c["name"]: c for c in sa.inspect(pg).get_columns(table)}
         for field in ("version", "is_deleted"):
             assert columns[field]["default"] is None and not columns[field]["nullable"]
+
+
+@pytest.mark.parametrize("pg", ["j8e49fa1234b", "l0a61bc3456d"], indirect=True)
+@pytest.mark.parametrize("change", ["token_hash TYPE varchar(32)", "expires_at TYPE timestamptz"])
+def test_refuses_incompatible_session_storage(pg, change):
+    RefreshToken.__table__.create(pg, checkfirst=True)
+    with pg.begin() as conn:
+        conn.exec_driver_sql("ALTER TABLE refreshtoken ALTER COLUMN " + change)
+    with pytest.raises(RuntimeError, match="Incompatible refreshtoken"):
+        migrate("head")
