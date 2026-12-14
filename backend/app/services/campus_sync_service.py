@@ -4,21 +4,33 @@ Campus Sync Service.
 Manages scheduled background synchronization of on-campus PostgreSQL transaction logs
 to the central cloud deployment endpoint, featuring exponential backoff retries,
 explicit service authentication, and bulk database reconciliation.
+
+Every backend worker runs the loop, but a host-local file lock lets only one of
+them relay at a time. No database connection is held during HTTP or backoff.
 """
 
 from __future__ import annotations
 
+import os
 import uuid
 import time
 import logging
 import asyncio
-from typing import List, Optional, Union
-from datetime import datetime, timezone
+import tempfile
+import threading
+from contextlib import contextmanager
+from typing import Iterator, List, Optional
+
 import httpx
 from sqlmodel import Session, select, update, col
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX hosts fall back to the in-process lock.
+    fcntl = None
+
 from app.core.config import settings
-from app.core.database import get_session
+from app.core.database import engine
 from app.models import TransactionLog
 from app.models.base import get_naive_utc_now
 from app.schemas.sync import (
@@ -28,6 +40,48 @@ from app.schemas.sync import (
 )
 
 logger = logging.getLogger("asala_hub.campus_sync")
+
+_relay_in_process = threading.Lock()
+
+
+def relay_lock_path() -> str:
+    """Path of the lock file that every worker on this host must share."""
+    return settings.CAMPUS_SYNC_LOCK_FILE.strip() or os.path.join(
+        tempfile.gettempdir(), "asala_hub_campus_relay.lock"
+    )
+
+
+@contextmanager
+def campus_relay_lock() -> Iterator[bool]:
+    """
+    Yield True for the single caller on this host that may relay now, else False.
+
+    Uvicorn workers are separate processes, so a non-blocking exclusive flock()
+    on a local file coordinates them. The kernel drops the lock when the file is
+    closed or the process exits, so a crashed worker cannot leave it stale. The
+    lock does not span hosts: run one campus backend host per campus database.
+    """
+    if not _relay_in_process.acquire(blocking=False):
+        yield False
+        return
+    fd = None
+    try:
+        acquired = True
+        if fcntl is not None:
+            path = relay_lock_path()
+            try:
+                fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                acquired = False
+            except OSError as exc:
+                logger.warning(f"Campus relay lock unavailable at {path}: {type(exc).__name__}")
+                acquired = False
+        yield acquired
+    finally:
+        if fd is not None:
+            os.close(fd)
+        _relay_in_process.release()
 
 
 def get_unsynced_transaction_logs(
@@ -89,7 +143,7 @@ def confirmed_ids(batch: SyncBatchRequest, response: SyncBatchResponse) -> List[
     return accepted
 
 
-def mark_logs_as_synced(session: Session, log_ids: List[uuid.UUID], logs_objs: Optional[List[TransactionLog]] = None) -> None:
+def mark_logs_as_synced(session: Session, log_ids: List[uuid.UUID]) -> None:
     """
     Bulk update synced_at timestamp on transaction log records in a single SQL operation.
     """
@@ -103,12 +157,45 @@ def mark_logs_as_synced(session: Session, log_ids: List[uuid.UUID], logs_objs: O
         .where(col(TransactionLog.id).in_(log_ids))
         .values(synced_at=now)
     )
-    if logs_objs:
-        for log in logs_objs:
-            if log.id in log_ids:
-                log.synced_at = now
-                session.add(log)
     session.commit()
+
+
+def _read_next_batch(session: Session) -> Optional[SyncBatchRequest]:
+    """
+    Read the next actor group, then end the read-only transaction.
+
+    Ending it returns the pooled connection before any network wait. Callers
+    must commit their own pending work before relaying.
+    """
+    if session.new or session.dirty or session.deleted:
+        raise ValueError("The relay requires a dedicated session without pending writes")
+    try:
+        logs = get_unsynced_transaction_logs(session)
+        return build_sync_batch_request(logs) if logs else None
+    finally:
+        session.rollback()
+
+
+def _record_receipts(session: Session, batch: SyncBatchRequest, response: SyncBatchResponse) -> int:
+    """Mark confirmed rows as forwarded in a new short transaction."""
+    accepted_ids = confirmed_ids(batch, response)
+    try:
+        mark_logs_as_synced(session, accepted_ids)
+    except Exception:
+        session.rollback()
+        raise
+    logger.info(
+        f"Campus sync batch push success: {response.synced_count} accepted, {response.error_count} errors"
+    )
+    return len(accepted_ids)
+
+
+def _headers(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+
+
+def _backoff(attempt: int) -> float:
+    return 0.5 * (2 ** (attempt - 1))
 
 
 def push_campus_batch_to_cloud(
@@ -117,65 +204,52 @@ def push_campus_batch_to_cloud(
     """
     Synchronous batch push with exponential backoff retry logic.
     """
-    logs = get_unsynced_transaction_logs(session)
-    if not logs:
-        return 0
-
-    batch_request = build_sync_batch_request(logs)
     token = get_effective_service_token()
     if not token:
         return 0
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Content-Type": "application/json",
-    }
+    with campus_relay_lock() as acquired:
+        if not acquired:
+            logger.debug("Campus relay is running in another worker; skipping this cycle.")
+            return 0
+        batch_request = _read_next_batch(session)
+        if batch_request is None:
+            return 0
 
-    max_retries = settings.CAMPUS_SYNC_MAX_RETRIES
-    close_client = False
+        body = batch_request.model_dump(mode="json")
+        max_retries = settings.CAMPUS_SYNC_MAX_RETRIES
+        close_client = client is None
+        if client is None:
+            client = httpx.Client(timeout=10.0)
 
-    if client is None:
-        client = httpx.Client(timeout=10.0)
-        close_client = True
-
-    try:
-        for attempt in range(1, max_retries + 1):
-            try:
-                response = client.post(
-                    settings.CLOUD_SYNC_ENDPOINT,
-                    json=batch_request.model_dump(mode="json"),
-                    headers=headers,
-                )
-
-                if response.status_code == 200:
-                    batch_response = SyncBatchResponse.model_validate(response.json())
-                    accepted_ids = confirmed_ids(batch_request, batch_response)
-
-                    if accepted_ids:
-                        mark_logs_as_synced(session, accepted_ids, logs_objs=logs)
-
-                    logger.info(
-                        f"Campus sync batch push success: {batch_response.synced_count} accepted, {batch_response.error_count} errors"
+        batch_response = None
+        try:
+            for attempt in range(1, max_retries + 1):
+                try:
+                    response = client.post(
+                        settings.CLOUD_SYNC_ENDPOINT,
+                        json=body,
+                        headers=_headers(token),
                     )
-                    return len(accepted_ids)
+                    if response.status_code == 200:
+                        batch_response = SyncBatchResponse.model_validate(response.json())
+                        break
+                    logger.warning(
+                        f"Campus sync HTTP {response.status_code} on attempt {attempt}/{max_retries}"
+                    )
+                except Exception as e:
+                    logger.warning(
+                        f"Campus sync connection error on attempt {attempt}/{max_retries}: {type(e).__name__}"
+                    )
 
-                logger.warning(
-                    f"Campus sync HTTP {response.status_code} on attempt {attempt}/{max_retries}"
-                )
+                if attempt < max_retries:
+                    time.sleep(_backoff(attempt))
+        finally:
+            if close_client:
+                client.close()
 
-            except Exception as e:
-                logger.warning(
-                    f"Campus sync connection error on attempt {attempt}/{max_retries}: {type(e).__name__}"
-                )
-
-            if attempt < max_retries:
-                sleep_duration = 0.5 * (2 ** (attempt - 1))
-                time.sleep(sleep_duration)
-
-    finally:
-        if close_client:
-            client.close()
-
-    return 0
+        if batch_response is None:
+            return 0
+        return _record_receipts(session, batch_request, batch_response)
 
 
 async def push_campus_batch_to_cloud_async(
@@ -184,65 +258,52 @@ async def push_campus_batch_to_cloud_async(
     """
     Non-blocking async batch push with non-blocking asyncio backoff sleep.
     """
-    logs = get_unsynced_transaction_logs(session)
-    if not logs:
-        return 0
-
-    batch_request = build_sync_batch_request(logs)
     token = get_effective_service_token()
     if not token:
         return 0
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Content-Type": "application/json",
-    }
+    with campus_relay_lock() as acquired:
+        if not acquired:
+            logger.debug("Campus relay is running in another worker; skipping this cycle.")
+            return 0
+        batch_request = _read_next_batch(session)
+        if batch_request is None:
+            return 0
 
-    max_retries = settings.CAMPUS_SYNC_MAX_RETRIES
-    close_client = False
+        body = batch_request.model_dump(mode="json")
+        max_retries = settings.CAMPUS_SYNC_MAX_RETRIES
+        close_client = client is None
+        if client is None:
+            client = httpx.AsyncClient(timeout=10.0)
 
-    if client is None:
-        client = httpx.AsyncClient(timeout=10.0)
-        close_client = True
-
-    try:
-        for attempt in range(1, max_retries + 1):
-            try:
-                response = await client.post(
-                    settings.CLOUD_SYNC_ENDPOINT,
-                    json=batch_request.model_dump(mode="json"),
-                    headers=headers,
-                )
-
-                if response.status_code == 200:
-                    batch_response = SyncBatchResponse.model_validate(response.json())
-                    accepted_ids = confirmed_ids(batch_request, batch_response)
-
-                    if accepted_ids:
-                        mark_logs_as_synced(session, accepted_ids, logs_objs=logs)
-
-                    logger.info(
-                        f"Campus sync batch push success: {batch_response.synced_count} accepted, {batch_response.error_count} errors"
+        batch_response = None
+        try:
+            for attempt in range(1, max_retries + 1):
+                try:
+                    response = await client.post(
+                        settings.CLOUD_SYNC_ENDPOINT,
+                        json=body,
+                        headers=_headers(token),
                     )
-                    return len(accepted_ids)
+                    if response.status_code == 200:
+                        batch_response = SyncBatchResponse.model_validate(response.json())
+                        break
+                    logger.warning(
+                        f"Campus sync HTTP {response.status_code} on attempt {attempt}/{max_retries}"
+                    )
+                except Exception as e:
+                    logger.warning(
+                        f"Campus sync connection error on attempt {attempt}/{max_retries}: {type(e).__name__}"
+                    )
 
-                logger.warning(
-                    f"Campus sync HTTP {response.status_code} on attempt {attempt}/{max_retries}"
-                )
+                if attempt < max_retries:
+                    await asyncio.sleep(_backoff(attempt))
+        finally:
+            if close_client:
+                await client.aclose()
 
-            except Exception as e:
-                logger.warning(
-                    f"Campus sync connection error on attempt {attempt}/{max_retries}: {type(e).__name__}"
-                )
-
-            if attempt < max_retries:
-                sleep_duration = 0.5 * (2 ** (attempt - 1))
-                await asyncio.sleep(sleep_duration)
-
-    finally:
-        if close_client:
-            await client.aclose()
-
-    return 0
+        if batch_response is None:
+            return 0
+        return _record_receipts(session, batch_request, batch_response)
 
 
 async def run_campus_sync_loop(stop_event: Optional[asyncio.Event] = None) -> None:
@@ -260,12 +321,8 @@ async def run_campus_sync_loop(stop_event: Optional[asyncio.Event] = None) -> No
 
             if settings.CAMPUS_MODE:
                 try:
-                    session_gen = get_session()
-                    session = next(session_gen)
-                    try:
+                    with Session(engine) as session:
                         await push_campus_batch_to_cloud_async(session, client=async_client)
-                    finally:
-                        session.close()
                 except Exception as exc:
                     logger.error(f"Unexpected error in campus sync loop: {type(exc).__name__}")
 

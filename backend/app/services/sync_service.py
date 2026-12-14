@@ -276,8 +276,31 @@ def _accepted(log: TransactionLog) -> SyncTransactionResult:
     )
 
 
+def _is_activity(tx: SyncTransactionIn) -> bool:
+    return tx.entity_type in ("module_progress", "quiz_attempt") or (
+        tx.entity_type == "module" and tx.action == "COMPLETE_MODULE"
+    )
+
+
+def _activity_modules(session: Session, actor: User, transactions: list[SyncTransactionIn],
+                      existing: dict) -> dict[uuid.UUID, bool]:
+    """Check every new student activity target in one read-only query.
+
+    A target that another item in this batch writes is left out, so its
+    per-item read sees that write. Other roles are rejected before the lookup.
+    """
+    if actor.role != UserRole.student:
+        return {}
+    written = {t.entity_id for t in transactions if not _is_activity(t)}
+    return crud_sync.get_active_module_ids(session, (
+        t.entity_id for t in transactions
+        if _is_activity(t) and t.entity_id not in written and t.transaction_id not in existing
+    ))
+
+
 def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
-           existing: TransactionLog | None) -> SyncTransactionResult:
+           existing: TransactionLog | None,
+           active_modules: dict[uuid.UUID, bool] | None = None) -> SyncTransactionResult:
     if not MIN_SUPPORTED_SCHEMA_VERSION <= tx.schema_version <= CURRENT_SCHEMA_VERSION:
         return SyncTransactionResult(transaction_id=tx.transaction_id, status="unsupported_schema_version",
                                      code="upgrade", error="Unsupported schema version")
@@ -301,13 +324,14 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
                 server_content=sub.content, submission_version=sub.version,
             )
         version = sub.version
-    elif tx.entity_type in ("module_progress", "quiz_attempt") or (
-        tx.entity_type == "module" and tx.action == "COMPLETE_MODULE"
-    ):
+    elif _is_activity(tx):
         if actor.role != UserRole.student:
             raise Rejection("Unauthorized student activity", "forbidden")
-        module = session.get(Module, tx.entity_id)
-        if not module or module.course.is_deleted:
+        active = (active_modules or {}).get(tx.entity_id)
+        if active is None:
+            module = session.get(Module, tx.entity_id)
+            active = bool(module and not module.course.is_deleted)
+        if not active:
             raise Rejection("Missing module", "missing_parent", True)
         if tx.entity_type != "quiz_attempt" and not isinstance(data.get("isCompleted"), bool):
             raise Rejection("Invalid completion")
@@ -354,12 +378,14 @@ def process_sync_batch(session: Session, user_id: uuid.UUID, batch: SyncBatchReq
             session.connection().exec_driver_sql("BEGIN")
     repeats = Counter(ids)
     existing = crud_sync.get_transaction_logs_by_ids(session, ids)
+    active_modules = _activity_modules(session, actor, transactions, existing)
     sequences = ServerSequenceGenerator(session, len(transactions))
     results = []
     for tx in transactions:
         try:
             with session.begin_nested():
-                result = _apply(session, actor, tx, sequences.next(), existing.get(tx.transaction_id))
+                result = _apply(session, actor, tx, sequences.next(), existing.get(tx.transaction_id),
+                                active_modules)
             if result.status == "accepted" and repeats[tx.transaction_id] > 1 and tx.transaction_id not in existing:
                 existing[tx.transaction_id] = session.get(TransactionLog, tx.transaction_id)
         except DomainException as exc:

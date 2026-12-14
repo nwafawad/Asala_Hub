@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     CAMPUS_SYNC_INTERVAL_SECONDS: int = 30
     CAMPUS_SYNC_BATCH_SIZE: int = 50
     CAMPUS_SYNC_MAX_RETRIES: int = 3
+    # Host-local lock file shared by every backend worker. Empty uses the temp directory.
+    CAMPUS_SYNC_LOCK_FILE: str = ""
 
     # Media Storage & Transcoding Configurations
     MEDIA_UPLOAD_DIR: str = "uploads"
