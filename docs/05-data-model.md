@@ -4,7 +4,7 @@ There are two databases: the **server** PostgreSQL schema (authoritative) and th
 
 ## Server: PostgreSQL 16
 
-Of the ten application tables in `backend/app/models/`, nine share the mixins in `models/base.py`. `BackupStatus` inherits directly from `SQLModel` and stores a single backup receipt with `id = 1`.
+Of the twelve application tables in `backend/app/models/`, eleven share the mixins in `models/base.py`. `BackupStatus` inherits directly from `SQLModel` and stores a single backup receipt with `id = 1`.
 
 - `BaseIDModel`: `id UUID PK` (uuid4 by default; clients may supply their own UUIDs through `/sync`).
 - `TimestampModel`: `created_at`, `updated_at` as **naive UTC** datetimes (`get_naive_utc_now()`), `updated_at` auto-bumped on update.
@@ -16,6 +16,11 @@ Enums are stored as strings (`native_enum=False`), so adding a value needs no Po
 
 ```mermaid
 erDiagram
+    USER ||--o{ IMPORTRECEIPT : "requests (actor_id)"
+    CURRICULUMDELETION {
+        uuid id PK
+        datetime deleted_at
+    }
     USER ||--o{ COURSE : "teaches (educator_id)"
     USER ||--o{ SUBMISSION : "submits (student_id)"
     USER ||--o{ TRANSACTIONLOG : "authors (user_id)"
@@ -150,6 +155,8 @@ erDiagram
 | `module` | `models/module.py` | Assignment modules and graded quizzes populate the matching `assignment` row through `services/curriculum_service.py`. |
 | `assignment` | `models/assignment.py` | Uses the module UUID for mirrored work. The due date is optional. REST-only assignments are supported. The curriculum service blocks deletion or ungrading when submissions exist. |
 | `submission` | `models/assignment.py` | Unique student and assignment pair. Stores version, content, files, grade, feedback, conflicting payload, conflict transaction ID and resolution metadata. |
+| `curriculumdeletion` | `models/module.py` | Retains retired UUIDs so a delayed edit cannot recreate a deleted target. |
+| `importreceipt` | `models/audit.py` | Binds an import ID to its admin and file digest. Keyed imports store a short-lived encrypted response. |
 | `submissionconflict` | `models/assignment.py` | Keeps each rejected candidate and its original result for idempotent replay. These records are excluded from the accepted campus stream. |
 | `backup_status` | `models/backup.py` | Single external backup receipt with naive UTC completion time, success and byte count. No backup data. |
 | `transactionlog` | `models/transaction.py` | Durable receipt keyed by transaction UUID with actor, action, normalized payload, unique sequence and applied submission version. Campus `synced_at` records cloud confirmation. |
@@ -234,3 +241,11 @@ FROM transactionlog WHERE synced_at IS NULL ORDER BY server_sequence;
 ```
 
 Compare the affected record and receipts at both sites. Once the underlying mismatch is resolved, clear only the reviewed row's `relay_blocked_at` using its ID and `synced_at IS NULL`. The worker replays the same transaction ID. Verify cloud confirmation before releasing any additional rows. Never mark a row synced manually or edit its payload. A divergent cloud answer requires review with its owner.
+
+### Index rehearsal on PostgreSQL 16
+
+Before applying `n4ea50f78901`, take a verified backup and allow a maintenance window for index changes. The migration retains primary keys and the unique submission pair. It removes six redundant ID indexes and the extra non-unique submission pair index. It adds the two missing indexes declared in the models.
+
+A synthetic local rehearsal used 10,000 courses and 50,000 assignments. With `EXPLAIN (ANALYZE, TIMING OFF)` the first 100 active courses in creation order used a backward scan of `idx_course_active_created` reading 101 rows, down from a sequential scan returning 8,000 active rows. A per-course due-date query for the next 20 assignments read 20 rows using `idx_assignment_course_due`. The current creation-date endpoint continued to use the existing course ID index.
+
+For 10,000 synthetic submission inserts, PostgreSQL reported about 7.5 MB of write-ahead log after the change versus 9.9 MB before it. This single run did not demonstrate a latency improvement for writes. Recheck the plans, disk space and lock duration on a representative copy of each installation.

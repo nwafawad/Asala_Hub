@@ -2,7 +2,7 @@
 
 This is the working backlog for anyone (human or agent) picking up Asala Hub. Items are grouped by theme with stable IDs that other docs reference. When you fix one, delete it here and update [11-requirements-traceability.md](11-requirements-traceability.md).
 
-Reviewed on 14 December 2026 against `ba8efbb`, including the [frontend](03-frontend.md) and [sync engine](06-sync-engine.md). The [test inventory](10-testing.md) separates automated coverage from manual and deployment checks.
+Reviewed on 15 December 2026 after the backend audit, including the [frontend](03-frontend.md) and [sync engine](06-sync-engine.md). The [test inventory](10-testing.md) separates automated coverage from manual and deployment checks.
 
 ## Where the project is
 
@@ -16,7 +16,7 @@ Ordered so that each step unblocks the next.
 
 ```mermaid
 flowchart LR
-    P0["Migration rehearsal and CI<br/>D-2, T-1"] --> P1["Review legacy queues<br/>G-15"]
+    P0["Migration rehearsal<br/>T-1"] --> P1["Review legacy queues<br/>G-15"]
     P1 --> P2["Account controls<br/>S-7…S-9"]
     P2 --> P3["Cross-device reads and admin UI<br/>G-8, G-13, P-5"]
     P3 --> P4["Phase 4<br/>Prove the NFRs<br/>T-2…T-5"]
@@ -27,25 +27,24 @@ flowchart LR
 
 | ID | Issue | Fix |
 | :--- | :--- | :--- |
-| D-2 | No CI | Run pytest with `ASALA_TEST_POSTGRES_URL` plus `npm ci`, `npm test`, TypeScript, lint and production build |
 | D-3 | `frontend/tsconfig.tsbuildinfo` is committed and can change during incremental type checks | Remove from git, add to `.gitignore` |
 | D-4 | `pytest` and `httpx` are in runtime `requirements.txt` | Split into `requirements-dev.txt` |
 | D-5 | Python 3.11 is the target but nothing enforces it locally | Add `.python-version` / `pyproject.toml` |
 
 ## Sync and data integrity (G)
 
-Sync v3 distinguishes initial submissions from edits, records rejected candidates and advances reviewed grade revisions. Older queued work retains its original semantics. Upgrade receivers before sending v3 entries. A campus admin decision still has no outbound transaction. Rehearse conflict resolution followed by grading against paired databases before enabling the relay (G-3).
+Sync v3 distinguishes initial submissions from edits, records rejected candidates and advances reviewed grade revisions. Ambiguous legacy browser creates now require review on an existing answer. Explicit bare v2 edits remain compatible. Upgrade receivers before sending v3 entries or reviewed campus decisions. Paired test schemas verify resolution followed by grading. Rehearse that sequence on the target sites before rollout (G-3).
 
 The sync update addressed G-2, G-5 through G-7 and G-9 through G-12. [Grade polling](03-frontend.md#assignments-and-grading) addresses G-4 by scanning visible metadata and downloading only changed submissions after initial hydration. Version 2 adds verified receipts, atomic account-specific storage, attachment transfer and conflict persistence. Offline credential checks and sync ownership address S-4 and S-6. The worker registration issues P-3 and P-4 and dependency compatibility issue D-1 are also addressed.
 
 | ID | Issue | Where | Fix |
 | :--- | :--- | :--- | :--- |
-| G-3 | The campus relay supports upstream push only | `campus_sync_service.py` | Test paired live deployments, reconcile historical rows, handle blocked actor groups and design cloud-to-campus pull |
+| G-3 | The campus relay supports upstream push only | `campus_sync_service.py` | Test paired live deployments, reconcile historical rows, rehearse [blocked group recovery](05-data-model.md#campus-decisions-and-failed-delivery) and design cloud-to-campus pull |
 | G-8 | Completion is accepted as student activity but has no cross-device read model | `module_progress` | Materialize and return per-user progress |
 | G-13 | `quiz_attempt` and `cohort_enrollment` transactions are accepted but only logged; cohorts exist only on one device | sync, `CohortRoster.tsx` | Decide whether cohorts/quiz attempts are server entities; add tables |
 | G-14 | `client_timestamp` is not used for conflict decisions, unlike the SRS wording of LWW | `sync_service.py` | Either implement timestamp LWW for course/module edits or update the SRS to describe the version-based policy |
 | G-15 | Shared v7 work lacks reliable ownership | `frontend/src/lib/db.ts` | Preserve isolated originals. Design verified recovery for legacy devices and password resets. |
-| G-16 | SRS §6.1 lists eight server tables. The server also stores backup status and rejected submissions. | `backend/app/models/backup.py`, `backend/app/models/assignment.py` | Include `backup_status` and `submissionconflict` in the next SRS revision. |
+| G-16 | SRS §6.1 lists eight server tables. The server also stores backup status, rejected submissions, deleted curriculum IDs and import receipts. | `backend/app/models/backup.py`, `backend/app/models/assignment.py` | Include the four additional tables in the next SRS revision. |
 
 ## Security (S)
 
@@ -84,9 +83,11 @@ P-18 was fixed in `ba8efbb`. [Same-tab recovery](03-frontend.md#authentication-o
 
 ## Testing and NFR proof (T)
 
+D-2 is complete. The [reconnect tests](sync-resilience.md) exercise the client queue and concurrent authenticated requests with 15% simulated reply loss. Real network and hosted checks remain below.
+
 | ID | Work |
 | :--- | :--- |
-| T-1 | Run the existing migrated PostgreSQL suite in CI and rehearse upgrades on representative copies |
+| T-1 | Migrated tests run in [CI](../.github/workflows/regression.yml). Rehearse upgrades on representative copies |
 | T-2 | Replay captured client requests from all authoring and activity screens through the API in CI |
 | T-3 | Expand the Vitest client tests to cover browser compression and device-specific storage limits |
 | T-4 | Playwright offline E2E (submit offline → reconnect → server has it), with 15% loss via netem/Toxiproxy (NFR 6) |
