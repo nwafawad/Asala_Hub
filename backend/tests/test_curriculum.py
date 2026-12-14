@@ -133,3 +133,65 @@ def test_syllabus_uses_a_bounded_projection(client, session, educator_token_head
     assert all(field not in queries[0] for field in ("module.content,", "quiz_schema", "media_variants"))
     assert client.get(f"{path}?skip=-1", headers=auth).status_code == 422
     assert client.get(f"{path}?limit=101", headers=auth).status_code == 422
+
+
+def test_sparse_graded_quiz_patches_keep_questions_and_mirror(client, session, educator_token_headers):
+    auth = educator_token_headers
+    cid, _ = author(client, auth)
+    path = f"/courses/{cid}/modules"
+    response = client.post(path, headers=auth, json={
+        "title": "Exam", "content_type": "quiz", "order_index": 2,
+        "quiz_schema": {"isGradedAssignment": True, "allowRetries": False, "passingScorePercentage": 0,
+                        "questions": [{"id": "1", "prompt": "What?"}]},
+        "assignment_schema": {"instructions": "Attempt all", "rubricCriteria": [{"points": 5}]},
+    })
+    assert response.status_code == 201
+    mid = UUID(response.json()["id"])
+    result = client.put(f"{path}/{mid}", headers=auth, json={
+        "quiz_schema": {"time_limit_minutes": 20},
+        "assignment_schema": {"maxFileSizeMb": 5},
+    })
+    assert result.status_code == 200
+    mod = result.json()
+    assert mod["quiz_schema"] == {**response.json()["quiz_schema"], "time_limit_minutes": 20}
+    assert mod["assignment_schema"] == {**response.json()["assignment_schema"], "max_file_size_mb": 5}
+    assert session.get(Assignment, mid).description == "Attempt all"
+    assert client.put(f"{path}/{mid}", headers=auth, json={"quiz_schema": None}).status_code == 409
+    patch = tx("assignment", mid, "UPDATE_ASSIGNMENT", courseId=str(cid), quizSchema={"timeLimitMinutes": 10})
+    assert post(client, auth, patch)[0]["status"] == "accepted"
+    assert session.get(Module, mid).quiz_schema == {**mod["quiz_schema"], "time_limit_minutes": 10}
+    assert client.put(f"{path}/{mid}", headers=auth, json={
+        "quiz_schema": {"isGradedAssignment": False}
+    }).status_code == 200
+    assert not session.get(Assignment, mid)
+
+
+def test_title_preserves_legacy_instructions(client, session, educator_token_headers):
+    auth = educator_token_headers
+    cid, aid = author(client, auth)
+    mod, task = session.get(Module, aid), session.get(Assignment, aid)
+    mod.content = task.description = ""
+    mod.assignment_schema = {"instructions": "Write an essay."}
+    session.commit()
+    response = client.put(f"/courses/{cid}/assignments/{aid}", headers=auth, json={"title": "Renamed"})
+    assert response.status_code == 200
+    assert session.get(Module, aid).assignment_schema["instructions"] == "Write an essay."
+
+
+def test_offline_work_after_removal_is_terminal(client, session, educator_token_headers, student_token_headers):
+    auth = educator_token_headers
+    cid, aid = author(client, auth)
+    assert client.delete(f"/courses/{cid}/assignments/{aid}", headers=auth).status_code == 204
+    for action in ("UPDATE_ASSIGNMENT", "CREATE_ASSIGNMENT"):
+        stale = tx("assignment", aid, action, title="Old", type="assignment", courseId=str(cid))
+        result = post(client, auth, {**stale, "schema_version": 3})[0]
+        assert result["code"] == "deleted_parent" and not result["retryable"]
+    assert not session.get(Assignment, aid) and not session.get(Module, aid)
+    response = post(client, student_token_headers, answer(aid, uuid4()))[0]
+    assert response["code"] == "deleted_parent" and not response["retryable"]
+    arriving = uuid4()
+    update = tx("module", arriving, "UPDATE_MODULE", title="Later", courseId=str(cid))
+    assert post(client, auth, update)[0]["retryable"]
+    assert not session.get(Module, arriving)
+    create = tx("module", arriving, "CREATE_MODULE", title="First", courseId=str(cid))
+    assert all(r["status"] == "accepted" for r in post(client, auth, create, update))

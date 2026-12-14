@@ -135,89 +135,88 @@ export const CourseBuilder: React.FC = () => {
 
   const handleSaveModule = async (moduleData: Partial<CachedModule>) => {
     const targetCourseId = selectedCourseId || (courses.length > 0 ? courses[0].id : null);
-    if (!targetCourseId) {
-      showToast('No Course Selected', 'error', 'Please create or select a course before saving modules.');
-      return;
+    if (!targetCourseId || (moduleData.courseId && targetCourseId !== moduleData.courseId)) {
+      throw new Error('The active course has changed');
     }
 
-    try {
-      const isNew = !moduleData.id;
-      const moduleId = moduleData.id || generateUUID();
-      const timestamp = new Date().toISOString();
+    const isNew = !moduleData.id;
+    const moduleId = moduleData.id || generateUUID();
+    const timestamp = new Date().toISOString();
 
-      const isAssignment = moduleData.type === 'assignment' || Boolean(moduleData.quizSchema?.isGradedAssignment);
+    const isAssignment = moduleData.type === 'assignment' || Boolean(moduleData.quizSchema?.isGradedAssignment);
 
-      const newModule: CachedModule = {
-        id: moduleId,
-        courseId: targetCourseId,
-        title: moduleData.title || (isAssignment ? 'Untitled Assignment' : 'Untitled Module'),
-        titleAr: moduleData.titleAr,
-        type: moduleData.type || (isAssignment ? 'assignment' : 'reading'),
-        sequenceOrder: moduleData.sequenceOrder ?? modules.length + 1,
-        isCachedOffline: true,
-        sizeMb: moduleData.sizeMb || 0.5,
-        content: moduleData.content || '',
-        audioUrl: moduleData.audioUrl || '',
-        audioArrayBuffer: moduleData.audioArrayBuffer,
-        videoUrl: moduleData.videoUrl,
-        videoOfflineText: moduleData.videoOfflineText,
-        attachmentFile: moduleData.attachmentFile,
-        durationMinutes: moduleData.durationMinutes || 10,
-        assignmentId: isAssignment ? moduleId : undefined,
-        dueDate: moduleData.dueDate,
-        points: moduleData.points || (isAssignment ? 100 : undefined),
-        quizSchema: moduleData.quizSchema,
-        assignmentSchema: moduleData.assignmentSchema,
-        userNotes: moduleData.userNotes,
-        isCompleted: false,
-      };
+    const newModule: CachedModule = {
+      id: moduleId,
+      courseId: targetCourseId,
+      title: moduleData.title || (isAssignment ? 'Untitled Assignment' : 'Untitled Module'),
+      titleAr: moduleData.titleAr,
+      type: moduleData.type || (isAssignment ? 'assignment' : 'reading'),
+      sequenceOrder: moduleData.sequenceOrder ?? modules.length + 1,
+      isCachedOffline: true,
+      sizeMb: moduleData.sizeMb ?? 0.5,
+      content: moduleData.content || '',
+      audioUrl: moduleData.audioUrl || '',
+      audioArrayBuffer: moduleData.audioArrayBuffer,
+      videoUrl: moduleData.videoUrl,
+      videoOfflineText: moduleData.videoOfflineText,
+      attachmentFile: moduleData.attachmentFile,
+      durationMinutes: moduleData.durationMinutes ?? (isNew ? 10 : undefined),
+      assignmentId: isAssignment ? moduleId : undefined,
+      dueDate: moduleData.dueDate,
+      points: moduleData.points ?? (isNew && isAssignment ? 100 : undefined),
+      quizSchema: moduleData.quizSchema,
+      assignmentSchema: moduleData.assignmentSchema,
+      userNotes: moduleData.userNotes,
+      isCompleted: moduleData.isCompleted ?? false,
+    };
 
-      const store = db;
+    const store = db;
 
-      // 2. Prepare clean JSON payload for sync transaction log (omit raw ArrayBuffers)
-      const { audioArrayBuffer, attachmentFile, ...cleanPayload } = newModule;
-      const cleanAttachment = attachmentFile
-        ? { name: attachmentFile.name, size: attachmentFile.size, type: attachmentFile.type }
-        : undefined;
+    // 2. Prepare clean JSON payload for sync transaction log (omit raw ArrayBuffers)
+    const { audioArrayBuffer, attachmentFile, userNotes, ...cleanPayload } = newModule;
+    const cleanAttachment = attachmentFile
+      ? { name: attachmentFile.name, size: attachmentFile.size, type: attachmentFile.type }
+      : undefined;
 
-      const actionType: TransactionLogItem['action'] = isAssignment
-        ? (isNew ? 'CREATE_ASSIGNMENT' : 'UPDATE_ASSIGNMENT')
-        : (isNew ? 'CREATE_MODULE' : 'UPDATE_MODULE');
+    const actionType: TransactionLogItem['action'] = isAssignment
+      ? (isNew ? 'CREATE_ASSIGNMENT' : 'UPDATE_ASSIGNMENT')
+      : (isNew ? 'CREATE_MODULE' : 'UPDATE_MODULE');
 
-      const logItem: TransactionLogItem = {
-        offlineId: generateUUID(),
-        action: actionType,
-        entityType: isAssignment ? 'assignment' : 'module',
-        entityId: moduleId,
-        payload: {
-          ...cleanPayload,
-          attachmentFile: cleanAttachment,
-        } as Record<string, unknown>,
-        timestamp,
-        status: 'pending',
-      };
-      await enqueue(store, logItem, async () => {
-        await store.cachedModules.put(newModule);
-        await store.cachedCourses.update(targetCourseId, {
-          moduleCount: await store.cachedModules.where('courseId').equals(targetCourseId).count(),
-          updatedAt: timestamp,
-        });
+    const logItem: TransactionLogItem = {
+      offlineId: generateUUID(),
+      action: actionType,
+      entityType: isAssignment ? 'assignment' : 'module',
+      entityId: moduleId,
+      payload: {
+        ...cleanPayload,
+        dueDate: cleanPayload.dueDate ?? null,
+        quizSchema: cleanPayload.quizSchema && {
+          ...cleanPayload.quizSchema,
+          timeLimitMinutes: cleanPayload.quizSchema.timeLimitMinutes ?? null,
+        },
+        attachmentFile: cleanAttachment,
+      } as Record<string, unknown>,
+      timestamp,
+      status: 'pending',
+    };
+    await enqueue(store, logItem, async () => {
+      await store.cachedModules.put(newModule);
+      await store.cachedCourses.update(targetCourseId, {
+        moduleCount: await store.cachedModules.where('courseId').equals(targetCourseId).count(),
+        updatedAt: timestamp,
       });
+    });
 
-      showToast(
-        isAssignment
-          ? (isNew ? 'Assignment Created & Published' : 'Assignment Updated')
-          : (isNew ? 'Module Created & Published' : 'Module Updated'),
-        'success',
-        'Saved locally and queued for offline sync.'
-      );
+    showToast(
+      isAssignment
+        ? (isNew ? 'Assignment Created & Published' : 'Assignment Updated')
+        : (isNew ? 'Module Created & Published' : 'Module Updated'),
+      'success',
+      'Saved locally and queued for offline sync.'
+    );
 
-      setActiveEditorState(null);
-      await loadCoursesAndModules();
-    } catch (err) {
-      console.error('Error saving module:', err);
-      showToast('Save Failed', 'error', 'Failed to save curriculum item. Please try again.');
-    }
+    setActiveEditorState(null);
+    await loadCoursesAndModules();
   };
 
   const getModuleIcon = (mod: CachedModule) => {

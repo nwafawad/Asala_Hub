@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Optional, Dict, Any
 from sqlmodel import Field, Relationship, Column, Index, JSON
 import sqlalchemy as sa
 
-from app.models.base import TimestampModel
+from app.models.base import TimestampModel, BaseIDModel, get_naive_utc_now
 
 if TYPE_CHECKING:
     from app.models.course import Course
@@ -57,3 +57,7 @@ class Module(TimestampModel, table=True):
     course: "Course" = Relationship(back_populates="modules")
 
 
+class CurriculumDeletion(BaseIDModel, table=True):
+    """A removed module or standalone assignment UUID cannot be reused."""
+
+    deleted_at: datetime = Field(default_factory=get_naive_utc_now, nullable=False)

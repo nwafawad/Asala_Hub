@@ -69,6 +69,7 @@ class Submission(TimestampModel, SoftDeleteMixin, table=True):
     grade: Optional[float] = Field(default=None, nullable=True)
     attachments: Optional[list[dict]] = Field(default=None, sa_column=Column(JSON))
     feedback: Optional[str] = None
+    merge_transaction_id: Optional[uuid.UUID] = None
     conflict_transaction_id: Optional[uuid.UUID] = None
     conflict_payload: Optional[dict] = Field(default=None, sa_column=Column(JSON))
     resolution_status: Optional[str] = Field(default=None, nullable=True, index=True)

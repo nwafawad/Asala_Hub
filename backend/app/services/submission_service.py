@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime
 from uuid import UUID
 
@@ -10,7 +11,8 @@ from sqlmodel import Session, select
 
 from app.core.exceptions import MutationRejected
 from app.crud.assignments import get_user_submission_for_assignment
-from app.models import Assignment, Course, Submission, SyncStatus, User, UserRole
+from app.models import Assignment, Course, Module, Submission, SyncStatus, TransactionLog, User, UserRole
+from app.models.module import CurriculumDeletion
 from app.schemas.assignments import GradeUpdate
 from app.schemas.sync import GradePayload, SubmissionContentPayload, SyncTransactionIn
 
@@ -49,6 +51,13 @@ def merge_submission_content(server_text: str, client_text: str) -> tuple[bool, 
     return True, "\n".join(server + [line for line in client if line not in seen]) + "\n"
 
 
+def _missing_assignment(session: Session, assignment_id: UUID) -> MutationRejected:
+    # An ungraded module has no submission target, even if the module remains.
+    if session.get(CurriculumDeletion, assignment_id) or session.get(Module, assignment_id):
+        return MutationRejected("Assignment was removed", "deleted_parent", status_code=404)
+    return MutationRejected("Missing assignment", "missing_parent", True, 404)
+
+
 def _lock_parents(session: Session, assignment_id: UUID) -> Course:
     # Lock only the course in the join. Then recheck the assignment under its
     # own shared lock. Authoring batches can already hold either parent lock.
@@ -57,17 +66,26 @@ def _lock_parents(session: Session, assignment_id: UUID) -> Course:
         .with_for_update(read=True, of=Course).execution_options(populate_existing=True)
     ).first()
     if not course:
-        raise MutationRejected("Missing assignment", "missing_parent", True, 404)
+        raise _missing_assignment(session, assignment_id)
     if course.is_deleted:
         raise MutationRejected("Course not found", "deleted_parent", status_code=404)
     assignment = session.get(Assignment, assignment_id, with_for_update={"read": True}, populate_existing=True)
     if not assignment or assignment.course_id != course.id:
-        raise MutationRejected("Missing assignment", "missing_parent", True, 404)
+        raise _missing_assignment(session, assignment_id)
     return course
 
 
 def _locked(session: Session, submission_id: UUID) -> Submission | None:
     return session.get(Submission, submission_id, with_for_update=True, populate_existing=True)
+
+
+def lock_student_pairs(session: Session, student_id: UUID, assignment_ids: set[UUID]) -> None:
+    """Serialize absent rows by pair, even if two devices chose different IDs."""
+    session.execute(text("""
+        SELECT pg_advisory_xact_lock(32117, k)
+        FROM (SELECT DISTINCT hashtext(pair) AS k FROM unnest(CAST(:pairs AS text[])) pair) pairs
+        ORDER BY k
+    """), {"pairs": [f"{student_id}/{aid}" for aid in assignment_ids]}).all()
 
 
 def _student_target(session: Session, student_id: UUID, submission_id: UUID) -> UUID | None:
@@ -109,14 +127,34 @@ def grade_submission(
     return sub
 
 
+def _drops_merged_lines(session: Session, sub: Submission, content: str) -> bool:
+    """Older clients advanced their revision before fetching the merged answer.
+
+    Removing server-added lines in the next edit is ambiguous. Require review
+    instead of silently restoring those lines or overwriting the other device.
+    """
+    if not sub.merge_transaction_id:
+        return False
+    receipt = session.get(TransactionLog, sub.merge_transaction_id)
+    if not receipt or receipt.applied_version != sub.version:
+        return False
+    original = Counter(receipt.payload.get("content", "").splitlines())
+    additions = Counter(sub.content.splitlines()) - original
+    return not additions <= Counter(content.splitlines())
+
+
 def apply_submission(
     session: Session, actor: User, tx: SyncTransactionIn, data: dict, client_time: datetime,
 ) -> tuple[Submission, str | None]:
-    if tx.action.upper() == "GRADE_ASSIGNMENT" or "grade" in data:
+    legacy_grade = tx.schema_version < 3 and tx.action == "UPDATE" and "grade" in data
+    if tx.action == "GRADE_ASSIGNMENT" or legacy_grade:
         grade = GradePayload.model_validate(data)
         if grade.version is None and tx.schema_version == 1:
             grade.version = 1
         return grade_submission(session, actor, tx.entity_id, grade), None
+
+    if "grade" in data:
+        raise MutationRejected("Grade requires a grading action", "unsupported_action")
 
     if actor.role != UserRole.student:
         raise MutationRejected("Unauthorized submission mutation", "forbidden")
@@ -133,8 +171,7 @@ def apply_submission(
     if not existing_parent and session.get_bind().dialect.name == "postgresql":
         # FOR UPDATE cannot lock an absent row. Serialize first writes to this
         # student/assignment pair in a namespace separate from transaction IDs.
-        session.execute(text("SELECT pg_advisory_xact_lock(32117, hashtext(:pair))"),
-                        {"pair": f"{actor.id}/{parent_id}"})
+        lock_student_pairs(session, actor.id, {parent_id})
     sub = _locked(session, tx.entity_id)
     if sub and sub.student_id != actor.id:
         raise MutationRejected("Unauthorized submission mutation", "forbidden")
@@ -172,10 +209,17 @@ def apply_submission(
         # A current version does not authorize discarding a pending candidate.
         # Sync records this edit as another immutable rejection for review.
         conflict = "version_conflict"
+    elif (tx.schema_version < 3 and incoming.version == 1 and tx.action.startswith("CREATE")
+          and (tx.schema_version == 1 or "attachments" in data or "version" not in tx.payload)):
+        # A legacy browser queue used 1 for both the first write and the first
+        # edit. With no proof of review, retain the alternative for an admin.
+        conflict = "version_conflict"
     elif incoming.version < sub.version:
         merged, content = merge_submission_content(sub.content, content)
         if not merged or ("attachments" in data and files != (sub.attachments or [])):
             conflict = "version_conflict"
+    elif _drops_merged_lines(session, sub, content):
+        conflict = "version_conflict"
 
     if conflict:
         # A pre-v3 candidate has no separate receipt. Keep its only copy
@@ -188,6 +232,7 @@ def apply_submission(
         sub.resolution_status = sub.resolved_by = sub.resolved_at = sub.resolution_note = None
         return sub, conflict
 
+    sub.merge_transaction_id = tx.transaction_id if content != incoming.content else None
     sub.content = content
     if "attachments" in data:
         sub.attachments = files

@@ -133,3 +133,58 @@ def test_reviewed_edit_keeps_legacy_candidate(client, session, educator_token_he
         assert row.conflict_payload == {"content": "Earlier candidate"}
         assert row.conflict_transaction_id is None
         assert check.get(SubmissionConflict, UUID(edit["transaction_id"])).payload == edit["payload"]
+
+
+@pytest.mark.parametrize("next_text", ["base\nlocal\nnew", "base\nchanged", "base\nremote\nchanged"])
+def test_followup_after_automatic_merge_preserves_remote_text(client, session, educator_token_headers,
+                                                              student_token_headers, next_text):
+    _, aid = author(client, educator_token_headers)
+    sid = uuid4()
+    for text, version in [("base", 0), ("base\nremote", 1), ("base\nlocal", 1)]:
+        reply = post(client, student_token_headers, v3(aid, sid, text, version))[0]
+        assert reply["status"] == "accepted"
+    assert reply["submission_version"] == 3
+    assert "remote" in session.get(Submission, sid).content
+    continuation = v3(aid, sid, next_text, version=3)
+    saved = post(client, student_token_headers, continuation)[0]
+    assert post(client, student_token_headers, continuation)[0] == saved
+    canonical = session.get(Submission, sid).content
+    if "remote" not in next_text:
+        assert saved["code"] == "version_conflict"
+        assert canonical.splitlines() == ["base", "remote", "local"]
+        assert session.get(SubmissionConflict, UUID(continuation["transaction_id"])).payload["content"] == next_text
+        return
+    assert saved["status"] == "accepted" and saved["submission_version"] == 4
+    assert canonical == next_text
+    replacement = v3(aid, sid, "A rewritten answer", version=4)
+    assert post(client, student_token_headers, replacement)[0]["submission_version"] == 5
+    assert session.get(Submission, sid).content == "A rewritten answer"
+
+
+def test_action_dispatch_rejects_mismatched_write(client, session, educator_token_headers, student_token_headers):
+    _, aid = author(client, educator_token_headers)
+    sid = uuid4()
+    item = v3(aid, sid, "Draft")
+    result = post(client, student_token_headers, {**item, "action": "UPDATE_COURSE"})[0]
+    assert result["code"] == "unsupported_action" and not result["retryable"]
+    assert not session.get(Submission, sid)
+    assert post(client, student_token_headers, item)[0]["status"] == "accepted"
+    wrong = {**v3(aid, sid, "Wrong", version=1), "payload": {"grade": 85, "version": 1}}
+    assert post(client, educator_token_headers, wrong)[0]["code"] == "unsupported_action"
+    assert session.get(Submission, sid).grade is None
+
+
+@pytest.mark.parametrize("schema", [1, 2])
+def test_legacy_browser_queue_preserves_competing_first_answer(
+    client, session, educator_token_headers, student_token_headers, schema
+):
+    _, aid = author(client, educator_token_headers)
+    sid = uuid4()
+    item = {**answer(aid, sid, "First", attachments=[]), "schema_version": schema}
+    other = {**answer(aid, sid, "Second", attachments=[]), "schema_version": schema}
+    assert post(client, student_token_headers, item)[0]["submission_version"] == 1
+    rejected = post(client, student_token_headers, other)[0]
+    assert rejected["code"] == "version_conflict"
+    assert post(client, student_token_headers, other)[0] == rejected
+    assert session.get(Submission, sid).content == "First"
+    assert session.get(SubmissionConflict, UUID(other["transaction_id"])).payload["content"] == "Second"
