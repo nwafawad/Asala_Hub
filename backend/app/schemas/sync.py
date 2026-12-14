@@ -8,7 +8,7 @@ from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
-CURRENT_SCHEMA_VERSION = 3
+CURRENT_SCHEMA_VERSION = 4
 MIN_SUPPORTED_SCHEMA_VERSION = 1
 
 
@@ -47,6 +47,7 @@ class SubmissionContentPayload(BaseModel):
     Does NOT contain a grade field, preventing clients from smuggling grade modifications (BR-4).
     """
     assignment_id: uuid.UUID
+    assessment_generation: int = Field(default=0, ge=0, strict=True)
     content: str = ""
     version: int = Field(ge=0, description="0 creates only, positive versions identify reviewed work")
     attachments: list[SubmissionFile] = Field(default_factory=list, max_length=20)

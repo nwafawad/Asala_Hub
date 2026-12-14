@@ -62,14 +62,14 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
     const buildAssignmentItems = (modules: CachedModule[], courses: CachedCourse[], submissions: CachedSubmission[]): AssignmentItem[] => {
       const coursesMap = new Map<string, CachedCourse>(courses.map(c => [c.id, c]));
       const submissionsMap = new Map<string, CachedSubmission>(
-        submissions.map(s => [s.assignmentId, s])
+        submissions.map(s => [s.assignmentId + '/' + (s.assessmentGeneration ?? 0), s])
       );
 
       const assignmentModules = modules.filter(isAssignmentModule);
 
       return assignmentModules.map(m => {
         const parentCourse = coursesMap.get(m.courseId);
-        const sub = submissionsMap.get(m.id);
+        const sub = submissionsMap.get(m.id + '/' + (m.assessmentGeneration ?? 0));
 
         let status: 'drafting' | 'queued' | 'failed' | 'submitted' | 'graded' = 'drafting';
         if (sub) {

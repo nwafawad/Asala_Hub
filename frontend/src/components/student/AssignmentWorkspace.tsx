@@ -81,7 +81,7 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
   const editingDisabled = !ready || submitting || delivery === 'pending';
   const deliveryLabel = isSubmitted ? t.syncStatus.submitted : delivery === 'pending'
     ? t.syncStatus.queued : delivery === 'failed' ? t.syncStatus.failed : t.syncStatus.draft;
-  const record = useRef<{ id: string; version: number }>({ id: '', version: 0 });
+  const record = useRef<{ id: string; version: number; assessmentGeneration?: number }>({ id: '', version: 0 });
   const revision = useRef(0);
   const dirty = useRef(false);
   const edited = () => {
@@ -120,19 +120,25 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
       if (!user || store.ownerId !== user.id) return;
       const module = await store.cachedModules.get(assignmentId);
       const course = module && await store.cachedCourses.get(module.courseId);
-      const row = await store.cachedSubmissions.where('assignmentId').equals(assignmentId).first();
+      const generation = module?.assessmentGeneration ?? 0;
+      const row = await store.cachedSubmissions.where('assignmentId').equals(assignmentId)
+        .filter(item => (item.assessmentGeneration ?? 0) === generation).first();
       const existing = row && await openSubmissionForEditing(store, row);
-      const id = existing?.id ?? await submissionId(user.id, assignmentId);
+      const target = generation ? assignmentId + '/' + generation : assignmentId;
+      const id = existing?.id ?? await submissionId(user.id, target);
       const server = existing?.encryptedConflict ? await unseal<string>(existing.encryptedConflict) : null;
       if (cancelled || store !== db) return;
-      if (!dirty.current) record.current = { id, version: existing?.version ?? 0 };
+      // Keep an open draft tied to the assessment it was written for.
+      if (dirty.current && record.current.assessmentGeneration !== generation) return;
+      const changedTask = record.current.assessmentGeneration !== generation;
+      if (!dirty.current) record.current = { id, version: existing?.version ?? 0, assessmentGeneration: generation };
       if (module) setAssignmentInfo({ title: module.title, courseCode: course?.code ?? 'COURSE',
         points: module.points ?? 100, dueDate: module.dueDate ?? '',
         instructions: module.assignmentSchema?.instructions || module.content || '',
         instructionsAr: module.assignmentSchema?.instructionsAr || '' });
       if (!dirty.current) {
         setDelivery(existing?.syncStatus ?? 'draft');
-        if (!loaded || existing?.syncStatus === 'synced') {
+        if (!loaded || changedTask || existing?.syncStatus === 'synced') {
           setContent(existing?.content ?? '');
           setAttachments(existing?.attachments ?? []);
           setDraftHistory(existing?.draftHistory ?? []);

@@ -65,6 +65,7 @@ class SubmissionRead(BaseModel):
     """
     id: uuid.UUID
     assignment_id: uuid.UUID
+    assessment_generation: int = 0
     student_id: uuid.UUID
     content: str
     submitted_at: datetime

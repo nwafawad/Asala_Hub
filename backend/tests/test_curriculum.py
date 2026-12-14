@@ -195,3 +195,64 @@ def test_offline_work_after_removal_is_terminal(client, session, educator_token_
     assert not session.get(Module, arriving)
     create = tx("module", arriving, "CREATE_MODULE", title="First", courseId=str(cid))
     assert all(r["status"] == "accepted" for r in post(client, auth, create, update))
+
+
+def test_regraded_target_requires_current_generation_despite_clock_skew(
+    client, educator_token_headers, student_token_headers,
+):
+    educator = educator_token_headers
+    cid, aid = author(client, educator)
+    path = f"/courses/{cid}/modules/{aid}"
+    assert client.put(path, headers=educator, json={"content_type": "reading"}).status_code == 200
+    restored = client.put(path, headers=educator, json={
+        "title": "Algebra", "content_type": "quiz",
+        "quiz_schema": {"isGradedAssignment": True, "questions": []},
+    }).json()
+    assert restored["assessment_generation"] == 1
+    old = answer(aid, uuid4(), "Old essay", version=0)
+    old.update(schema_version=3, client_timestamp="2099-02-10T12:00:00Z")
+    refused = post(client, student_token_headers, old)[0]
+    assert refused["code"] == "stale_assessment" and not refused["retryable"]
+    current = answer(aid, uuid4(), "42", version=0, assessment_generation=1)
+    current.update(schema_version=4, client_timestamp="2001-10-10T00:01:00Z")
+    accepted = post(client, student_token_headers, current)[0]
+    assert accepted["status"] == "accepted"
+    assert post(client, student_token_headers, current)[0] == accepted
+    row, = client.get("/assignments/my-submissions", headers=student_token_headers).json()
+    assert row["content"] == "42" and row["assessment_generation"] == 1
+
+
+def test_quiz_conversion_keeps_explicit_grade_flag(client, educator_token_headers):
+    cid, aid = author(client, educator_token_headers)
+    quiz = client.put(f"/courses/{cid}/modules/{aid}", headers=educator_token_headers,
+                      json={"content_type": "quiz", "quiz_schema": {"questions": []}})
+    assert quiz.status_code == 200 and quiz.json()["quiz_schema"]["is_graded_assignment"] is True
+
+
+def test_deleted_module_activity_is_terminal_but_unknown_modules_retry(
+    client, educator_token_headers, student_token_headers,
+):
+    cid, aid = author(client, educator_token_headers)
+    assert client.delete(f"/courses/{cid}/modules/{aid}", headers=educator_token_headers).status_code == 204
+    results = post(client, student_token_headers,
+                   tx("module_progress", aid, "COMPLETE_MODULE", isCompleted=True),
+                   tx("quiz_attempt", aid, "SUBMIT_ASSIGNMENT", scorePercentage=80),
+                   tx("module_progress", uuid4(), "COMPLETE_MODULE", isCompleted=True))
+    assert [(r["code"], r["retryable"]) for r in results] == [
+        ("deleted_parent", False), ("deleted_parent", False), ("missing_parent", True),
+    ]
+
+
+def test_v4_assignment_translation_requires_explicit_clear(client, educator_token_headers, session):
+    cid, aid = author(client, educator_token_headers)
+
+    def edit(**schema):
+        change = tx("assignment", aid, "UPDATE_ASSIGNMENT", courseId=str(cid), type="assignment",
+                    title="Essay", content="Write", sequenceOrder=1,
+                    assignmentSchema={"instructions": "Write", **schema})
+        assert post(client, educator_token_headers, {**change, "schema_version": 4})[0]["status"] == "accepted"
+        return session.get(Module, aid).assignment_schema.get("instructions_ar")
+
+    assert edit(instructionsAr="اكتب") == "اكتب"
+    assert edit() == "اكتب"
+    assert edit(instructionsAr=None) is None

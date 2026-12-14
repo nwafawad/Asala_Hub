@@ -19,6 +19,9 @@ import {
   BookOpen,
 } from 'lucide-react';
 
+// Matches the server's module title limit.
+const TITLE_LIMIT = 200;
+
 interface AssignmentStudioProps {
   courseId: string;
   courseTitle?: string;
@@ -111,7 +114,8 @@ export const AssignmentStudio: React.FC<AssignmentStudioProps> = ({
       const assignmentSchemaData: AssignmentSchema = {
         ...initialModule?.assignmentSchema,
         instructions,
-        instructionsAr: instructionsAr || undefined,
+        // An emptied translation must be sent as an explicit clear; omission keeps the old text.
+        instructionsAr: instructionsAr || (initialModule?.assignmentSchema?.instructionsAr ? null : undefined),
         submissionMethod: submissionMethod,
         allowedFileTypes: allowedFormatsStr || initialModule?.assignmentSchema?.allowedFileTypes
           ? allowedFormatsStr.split(',').map(s => s.trim()).filter(Boolean) : undefined,
@@ -245,7 +249,8 @@ export const AssignmentStudio: React.FC<AssignmentStudioProps> = ({
                     <input
                       type="text"
                       value={title}
-                      onChange={e => setTitle(e.target.value)}
+                      maxLength={TITLE_LIMIT}
+                      onChange={e => setTitle(e.target.value.slice(0, TITLE_LIMIT))}
                       placeholder="e.g. Midterm Essay Submission"
                       className="px-3.5 py-2.5 rounded-xl border border-border bg-card text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
                     />
@@ -256,7 +261,8 @@ export const AssignmentStudio: React.FC<AssignmentStudioProps> = ({
                     <input
                       type="text"
                       value={titleAr}
-                      onChange={e => setTitleAr(e.target.value)}
+                      maxLength={TITLE_LIMIT}
+                      onChange={e => setTitleAr(e.target.value.slice(0, TITLE_LIMIT))}
                       placeholder="مثال: تسليم المقال المنتصف"
                       className="px-3.5 py-2.5 rounded-xl border border-border bg-card text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
                     />

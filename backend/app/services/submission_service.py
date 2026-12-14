@@ -168,6 +168,12 @@ def apply_submission(
     if not parent_id:
         raise MutationRejected("Missing submission", "missing_submission", True)
     _lock_parents(session, parent_id)
+    if incoming:
+        # The locked assignment cannot be retired while this write is in flight.
+        # Client clocks may be wrong or the work may have been held offline.
+        generation = session.exec(select(Module.assessment_generation).where(Module.id == parent_id)).first()
+        if incoming.assessment_generation != (generation or 0):
+            raise MutationRejected("Assignment was replaced. Review the new task.", "stale_assessment")
     if not existing_parent and session.get_bind().dialect.name == "postgresql":
         # FOR UPDATE cannot lock an absent row. Serialize first writes to this
         # student/assignment pair in a namespace separate from transaction IDs.

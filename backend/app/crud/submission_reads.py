@@ -2,10 +2,10 @@
 
 from uuid import UUID
 
-from sqlmodel import Session, select
+from sqlmodel import Session, select, func
 
 from app.core.exceptions import PermissionDeniedError
-from app.models import Assignment, Course, Submission, User, UserRole
+from app.models import Assignment, Course, Module, Submission, User, UserRole
 
 
 def _visible(actor: User, *columns):
@@ -39,7 +39,8 @@ def submission_details(session: Session, actor: User, *, skip: int = 0, ids: lis
         actor, Submission.assignment_id, Submission.student_id, Submission.content,
         Submission.submitted_at, Submission.grade, Submission.feedback, Submission.attachments,
         Submission.is_deleted, Submission.created_at,
-    )
+        func.coalesce(Module.assessment_generation, 0).label("assessment_generation"),
+    ).outerjoin(Module, Module.id == Assignment.id)
     if ids is not None:
         query = query.where(Submission.id.in_(ids))
     else:

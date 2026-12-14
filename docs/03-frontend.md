@@ -153,9 +153,11 @@ flowchart LR
 
 For offline lesson rendering, quizzes, cached audio and completion logs, start with `student/ModuleViewerModal.tsx`. For authoring, start with `educator/CourseBuilder.tsx` and `educator/ModuleStudio.tsx`.
 
+Title inputs stop at 200 characters, the server limit. If the latest create for a local item was refused as `invalid`, saving it again queues a fresh `CREATE_*` under the same ID, and the refused row becomes `superseded` once the replacement is accepted. Studios send `instructionsAr: null` to clear a removed translation, because an omitted field keeps the old text.
+
 ## Local database (Dexie)
 
-`src/lib/db.ts` declares `AsalaHubDatabase` version 9. `identities` opens the shared identity store and `db` points at the active user’s store. Capture the current store before asynchronous work. See the [schema](05-data-model.md#client-indexeddb-dexie).
+`src/lib/db.ts` declares `AsalaHubDatabase` version 10. The student workspace keeps the assessment generation with the draft. Work for an earlier task stays separate after a module is ungraded and used again. `identities` opens the shared identity store and `db` points at the active user’s store. Capture the current store before asynchronous work. See the [schema](05-data-model.md#client-indexeddb-dexie).
 
 - Bump the Dexie version and **repeat every store definition** when you change indexes; never edit an old version block.
 - Primary keys are client UUIDs (`lib/uuid.ts`) except `transactionLogs`, which uses an auto-increment `id` plus a UUID `offlineId` that becomes the server `transaction_id`.

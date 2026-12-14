@@ -65,6 +65,9 @@ def normalize_payload(payload: dict, schema_version: int, entity_type: str) -> d
         for old, new in (("score", "grade"), ("body", "content"), ("ver", "version")):
             if old in data and new not in data:
                 data[new] = data.pop(old)
+        if schema_version < 4:
+            # Original targets are generation zero. Keep their stored payloads stable.
+            data.pop("assessment_generation", None)
         if schema_version == 1 and "assignment_id" in data:
             data["assignment_id"] = str(data["assignment_id"]).removeprefix("assign-")
         # Older clients use version 1 both for first writes and for reviewed edits.
@@ -85,6 +88,19 @@ def _course(session: Session, actor: User, course_id: uuid.UUID) -> Course:
     return course
 
 
+def _complete_draft(data: dict) -> bool:
+    """True when an UPDATE carries every field a CREATE needs.
+
+    Older clients answer a rejected first create with a full-state update under
+    the same local ID. Only a self-sufficient payload may create the item; a
+    sparse update still waits for its parent (retryable missing_parent).
+    """
+    return all(any(k in data for k in names) for names in (
+        ("course_id", "courseId"), ("title",), ("type", "content_type", "contentType"),
+        ("sequenceOrder", "order_index", "orderIndex"),
+    ))
+
+
 def _author(session: Session, actor: User, tx: SyncTransactionIn, data: dict) -> None:
     if actor.role not in (UserRole.educator, UserRole.admin):
         raise Rejection("Unauthorized: Only educators can create or edit courses and modules", "forbidden")
@@ -102,7 +118,7 @@ def _author(session: Session, actor: User, tx: SyncTransactionIn, data: dict) ->
     if not module:
         if session.get(CurriculumDeletion, tx.entity_id):
             raise Rejection("Curriculum item was deleted", "deleted_parent")
-        if tx.action.startswith("UPDATE"):
+        if tx.action.startswith("UPDATE") and (tx.schema_version >= 4 or not _complete_draft(data)):
             raise Rejection("Missing curriculum item", "missing_parent", True)
     elif tx.action.startswith("CREATE"):
         raise Rejection("Curriculum item already exists", "identity")
@@ -111,7 +127,8 @@ def _author(session: Session, actor: User, tx: SyncTransactionIn, data: dict) ->
     if not course_id or (module and module.course_id != course_id):
         raise Rejection("Invalid module course")
     _course(session, actor, course_id)
-    curriculum_service.sync_module(session, module, tx.entity_id, course_id, tx.entity_type, data)
+    curriculum_service.sync_module(session, module, tx.entity_id, course_id, tx.entity_type, data,
+                                   legacy=tx.schema_version < 4)
 
 
 def _accepted(log: TransactionLog) -> SyncTransactionResult:
@@ -263,6 +280,8 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
             module = session.get(Module, tx.entity_id)
             active = bool(module and not module.course.is_deleted)
         if not active:
+            if session.get(CurriculumDeletion, tx.entity_id):
+                raise Rejection("Curriculum item was deleted", "deleted_parent")
             raise Rejection("Missing module", "missing_parent", True)
         if tx.entity_type != "quiz_attempt" and not isinstance(data.get("isCompleted"), bool):
             raise Rejection("Invalid completion")

@@ -115,7 +115,7 @@ Each new mutation must match its entity. An unrelated action returns `unsupporte
 | `quiz_attempt` | `SUBMIT_ASSIGNMENT` |
 | `cohort_enrollment` | `UPDATE_ROSTER` |
 
-Use v3 with version 0 for new answers. On an existing submission, legacy v1 creates and version-1 browser v2 creates with an attachment list (including an empty list) require review. A v2 create missing its version also requires review. The older bare v2 API shape with an explicit version and no attachment list retains edit semantics. Never use that shape to submit an independent draft.
+Use version 0 for new answers. A module with a nonzero `assessment_generation` requires the same value in a v4 answer. The original target uses generation zero and still accepts v3. On an existing submission, legacy v1 creates and version-1 browser v2 creates with an attachment list (including an empty list) require review. A v2 create missing its version also requires review. The older bare v2 API shape with an explicit version and no attachment list retains edit semantics. Never use that shape to submit an independent draft.
 
 If the server merges an answer, `backend/app/services/submission_service.py` remembers the contributing receipt. An immediate edit that claims the merged revision and drops server-added lines returns `version_conflict`. This preserves both candidates even for clients that have not refreshed. PostgreSQL batches reserve parent rows by UUID before child writes, with courses first, then modules and assignments. REST authoring takes the same course lock before changing a child.
 

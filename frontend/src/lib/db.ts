@@ -68,7 +68,7 @@ export interface QuizSchema {
 
 export interface AssignmentSchema {
   instructions: string;
-  instructionsAr?: string;
+  instructionsAr?: string | null; // null clears the stored translation; undefined leaves it unchanged
   submissionMethod?: 'online_text' | 'file_upload' | 'graded_quiz';
   allowedFileTypes?: string[];
   maxFileSizeMb: number;
@@ -76,6 +76,7 @@ export interface AssignmentSchema {
 }
 
 export interface CachedModule {
+  assessmentGeneration?: number;
   id: string;
   courseId: string;
   title: string;
@@ -124,6 +125,7 @@ export interface DraftSnapshot {
 }
 
 export interface CachedSubmission {
+  assessmentGeneration?: number;
   id: string;
   assignmentId: string;
   assignmentTitle: string;
@@ -281,6 +283,18 @@ export class AsalaHubDatabase extends Dexie {
         .modify(row => {
           if (row.version === 1 && !row.serverSeqNum) row.version = 0;
         });
+    });
+
+    // Separate new tasks from queued work for a retired assessment. Legacy rows use zero.
+    this.version(10).stores({
+      transactionLogs: '++id, offlineId, ownerId, action, entityType, entityId, timestamp, status, serverSeqNum, [status+id], [status+nextRetryAt]',
+      cachedCourses: 'id, title, code, educatorName',
+      cachedSubmissions: 'id, assignmentId, studentName, syncStatus, serverSeqNum, [assignmentId+syncStatus]',
+      users: 'id, email, role, status',
+      userSession: 'id, token, rememberMe, expiresAt',
+      cachedModules: 'id, courseId, type, sequenceOrder, isCachedOffline, [courseId+sequenceOrder]',
+      cachedCohorts: 'id, name, courseId, educatorId',
+      cohortEnrollments: 'id, cohortId, studentId, studentName, status',
     });
   }
 }

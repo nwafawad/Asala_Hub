@@ -126,6 +126,7 @@ class ModuleRead(BaseModel):
     Schema representing read-only Module information.
     """
     id: uuid.UUID
+    assessment_generation: int = 0
     course_id: uuid.UUID
     title: str
     title_ar: Optional[str] = None

@@ -1,6 +1,6 @@
 import { UserRoleType, AccountStatusType } from './admin';
 
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 export const MIN_SUPPORTED_SCHEMA_VERSION = 1;
 
 // User & Auth DTOs
@@ -62,6 +62,7 @@ export interface CourseUpdateDTO {
 export type ContentTypeDTO = 'reading' | 'audio' | 'video' | 'quiz' | 'assignment' | 'pdf' | 'syllabus';
 
 export interface ModuleReadDTO {
+  assessment_generation?: number;
   id: string;
   course_id: string;
   title: string;
@@ -134,6 +135,7 @@ export interface GradeUpdateDTO {
 }
 
 export interface SubmissionReadDTO {
+  assessment_generation?: number;
   id: string;
   assignment_id: string;
   student_id: string;
@@ -161,6 +163,7 @@ export interface SubmissionFileDTO {
 }
 
 export interface SubmissionContentPayloadDTO {
+  assessment_generation?: number;
   attachments?: SubmissionFileDTO[];
   assignment_id: string;
   content?: string;
