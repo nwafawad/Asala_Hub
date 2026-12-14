@@ -88,7 +88,7 @@ Production checklist (none of this is automated today):
 - [ ] `AUTO_SEED=false` after the first admin exists, and change the admin password.
 - [ ] Copy `backups_prod` off the host (the sidecar only writes locally).
 - [ ] Install FFmpeg in the backend image if media transcoding is wanted (`apt-get install ffmpeg`).
-- [ ] Note: `/auth/register` is public and accepts `role=admin` (gap S-1). Block it at the proxy until fixed.
+- [ ] Provision educator and admin accounts through the admin console. Public registration creates students only.
 
 ### Campus (LAN) server
 

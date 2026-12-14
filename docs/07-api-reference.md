@@ -24,12 +24,12 @@ The generated schema at `GET /openapi.json` includes `CourseReadWithModules.modu
 
 | Method | Path | Who | Body | Response |
 | :--- | :--- | :--- | :--- | :--- |
-| POST | `/auth/register` | public | `UserRegister {full_name, email, password, role=student, preferred_language="en", requires_guardian_consent=false, guardian_email?}` | 201 `TokenResponse {access_token, refresh_token, token_type}` + cookies. **Accepts any role, including `admin`** (gap S-1) |
+| POST | `/auth/register` | public | `UserRegister {full_name, email, password, role=student, preferred_language="en", requires_guardian_consent=false, guardian_email?}` | 201 token pair and cookies. Non-student roles or passwords over 72 UTF-8 bytes return 422. |
 | POST | `/auth/login` | public | form-urlencoded `username` (email), `password` | `TokenResponse` + cookies. 401 bad credentials, 403 suspended |
 | POST | `/auth/refresh` | public | optional `{refresh_token}`; else `refresh_token` cookie | New token pair; old refresh token revoked. 401 if missing/expired/revoked |
 | POST | `/auth/logout` | public | optional `{refresh_token}` | Revokes the refresh token, clears cookies |
 | GET | `/auth/me` | any | | `UserRead {id, full_name, email, role, status, must_change_password, preferred_language, requires_guardian_consent, guardian_email, created_at, updated_at}` |
-| POST | `/auth/switch-role` | any | `{role}` | Persists the new role and reissues tokens. Blocks switching **to** admin unless already admin; **allows student → educator** (gap S-2) |
+| POST | `/auth/switch-role` | authenticated | `{role}` | Deprecated. Rejects role changes with 403. |
 
 Example login:
 

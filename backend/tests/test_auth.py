@@ -3,14 +3,17 @@ Authentication Endpoints Test Suite.
 
 Tests registration, credentials authentication, refresh token issuance & rotation,
 logout revocation, expired access token 401 handling, user profile retrieval (/auth/me),
-and online role switching (/auth/switch-role).
+and rejection of self-service role switching (/auth/switch-role).
 """
 
 from datetime import timedelta
+
+import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.core.security import create_access_token
+from app.models import AccountStatus, UserRole
 
 
 def test_register_user_success(client: TestClient):
@@ -145,15 +148,40 @@ def test_expired_access_token_handling(client: TestClient, test_student):
     assert res.json()["detail"] == "Token has expired"
 
 
-def test_switch_role_success(client: TestClient, test_student, student_token_headers):
-    """Test switching user role via POST /auth/switch-role re-issues token with new role claim."""
-    res = client.post("/auth/switch-role", json={"role": "educator"}, headers=student_token_headers)
-    assert res.status_code == 200
-    data = res.json()
-    assert "access_token" in data
+@pytest.mark.parametrize("role", ["educator", "admin"])
+def test_public_registration_cannot_grant_privileged_role(client, role):
+    response = client.post("/auth/register", json={
+        "full_name": "New User", "email": "new@example.org",
+        "password": "TestPassword123", "role": role,
+    })
+    assert response.status_code == 422
+    assert "access_token" not in response.cookies
 
-    # Verify updated profile via /auth/me
-    new_headers = {"Authorization": f"Bearer {data['access_token']}"}
-    me_res = client.get("/auth/me", headers=new_headers)
-    assert me_res.status_code == 200
-    assert me_res.json()["role"] == "educator"
+
+@pytest.mark.parametrize("role", ["educator", "admin"])
+def test_switch_role_rejected(client, session, test_student, student_token_headers, role):
+    response = client.post("/auth/switch-role", json={"role": role}, headers=student_token_headers)
+    assert response.status_code == 403
+    assert "access_token" not in response.cookies
+    session.refresh(test_student)
+    assert test_student.role == UserRole.student
+
+
+def test_suspension_blocks_active_access_and_refresh(client, session, test_student):
+    login = client.post("/auth/login", data={"username": test_student.email, "password": "TestPassword123"})
+    assert login.status_code == 200
+    # Leave sessions intact to exercise both status checks independently of
+    # revocation, e.g. for accounts suspended before this deployment.
+    test_student.status = AccountStatus.suspended
+    session.commit()
+    assert client.get("/auth/me").status_code == 403
+    assert client.get("/courses/").status_code == 403
+    assert client.post("/auth/refresh").status_code == 401
+
+
+def test_password_byte_limit(client, test_student):
+    password = "س" * 37
+    payload = {"full_name": "Student", "email": "second@example.org", "password": password}
+    assert client.post("/auth/register", json=payload).status_code == 422
+    for email in (test_student.email, payload["email"]):
+        assert client.post("/auth/login", data={"username": email, "password": password}).status_code == 401

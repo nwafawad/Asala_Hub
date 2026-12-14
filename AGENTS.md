@@ -19,7 +19,7 @@ Current phase: MVP built (Sprints 1 to 3); next is **pilot hardening**. The prio
 | `backend/app/crud/` | data access |
 | `backend/app/services/sync_service.py` | **sync engine**: idempotency, sequences, BR-4/BR-6 |
 | `backend/app/routers/` | `auth`, `courses`, `modules`, `assignments`, `sync`, `admin` (no `/api/v1` prefix) |
-| `backend/alembic/versions/` | 11 linear migrations |
+| `backend/alembic/versions/` | linear migrations |
 | `backend/tests/` | SQLite fixtures plus opt-in migrated PostgreSQL tests |
 | `frontend/src/context/SyncContext.tsx`, `frontend/src/lib/sync.ts`, `frontend/src/lib/offline.ts` | Client scheduling, receipts, encrypted storage and retry |
 | `frontend/src/context/AuthContext.tsx` | online/offline login, encrypted session, PIN re-auth |
@@ -76,8 +76,8 @@ Running `npx tsc` rewrites `frontend/tsconfig.tsbuildinfo`, which is tracked; do
 - Keep unowned legacy v7 rows isolated. New writes go through the active account’s encrypted queue.
 - Student completion, quiz attempts and roster changes are log-only on the server.
 - Campus forwarding requires a paired service secret and a cloud `/sync/campus` endpoint.
-- SQLite fixtures use `create_all`. Only `test_sync_postgres.py` exercises migrations and PostgreSQL locking.
-- `isEducatorUser()` treats emails containing `educator`/`prof`/`teacher` as educators in the UI.
+- SQLite fixtures use `create_all`. The PostgreSQL suites exercise migrations and PostgreSQL locking.
+- Use the account role for routing, including during offline login.
 - The seed script creates only the admin, with password `AdminPassword123!`.
 - FFmpeg is not in the backend image; media "transcoding" writes a placeholder file and still reports success.
 

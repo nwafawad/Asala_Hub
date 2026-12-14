@@ -8,9 +8,10 @@ JWT access token & long-lived refresh token issuance, token rotation, and logout
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Optional
 from fastapi import Response, status
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.core.config import settings
@@ -73,7 +74,15 @@ def register_new_user(
     if existing_user:
         raise ResourceConflictError("A user with this email address already exists.")
 
-    new_user = crud_user.create_user(session, user_in)
+    new_user = crud_user.create_user(session, user_in, commit=False)
+    try:
+        # Flush the parent first. Only issuance commits both rows and sets cookies.
+        session.flush()
+    except IntegrityError:
+        session.rollback()
+        if crud_user.get_user_by_email(session, user_in.email):
+            raise ResourceConflictError("A user with this email address already exists.") from None
+        raise
     return _issue_tokens_and_session(session, new_user, response)
 
 
@@ -96,8 +105,12 @@ def authenticate_user(
     if not user or not password_correct:
         raise AuthenticationError("Incorrect email or password")
 
-    # FR 5.1 / RBAC - Account suspension enforcement
-    if hasattr(user, 'status') and user.status == AccountStatus.suspended:
+    # Serialize issuance with suspension and password changes. Keep bcrypt
+    # outside the lock and reject a password changed while we were checking it.
+    user = session.get(User, user.id, with_for_update=True, populate_existing=True)
+    if not user or user.password_hash != user_hash:
+        raise AuthenticationError("Incorrect email or password")
+    if user.status != AccountStatus.active:
         raise DomainException(
             "Your account has been suspended. Contact your administrator.",
             status_code=status.HTTP_403_FORBIDDEN
@@ -120,28 +133,29 @@ def refresh_tokens(
         raise AuthenticationError("Refresh token missing")
 
     token_hash = hash_refresh_token(raw_refresh_token)
-    statement = select(RefreshToken).where(RefreshToken.token_hash == token_hash)
-    db_token = session.exec(statement).first()
-
-    now = get_naive_utc_now()
-    if not db_token or db_token.is_revoked or db_token.expires_at < now:
+    # Match the admin revocation order. Always lock the account before any
+    # of its session rows. Re-read both after waiting on concurrent requests.
+    user = session.exec(
+        select(User).join(RefreshToken, RefreshToken.user_id == User.id)
+        .where(RefreshToken.token_hash == token_hash)
+        .with_for_update(of=User).execution_options(populate_existing=True)
+    ).first()
+    if not user or user.status != AccountStatus.active:
+        clear_auth_cookies(response)
+        raise AuthenticationError("Invalid, expired, or revoked refresh token")
+    db_token = session.exec(
+        select(RefreshToken)
+        .where(RefreshToken.token_hash == token_hash, RefreshToken.user_id == user.id)
+        .with_for_update().execution_options(populate_existing=True)
+    ).first()
+    if not db_token or db_token.is_revoked or db_token.expires_at <= get_naive_utc_now():
         clear_auth_cookies(response)
         if db_token and db_token.is_revoked:
             logger.warning(f"Security Alert: Revoked refresh token reused for user {db_token.user_id}")
         raise AuthenticationError("Invalid, expired, or revoked refresh token")
 
-    user = session.get(User, db_token.user_id)
-    if not user:
-        clear_auth_cookies(response)
-        raise AuthenticationError("User account associated with refresh token is invalid")
-
-
-    # Revoke old refresh token (Token Rotation)
+    # The existing revocation and its successor must commit together.
     db_token.is_revoked = True
-    session.add(db_token)
-    session.commit()
-
-    # Issue new token pair
     return _issue_tokens_and_session(session, user, response)
 
 

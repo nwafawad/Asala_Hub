@@ -17,7 +17,7 @@ Ordered so that each step unblocks the next.
 ```mermaid
 flowchart LR
     P0["Migration rehearsal and CI<br/>D-2, T-1"] --> P1["Review legacy queues<br/>G-15"]
-    P1 --> P2["Account controls<br/>S-1, S-2, S-3, S-7…S-9"]
+    P1 --> P2["Account controls<br/>S-7…S-9"]
     P2 --> P3["Cross-device reads and admin UI<br/>G-4, G-8, G-13, P-5"]
     P3 --> P4["Phase 4<br/>Prove the NFRs<br/>T-2…T-5"]
     P4 --> P5["Phase 5<br/>Campus mode + media<br/>G-3, M-1…M-3"]
@@ -48,7 +48,7 @@ The sync update addressed G-2, G-5 through G-7 and G-9 through G-12. Version 2 a
 
 ## Security (S)
 
-Before a pilot, review [account and deployment risks](09-security.md#known-weaknesses-prioritised), especially S-1 to S-3, S-7, S-8 and S-9.
+S-1 through S-3 and S-5 / P-7 are addressed. Public registration creates students only, role changes are blocked, suspended accounts lose protected access, and the UI routes by account role. Before a pilot, review [account and deployment risks](09-security.md#known-weaknesses-prioritised), especially S-7, S-8 and S-9.
 
 ## PWA and frontend (P)
 
@@ -62,7 +62,6 @@ P-18 was fixed in `ba8efbb`. [Same-tab recovery](03-frontend.md#authentication-o
 | P-1 | Only 4 URLs pre-cached. first offline load after install depends on what was visited | Generate a precache manifest at build time (Serwist / Workbox `injectManifest`), keep custom fetch logic |
 | P-5 | No admin UI for conflict resolution (FR 6.2) although the API exists | Add a Conflicts view to the admin console |
 | P-6 | No self-registration or "must change password" flow in the UI, though the API sets `must_change_password` | Add first-login password change |
-| P-7 | Role inferred from email substrings (S-5) | Use server role |
 | P-8 | Most screens still hard-code English, including admin pages, toasts and the course browser (review F-11). Shell, offline banner, storage warning, clear-data dialog, admin navigation and new error states now use `dictionary.ts` | Move remaining literals into `dictionary.ts` (en and ar), student screens first |
 | P-9 | "Download for offline" and "Evict" only toggle flags; nothing is fetched or freed (F-13) | Fetch module media on download; delete blobs on evict |
 | P-10 | Tabs use `?tab=` and `router.replace`, so Back skips tab changes. Local overrides can take precedence over URL changes and assignment selection is lost on reload (F-16). | Make navigation follow the URL and support assignment deep links. |

@@ -15,8 +15,5 @@ export function getInitials(name?: string): string {
 }
 
 export function isEducatorUser(user: { role?: string; email?: string } | null | undefined): boolean {
-  if (!user) return false;
-  const role = (user.role || '').toLowerCase();
-  const email = (user.email || '').toLowerCase();
-  return role === 'educator' || email.includes('educator') || email.includes('prof') || email.includes('teacher');
+  return user?.role === 'educator';
 }

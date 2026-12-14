@@ -56,6 +56,18 @@ export function setAuthToken(token: string | null, refresh?: string | null): voi
   else delete api.defaults.headers.common.Authorization;
 }
 
+function revokeRefresh(token: string | null) {
+  if (!token || !navigator.onLine) return;
+  // Keep logout local-first even on a slow or unavailable campus network.
+  void api.post('/auth/logout', { refresh_token: token }).catch(() => undefined);
+}
+
+export function endAuthSession(): void {
+  const previous = refreshToken;
+  setAuthToken(null);
+  revokeRefresh(previous);
+}
+
 // A request may only be replayed by the session that sent it.
 api.interceptors.response.use(
   response => response,
@@ -70,7 +82,11 @@ api.interceptors.response.use(
       if (!rotation) {
         rotation = api.post('/auth/refresh', { refresh_token: refreshToken })
           .then(({ data }) => {
-            if (generation !== sessionGeneration || !data.access_token) throw new Error('Session changed');
+            if (generation !== sessionGeneration || !data.access_token) {
+              // A refresh can finish after the local logout or account switch.
+              revokeRefresh(data.refresh_token);
+              throw new Error('Session changed');
+            }
             refreshToken = data.refresh_token;
             setAuthToken(data.access_token);
             window.dispatchEvent(new CustomEvent('asala:tokens-rotated', {

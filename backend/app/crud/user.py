@@ -51,8 +51,10 @@ def create_user(session: Session, user_in: UserRegister, commit: bool = True) ->
         full_name=user_in.full_name.strip(),
         email=user_in.email.strip().lower(),
         password_hash=hashed_password,
-        role=user_in.role,
-        preferred_language=user_in.preferred_language
+        role=UserRole.student,
+        preferred_language=user_in.preferred_language,
+        requires_guardian_consent=user_in.requires_guardian_consent,
+        guardian_email=user_in.guardian_email,
     )
     session.add(new_user)
     if commit:

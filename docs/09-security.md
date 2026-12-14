@@ -16,7 +16,7 @@ Devices are shared, may be lost, and are often offline for days. Networks are ho
 | Transport | HttpOnly cookies `access_token` and `refresh_token` (`SameSite=lax`, `Secure` in production) **and** returned in the JSON body |
 | Rotation | Every refresh revokes the presented token and issues a new pair. Reusing a revoked token logs a security alert (but does not revoke the family) |
 | Logout / force logout | Revoke one token / all of a user's tokens |
-| Suspension | Login rejects suspended accounts. The sync processor also checks the active account before processing. Other routes using only `get_current_user` still have the access-token expiry window (S-3). |
+| Suspension | Login, refresh and protected requests check the current account status. A suspended account cannot use an unexpired access token on a new request. Offline devices can still hold cached data. |
 
 ### Online login and token rotation
 
@@ -36,13 +36,15 @@ sequenceDiagram
     Note over B,A: ...15 minutes later...
     B->>A: GET /courses/ → 401
     B->>A: POST /auth/refresh with the session refresh token
-    A->>DB: revoke old, insert new
+    A->>DB: Lock user then refresh row, revoke old and insert new in one transaction
     A-->>B: new pair + cookies
     B->>B: Re-encrypt the rotated tokens in IndexedDB
     B->>A: retry original request
 ```
 
 ## RBAC
+
+Public registration creates students only. An educator or admin role on `POST /auth/register` fails validation with 422. Administrators provision other roles. The deprecated `POST /auth/switch-role` rejects self-service changes with 403. Protected requests use the current database role and account status. These server checks address S-1 through S-3.
 
 | Capability | Student | Educator | Admin |
 | :--- | :---: | :---: | :---: |
@@ -66,7 +68,7 @@ Guards: `backend/app/core/dependencies.py`. Ownership helpers in `routers/module
 | Visible database fields | Lookup and delivery metadata, course and module caches, user profiles, cohorts and PIN. Older v7 shared data stays isolated in the original store. | `lib/db.ts` |
 | Re-auth | Idle timer (educator 30 min, student 60 min) opens `ReAuthModal`; unlock with a 4-digit PIN (stored in plain text in `userSession.pinCode`) or the password (validated by trying to decrypt the token) | `useIdleTimer.ts`, `ReAuthModal.tsx` |
 | XSS | Educator HTML passed through DOMPurify (`lib/sanitize.ts`); no CSP header is set | |
-| Logout | Clears the active session and key, aborts requests and closes the account store. Encrypted pending work stays available to its owner. | `AuthContext.tsx` |
+| Logout | Clears the active session and key, aborts requests and closes the account store. Online logout also requests revocation of the active refresh token. When offline or unreachable, the server session can persist until expiry. Encrypted pending work stays available to its owner. | `AuthContext.tsx` |
 
 ### Offline login
 
@@ -90,10 +92,6 @@ Security headers on every response (`core/middleware.py`): `X-Frame-Options: DEN
 
 | ID | Severity | Issue | Where | Suggested fix |
 | :--- | :--- | :--- | :--- | :--- |
-| S-1 | Critical | Public `POST /auth/register` accepts `role: "admin"` (or educator) | `schemas/auth.py`, `crud/user.py` | Force `student` on public registration or disable it; admins provision accounts |
-| S-2 | High | `POST /auth/switch-role` lets any student become an educator | `routers/auth.py` | Remove, or restrict to admins / users with multiple granted roles |
-| S-3 | High | Some non-sync routes still accept a suspended user’s unexpired access token | `core/dependencies.py` | Check account status for all protected routes |
-| S-5 | Medium | Email substrings can affect educator routing and the post-login fallback when a cached role is unavailable | `frontend/src/lib/utils.ts`, `frontend/src/components/auth/LoginForm.tsx` | Use the authenticated role only |
 | S-7 | Medium | The quick PIN and several local caches remain readable and the salt prefix is fixed | client | Protect PIN storage and review remaining cached fields |
 | S-8 | Medium | Default secrets in Compose (`asala_hub_dev_secret_key_...`, `asala_hub_prod_secret_key_...`), default DB password, seeded admin password in docs | Compose, README | Fail fast at startup in production if defaults are detected |
 | S-9 | Medium | `render.yaml` sets `ALLOWED_HOSTS="*"` → any HTTPS origin may make credentialed CORS requests | `render.yaml`, `core/middleware.py` | Exact origins only |

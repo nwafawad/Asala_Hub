@@ -12,8 +12,7 @@ from sqlmodel import Session
 
 from app.core.database import get_session
 from app.core.exceptions import PermissionDeniedError
-from app.models import User, UserRole
-from app.models.base import get_naive_utc_now
+from app.models import User
 from app.schemas.auth import UserRegister, TokenResponse, TokenRefreshRequest, UserRead, RoleSwitchRequest
 from app.core.dependencies import get_current_user
 from app.services import auth_service
@@ -103,25 +102,10 @@ def read_current_user(current_user: User = Depends(get_current_user)) -> User:
     return current_user
 
 
-@router.post("/switch-role", response_model=TokenResponse)
+@router.post("/switch-role", deprecated=True)
 def switch_role(
     body: RoleSwitchRequest,
-    response: Response,
     current_user: User = Depends(get_current_user),
-    session: Session = Depends(get_session)
-) -> TokenResponse:
-    """
-    Update the authenticated user's active role in the database
-    and re-issue signed JWT access & refresh tokens containing the updated role claim.
-    """
-    if body.role == UserRole.admin and current_user.role != UserRole.admin:
-        raise PermissionDeniedError("You do not have permission to switch to this role")
-
-    current_user.role = body.role
-    current_user.updated_at = get_naive_utc_now()
-    session.add(current_user)
-    session.commit()
-    session.refresh(current_user)
-
-    return auth_service._issue_tokens_and_session(session, current_user, response)
-
+) -> None:
+    """Legacy endpoint. Accounts have a single role assigned during provisioning."""
+    raise PermissionDeniedError("Account roles cannot be changed through self-service.")

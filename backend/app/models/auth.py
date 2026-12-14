@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from sqlmodel import Field, Column, Index
+from sqlmodel import Field, Index
 
 from app.models.base import TimestampModel
 
@@ -26,6 +26,6 @@ class RefreshToken(TimestampModel, table=True):
     )
 
     user_id: uuid.UUID = Field(foreign_key="user.id", ondelete="CASCADE", nullable=False, index=True)
-    token_hash: str = Field(nullable=False, unique=True)
+    token_hash: str = Field(nullable=False)
     expires_at: datetime = Field(nullable=False)
     is_revoked: bool = Field(default=False, nullable=False)

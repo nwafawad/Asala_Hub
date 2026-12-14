@@ -8,8 +8,8 @@ and reusable resource verification dependencies.
 from __future__ import annotations
 
 import uuid
-from typing import List, Union, Optional
-from fastapi import Depends, Header, HTTPException, status, Request
+from typing import List, Optional
+from fastapi import Depends, Header, Request
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, ExpiredSignatureError
 from sqlmodel import Session
@@ -21,7 +21,7 @@ from app.core.exceptions import (
     PermissionDeniedError,
     ResourceNotFoundError,
 )
-from app.models import User, UserRole, Course, Module, Assignment
+from app.models import AccountStatus, User, UserRole, Course, Module, Assignment
 from app.schemas.auth import UserAuthClaims
 import app.crud.courses as crud_courses
 import app.crud.modules as crud_modules
@@ -88,6 +88,8 @@ def get_current_user(
     user = session.get(User, claims.user_id)
     if user is None:
         raise AuthenticationError("Could not validate credentials")
+    if user.status != AccountStatus.active:
+        raise PermissionDeniedError("Your account has been suspended. Contact your administrator.")
     return user
 
 
