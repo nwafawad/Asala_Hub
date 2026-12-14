@@ -18,7 +18,7 @@ it('never serves another account’s work from the service worker during an outa
   };
   const caches = {
     match: vi.fn(() => 'private work'), open: vi.fn(), delete: vi.fn(),
-    keys: async () => ['asala-lms-v1', 'asala-lms-v2', 'other'],
+    keys: async () => ['asala-lms-v1', 'asala-lms-v2', 'asala-lms-v3', 'other'],
   };
   const fetch = vi.fn().mockRejectedValue(new Error('offline'));
   runInNewContext(readFileSync('public/sw.js', 'utf8'), { self, caches, fetch, URL });
@@ -26,7 +26,7 @@ it('never serves another account’s work from the service worker during an outa
   const receive = (p: Promise<unknown>) => { result = p; };
   handlers.activate({ waitUntil: receive });
   await result;
-  expect(caches.delete.mock.calls).toEqual([['asala-lms-v1']]);
+  expect(caches.delete.mock.calls).toEqual([['asala-lms-v1'], ['asala-lms-v2']]);
   for (const path of ['/auth/me', '/courses/', '/assignments/my-submissions']) {
     const request = new Request('https://school.example' + path);
     handlers.fetch({ request, respondWith: receive });
@@ -50,4 +50,26 @@ it('discards a late token rotation when the shared device has changed accounts',
   await expect(api.post('/sync', {})).rejects.toThrow('Session changed');
   expect(api.defaults.headers.common.Authorization).toBe('Bearer student-b');
   expect(attempts).toEqual(['/sync', '/auth/refresh']);
+});
+
+it('serves a cached shell on repeat visits without storing landing art with course assets', async () => {
+  const handlers: Record<string, (event: unknown) => void> = {};
+  const origin = 'https://school.example';
+  const self = {
+    location: { origin },
+    addEventListener(name: string, handler: (event: unknown) => void) { handlers[name] = handler; },
+  };
+  const caches = { match: vi.fn(async () => 'offline shell'), open: vi.fn() };
+  const fetch = vi.fn().mockRejectedValue(new Error('offline'));
+  runInNewContext(readFileSync('public/sw.js', 'utf8'), { self, caches, fetch, URL });
+  const receive = vi.fn();
+  for (const file of ['desktop.avif','mobile.webp','desktop-motion.webp','writing.webp']) {
+    handlers.fetch({ request: new Request(origin + '/landing/' + file), respondWith: receive });
+  }
+  expect(receive).not.toHaveBeenCalled();
+  expect(caches.match).not.toHaveBeenCalled();
+  handlers.fetch({ request: new Request(origin + '/'), respondWith: receive });
+  await expect(receive.mock.calls[0][0]).resolves.toBe('offline shell');
+  expect(fetch).not.toHaveBeenCalled();
+  expect(caches.open).not.toHaveBeenCalled();
 });

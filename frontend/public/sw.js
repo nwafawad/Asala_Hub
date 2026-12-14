@@ -1,7 +1,8 @@
-const CACHE_NAME = 'asala-lms-v2';
+const CACHE_NAME = 'asala-lms-v3';
 const STATIC_ASSETS = [
   '/',
-  '/favicon.ico',
+  '/icon-32.png',
+  '/asala.webp',
   '/manifest.json',
 ];
 

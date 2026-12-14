@@ -5,7 +5,7 @@
 | Suite | Command | Result |
 | :--- | :--- | :--- |
 | Backend | `PYTHONPATH=. pytest -q` from `backend/` | 56 ordinary tests plus 4 opt-in PostgreSQL cases. All 60 passed with PostgreSQL enabled. |
-| Frontend | `npm test` from `frontend/` | 11 passed using Vitest and fake IndexedDB |
+| Frontend | `npm test` from `frontend/` | 20 passed using Vitest and fake IndexedDB |
 | Frontend verification | `npx tsc --noEmit --incremental false`, `npm run lint` and `npm run build` | Passed locally |
 
 ## Running the suites
@@ -65,6 +65,36 @@ The production build fetches Google Fonts. The non-incremental type check leaves
 
 - `frontend/tests/sync.test.tsx` mounts real React providers and the assignment workspace with a mock transport. It verifies encrypted drafts, rollback after a failed insert, account switching, incorrect offline passwords, automatic delivery, manual retries below newer successes, a 151-item queue, health failures, receipt validation, file hashes, conflicts and refresh protection.
 - `frontend/tests/session.test.ts` exercises the worker’s cache policy during an outage and a late Axios refresh during an account switch.
+
+## Landing page checks
+
+Run `npm test` in `frontend/`. The landing suite mounts the actual guest entry with simulated browser signals. It checks route guards, offline sign-in navigation, motion preference changes, visibility, asset errors, playback completion and file budgets. The session suite checks repeat shell loads and excludes decorative art from worker storage.
+
+Use a production build with a fresh profile. Check English and Arabic at narrow and desktop widths. Exercise the menu, roles, FAQ, walkthrough and sign-in. Verify restored student, educator and admin sessions request no files under `/landing/`. Revisit after the worker controls the page with networking disabled. Repeat with motion disabled, data saving, low CPU and a blocked motion file. Confirm that a queued submission is distinct from a delivered one.
+
+For motion testing, wait for the matching atlas to load. Sample the frame cadence and resource timeline with a stationary viewport, then scroll away, hide the tab, return and test manual pause. The expected steady-state artwork transfer is zero. Compare cold mobile and desktop Lighthouse reports, including the actual transfer sizes and a throttled run. See [the loading policy](03-frontend.md#artwork-and-motion).
+
+#### Landing page performance budgets
+
+Local production build, 14 December 2026. Decimal KB. Poster and atlas rows count the selected files on disk, excluding HTTP headers. Lighthouse 13.8.0 measured cold English page transfers with static artwork. Motion was checked separately in the browser.
+
+| Check | Target | Result |
+| --- | --- | --- |
+| Mobile poster plus motion | ≤250 KB | 134.6 KB with AVIF, 144.7 KB with WebP |
+| Desktop poster plus motion | ≤400 KB | 151.2 KB with AVIF, 170.2 KB with WebP |
+| Optional motion | ≤100 KB | 31.5 KB mobile, 39.0 KB desktop |
+| Initial page transfer | ≤1 MB | 499 KB mobile and 568 KB desktop |
+| Steady-state animation downloads | 0 KB | No new art requests in a seven-second stationary sample on each layout |
+| Frame rate | 30–60 fps | 60 Hz browser frame callback cadence with all six effects running on a simulated capable device. This is a proxy for smoothness, not a physical device GPU measurement. |
+| Restored dashboard illustration requests | 0 KB | Component tests confirmed the guest tree never mounts. Confirm with a signed-in browser network trace during the pilot. |
+
+| Lighthouse profile | Performance | Accessibility | First contentful paint | Largest contentful paint |
+| --- | ---: | ---: | ---: | ---: |
+| Desktop, 1448 × 1086 | 100 | 100 | 0.2 s | 0.7 s |
+| Mobile, 390 × 844 | 92 | 100 | 0.8 s | 3.1 s |
+| 400 kbps, 400 ms latency, 4× CPU slowdown and reduced motion | 57 | 100 | 9.6 s | 11.8 s |
+
+The constrained cold load is still slow. Deferring the Arabic font on English pages and delaying lower illustrations reduced its largest paint from 17.2 to 11.8 seconds. Session restoration and application JavaScript still precede the guest screen. These measurements do not establish WCAG conformance, physical low-end device performance or live deployment speeds.
 
 ## Pilot smoke test
 
