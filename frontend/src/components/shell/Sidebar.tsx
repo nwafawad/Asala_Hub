@@ -1,5 +1,6 @@
 'use client';
 
+import { BrandMark } from '@/components/BrandMark';
 import React from 'react';
 import { useI18n } from '@/context/I18nContext';
 import { useAuth } from '@/context/AuthContext';
@@ -10,7 +11,6 @@ import {
   Activity,
   RefreshCw,
   Settings,
-  Layers,
   Users,
   BookPlus,
   Award,
@@ -98,9 +98,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ activeTab, setActiv
       <div className="p-6">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-primary text-primary-foreground shadow-sm">
-              <Layers className="w-5 h-5" />
-            </div>
+            <BrandMark className="h-9" />
             <div>
               <h1 className="text-lg font-bold font-heading text-foreground leading-tight">
                 {t.appName}

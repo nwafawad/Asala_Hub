@@ -20,7 +20,7 @@ Environment: only `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). It is
 
 | Route | File | Notes |
 | :--- | :--- | :--- |
-| `/` | `src/app/page.tsx` → `components/HomeContent.tsx` (dynamic, `ssr: false`) | Shows `LoginForm` when unauthenticated, otherwise `AppShell` with the tab view for the user's role. Admins are redirected to `/admin` |
+| `/` | `src/app/page.tsx` → `components/HomeContent.tsx` (dynamic, `ssr: false`) | Shows the public page for guests and `LoginForm` at `/#sign-in`, otherwise `AppShell` with the tab view for the user's role. Admins are redirected to `/admin` |
 | `/admin` | `src/app/admin/page.tsx` → `components/admin/AdminContent.tsx` | Admin console inside `AdminShell` |
 
 There are **no** `/login`, `/register`, `/dashboard` routes or `app/manifest.ts` any more (the old README and sprint report still mention them). Self-registration has no UI; accounts are created by admins or through the API.
@@ -43,6 +43,19 @@ There are **no** `/login`, `/register`, `/dashboard` routes or `app/manifest.ts`
 The last tab is persisted per role in `localStorage` (`asala_student_tab` / `asala_educator_tab`). Educator views are code-split with `next/dynamic`.
 
 > **Role detection caveat:** `isEducatorUser()` in `src/lib/utils.ts` treats a user as an educator if the role is `educator` **or the email contains `educator`, `prof` or `teacher`**, and `initializeDatabase()` in `src/lib/db.ts` rewrites the cached session role to `educator` on the same heuristic. This is a prototype convenience; the server still enforces the real role, but the UI can show educator screens to a student. Tracked as gap S-5.
+
+## Public landing page
+
+After session restoration, `frontend/src/components/HomeContent.tsx` mounts `landing/GuestEntry.tsx` only for signed-out visitors without a cached user. Session restoration, the re-auth flow and admin redirects take precedence. The `#sign-in` fragment opens the existing login form without another document request. Direct login and dashboard entry skip the landing illustrations. The small shared mark in `frontend/src/components/BrandMark.tsx` is also used in the app. The footer links to the project and the author's GitHub profile. Pilot figures describe objectives.
+
+### Artwork and motion
+
+- The visitor can use the navigation, sign-in and audience controls independently of the artwork. `Hero.tsx` uses a native picture with Next Image and pre-encoded sources under `frontend/public/landing/`. The browser selects one poster at a time. Through 759 CSS pixels it uses a portrait crop, otherwise a landscape crop. Each has AVIF and WebP versions. The Next optimizer is bypassed to preserve art direction and avoid a second encode. Both posters already include the complete stationary scene, figures, boats and vegetation.
+- On eligible visible devices, one transparent 512 × 512 WebP atlas per layout supplies the moving portions and clean patches under the boats and leaves. The coordinates in `Hero.tsx` map each region to the poster. Keep the posters, atlas and coordinate table aligned when replacing art. No animated scene appears until the entire atlas decodes. Failed layers leave the poster intact. If the poster itself fails, the heading and actions stay available.
+- `landing.module.css` uses asynchronous transforms and opacity. The river runs on a 10.5 s cycle, reflected light 5.6 s, leaves 7.8 s, palm tips 13 s and boats 23 s and 29 s. The figures, buildings and mountains never animate. The Arabic layout reverses controls while the art keeps its coordinates. The pause control stores only the preference `asala_pause_scenery` on the device.
+- `useMotion.ts` observes each section and document visibility separately. Playback pauses off-screen or in a hidden tab. Offline mode, reduced motion or data, Save-Data, reported 3G or slower, downlink below 1.5 Mbps, at most two CPU threads or at most 2 GB of reported memory suppress optional motion. Unknown device hints do not block motion by themselves. Without Intersection Observer or media queries, the scene stays static.
+- The walkthrough runs on request and advances every six seconds, ending with the submission receipt. Its controls also work one step at a time without motion. It never writes data or calls the sync API. Live text and language-specific labels are in `frontend/src/lib/dictionary.ts`.
+- Supporting illustrations wait until within 100 pixels of the viewport where observation is available. The Arabic font loads on demand. `frontend/next.config.ts` allows ordinary HTTP caching for one day. Decorative files stay outside the service worker shell cache and IndexedDB, so they can be absent offline. See [landing checks](10-testing.md#landing-page-checks).
 
 ## Provider tree
 
@@ -96,7 +109,7 @@ flowchart LR
         UserManagementView --> UserDetailDrawer & CreateUserModal & BulkUserImportModal & PasswordResetModal & SuspendConfirmModal
     end
     subgraph auth["components/auth"]
-        LoginForm
+        GuestEntry --> LoginForm
         ReAuthModal
     end
     subgraph ui["components/ui"]
@@ -136,7 +149,7 @@ flowchart LR
 
 | Event | Behaviour |
 | :--- | :--- |
-| `install` | Precache `/`, `/favicon.ico` and `/manifest.json` individually in `asala-lms-v2`. |
+| `install` | Precache `/`, `/icon-32.png`, `/asala.webp` and `/manifest.json` individually in `asala-lms-v3`. |
 | `activate` | Remove obsolete `asala-lms-*` caches, including old private responses, and claim clients. |
 | API GET or Authorization header | Network only with `no-store`. IndexedDB provides the account-specific offline copy. |
 | Public shell and same-origin static chunks | Cache first. |
@@ -146,7 +159,7 @@ flowchart LR
 
 Audio lectures are cached separately by `lib/audioCache.ts` in `asala-audio-v1` and played from object URLs.
 
-`public/manifest.json` declares `standalone` display, theme `#1b4d3e`, background `#faf9f6`, and only a favicon icon. Installability on Android needs 192 px and 512 px PNG icons (gap P-2).
+`public/manifest.json` declares `standalone` display, theme `#1b4d3e`, background `#faf9f6`, 192 px and 512 px PNG icons and a separate 512 px maskable icon. The root layout supplies favicon and Apple touch icon links.
 
 ## Authentication on the client
 
