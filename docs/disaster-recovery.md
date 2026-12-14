@@ -21,7 +21,7 @@ This document establishes the official Disaster Recovery (DR) standard operating
 
 ## External backup runner
 
-Render has no Compose sidecar. After `alembic upgrade head` through `j8e49fa1234b`, use `BACKUP_STATUS_SOURCE=database`. The API reads one row from `backup_status`. It never treats an unanswered backup check as proof of recovery.
+Render has no Compose sidecar. After `alembic upgrade head`, use `BACKUP_STATUS_SOURCE=database`. The API reads one row from `backup_status`. It never treats an unanswered backup check as proof of recovery.
 
 1. On a trusted host with an approved durable destination, install Bash, GnuPG and the same major PostgreSQL client version as the server. A PostgreSQL 18 plain dump can contain settings that PostgreSQL 16 rejects.
 2. Provide libpq connection settings including `PGDATABASE`, `PGHOST`, `PGUSER`, TLS and a protected password file. The runner needs read access for the dump and permission to insert and update `backup_status`. Keep secrets out of command lines and Git.
@@ -46,6 +46,18 @@ Backups and local campus edge node snapshots are handled by a dedicated Docker s
 
 ## 3. Disaster Recovery Scenarios & Playbooks
 
+### Before restoring a Compose backup
+
+Use `scripts/restore.sh` on a trusted operator host with Bash, gzip, matching PostgreSQL clients and a Python 3.11 environment containing `backend/requirements.txt`. The Compose backup sidecar and API image alone do not include all these tools. Use the checkout matching the backup's Alembic revision. For an older release, first restore in isolation using that release, then rehearse the migrations. Encrypted custom-format backups use the [external recovery procedure](#external-backup-runner).
+
+1. Accept only trusted single-database, plain SQL dumps from `scripts/backup.sh`. SQL dumps execute code. The checks detect incomplete or incompatible data, but cannot establish provenance.
+2. Stop clients and scheduled jobs before cutover. Keep the original volume and allow disk space for a second database and a temporary uncompressed dump. Choose a protected `TMPDIR` if necessary.
+3. The restore account needs access to the `postgres` maintenance database, database creation permission, ownership of the target and permission to restore all dump objects. Use a protected libpq password file or supply `POSTGRES_PASSWORD` securely. Check `PGHOST`, `PGPORT` and `PGUSER` or pass the host, port, role and database explicitly. Development Compose exposes localhost port 5432. Production Compose needs a trusted host with private DB network access.
+4. Run `./scripts/restore.sh backup.sql.gz host port role database`. With no arguments after the file, the target defaults to `POSTGRES_DB` or `asalahub`. The script validates gzip, the dump footer, every model column, the current migration revision and the presence of a user in a private staging database. A running client can block the swap. The script leaves it connected and aborts the transaction.
+5. The two database renames commit together. On success, record the printed `asala_previous_…` name. Retain that database until you confirm the restored accounts, courses, submissions and grades. The restored database belongs to the restore role and has no public connection grant. Reapply any separate application role grants and database settings before restarting clients. If recovery is interrupted, inspect the database names and server logs before retrying.
+
+Run `PYTHONPATH=. pytest -q tests/test_restore.py` in `backend/` with local PostgreSQL server and client binaries on PATH as a non-root user. This rehearsal creates a private, temporary, Unix-socket-only cluster and never selects the configured application database.
+
 ### Scenario A: Cloud Deployment Recovery (RTO 4h, RPO 24h)
 
 #### Trigger Conditions:
@@ -54,7 +66,7 @@ Backups and local campus edge node snapshots are handled by a dedicated Docker s
 #### Recovery Procedure:
 1. **Provision Fresh Cloud Instance**:
    ```bash
-   git clone https://github.com/asalahub/Asala_Hub.git /opt/asala_hub
+   git clone https://github.com/nwafawad/asala_hub.git /opt/asala_hub
    cd /opt/asala_hub
    ```
 2. **Retrieve Latest Backup**:
@@ -85,17 +97,17 @@ Backups and local campus edge node snapshots are handled by a dedicated Docker s
    Install Docker & Docker Compose on the replacement server.
 2. **Clone Codebase & Mount Local Storage**:
    ```bash
-   git clone https://github.com/asalahub/Asala_Hub.git /opt/asala_hub
+   git clone https://github.com/nwafawad/asala_hub.git /opt/asala_hub
    cd /opt/asala_hub
    ```
 3. **Restore Last Daily Local Backup**:
    If local backups are intact on external storage:
    ```bash
    docker compose up -d db
-   ./scripts/restore.sh ./backups/asalahub_backup_latest.sql.gz
+   ./scripts/restore.sh ./backups/asalahub_backup_YYYYMMDD_HHMMSS.sql.gz
    ```
-4. **Resynchronize Pending Transactions from Cloud**:
-   If local storage was completely wiped, start the campus node in `CAMPUS_MODE=True`. The campus sync service will automatically reconcile missing data from the central cloud deployment upon establishing connectivity.
+4. **Reconcile pending work**
+   Campus mode only pushes to the cloud (G-3). If the campus volume was lost, recover from a verified backup before enabling forwarding. Cloud-to-campus recovery requires manual reconciliation.
 5. **Verify Edge Health**:
    ```bash
    curl -f http://localhost:8000/healthz
