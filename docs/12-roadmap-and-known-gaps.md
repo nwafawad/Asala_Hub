@@ -69,7 +69,6 @@ P-2 was addressed with 192 px, 512 px and maskable PNG icons in `frontend/public
 | P-15 | Remaining accessibility gaps: course cards not keyboard-reachable, consent box pre-ticked on login, hand-rolled dialogs in Settings and the grader lack focus trapping (F-12, F-23) | Use the shared Radix `Modal` everywhere; real opt-in consent |
 | P-16 | Dead code: `ModuleEditor`, `StudioToolbar`, `SecuritySettingsPanel`, `StorageMetricsPanel`, `useCourseSearch` (F-28) | Delete after confirming no imports |
 | P-17 | ESLint ignores every source file, so hooks and a11y rules never run (F-30) | Fix `eslint.config.mjs` file globs; add `react-hooks` and `jsx-a11y` |
-| P-18 | A full page reload after login returns to the sign-in screen on the local stack | Check with the auth owner whether session restore on reload is intended |
 
 ## Media pipeline (M)
 

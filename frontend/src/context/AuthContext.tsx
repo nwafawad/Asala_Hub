@@ -3,7 +3,8 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { api, setAuthToken } from '@/lib/api';
 import { identities as db, activateAccount, type IndexedDBUser, type UserSession } from '@/lib/db';
-import { deriveKeyFromPassword, setInMemoryKey, getInMemoryKey, zeroKey, encryptText, decryptText } from '@/lib/crypto';
+import { deriveKeyFromPassword, deriveKeyMaterial, importAesKey, setInMemoryKey, getInMemoryKey, zeroKey, encryptText, decryptText } from '@/lib/crypto';
+import { isTabLocked, openTabSeal, sealForTab, setTabLocked } from '@/lib/tabSession';
 import { useOverlay } from './OverlayContext';
 
 import { notifyStorageUpdated } from '@/lib/events';
@@ -33,6 +34,23 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+const isPlainSecret = (value: string | null | undefined): value is string =>
+  !!value && !value.startsWith('[') && !value.startsWith('enc:');
+
+// Keeps the stored session in step with the live tokens so a reload resumes the same session.
+async function persistTokens(accessToken: string, refreshToken?: string | null): Promise<void> {
+  const saved = await db.userSession.get('current_session');
+  if (!saved || !getInMemoryKey()) return;
+  const token = await encryptText(accessToken);
+  if (!token.startsWith('enc:')) return;
+  const changes: Partial<UserSession> = { token };
+  if (refreshToken !== undefined) {
+    const sealed = refreshToken ? await encryptText(refreshToken) : undefined;
+    changes.refreshToken = sealed?.startsWith('enc:') ? sealed : undefined;
+  }
+  await db.userSession.update('current_session', changes);
+}
 
 function purgeAllSessionStorage(): void {
   if (typeof window === 'undefined') return;
@@ -68,6 +86,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const handleIdleTimeout = useCallback(() => {
     if (user && !isReAuthModalOpen) {
+      setTabLocked(true);
       setReAuthReason('inactivity');
       setIsReAuthModalOpen(true);
     }
@@ -91,20 +110,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     enabled: !!user && !isReAuthModalOpen && !isRestoring,
   });
 
-  // Encryption keys never survive a reload. Require a password to reopen
-  // protected work instead of treating decryptText's fallback as a token.
+  // A reload in the same tab reopens the key from the tab seal (lib/tabSession.ts). A new tab
+  // or browser has no tab key and still requires the password.
   const restoreSession = useCallback(async () => {
     try {
       const saved = await db.userSession.get('current_session');
-      if (!saved || !getInMemoryKey() || Date.parse(saved.expiresAt) <= Date.now()) return;
+      if (!saved || Date.parse(saved.expiresAt) <= Date.now()) return;
+      if (!getInMemoryKey()) {
+        const key = await openTabSeal(saved.tabSeal);
+        if (!key) return;
+        setInMemoryKey(key);
+      }
       const restored = await decryptText(saved.token);
-      if (!restored || restored.startsWith('[') || restored.startsWith('enc:')) return;
+      if (!isPlainSecret(restored)) {
+        zeroKey();
+        return;
+      }
+      const refresh = saved.refreshToken ? await decryptText(saved.refreshToken) : null;
       activateAccount(saved.user.id);
       setUser(saved.user);
       setHasPinConfigured(!!saved.pinCode);
       setToken(restored);
-      setAuthToken(restored);
+      setAuthToken(restored, isPlainSecret(refresh) ? refresh : null);
       setIsOfflineSession(restored.startsWith('offline-token-'));
+      if (isTabLocked()) {
+        setReAuthReason('inactivity');
+        setIsReAuthModalOpen(true);
+      }
     } finally {
       setIsRestoring(false);
     }
@@ -115,12 +147,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Listen to custom 401 session-expired event dispatched by Axios interceptor
     const handleExpiredEvent = () => {
+      setTabLocked(true);
       setReAuthReason('session_expired');
       setIsReAuthModalOpen(true);
     };
+    const handleRotated = (event: Event) => {
+      const { accessToken, refreshToken } = (event as CustomEvent<{ accessToken: string; refreshToken: string | null }>).detail;
+      setToken(accessToken);
+      persistTokens(accessToken, refreshToken).catch(() => undefined);
+    };
 
     window.addEventListener('asala:session-expired', handleExpiredEvent);
-    return () => window.removeEventListener('asala:session-expired', handleExpiredEvent);
+    window.addEventListener('asala:tokens-rotated', handleRotated);
+    return () => {
+      window.removeEventListener('asala:session-expired', handleExpiredEvent);
+      window.removeEventListener('asala:tokens-rotated', handleRotated);
+    };
   }, [restoreSession]);
 
   // Login handler connecting to FastAPI REST API with IndexedDB fallback
@@ -135,12 +177,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .replace(/[\u200B-\u200D\uFEFF\u200E\u200F\u202A-\u202E]/g, '')
         .trim();
 
+      let keyMaterial: Uint8Array<ArrayBuffer> | undefined;
       try {
 
         const SEVEN_DAYS_MS = 3600000 * 24 * 7; // 7-Day Session Duration (FR-13)
 
         // Derive in-memory AES-GCM key from user password — mix in email for per-user salt (Security #1)
-        const derivedCryptoKey = await deriveKeyFromPassword(cleanPassword, undefined, cleanEmail);
+        keyMaterial = await deriveKeyMaterial(cleanPassword, undefined, cleanEmail);
+        const derivedCryptoKey = await importAesKey(keyMaterial);
         purgeAllSessionStorage();
         setInMemoryKey(derivedCryptoKey);
 
@@ -178,9 +222,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const expiresAt = new Date(Date.now() + SEVEN_DAYS_MS).toISOString();
             const encryptedToken = await encryptText(accessToken);
             if (!encryptedToken.startsWith('enc:')) throw new Error('Encryption unavailable');
+            const refreshToken: string | null = res.data.refresh_token ?? null;
+            const encryptedRefresh = refreshToken ? await encryptText(refreshToken) : undefined;
             const sessionObj: UserSession = {
               id: 'current_session',
               token: encryptedToken,
+              refreshToken: encryptedRefresh?.startsWith('enc:') ? encryptedRefresh : undefined,
+              tabSeal: (await sealForTab(keyMaterial)) ?? undefined,
               user: profile,
               rememberMe,
               expiresAt,
@@ -198,7 +246,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
             setUser(profile);
             setToken(accessToken);
-            setAuthToken(accessToken, res.data.refresh_token ?? null);
+            setAuthToken(accessToken, refreshToken);
             setIsOfflineSession(false);
             notifyStorageUpdated();
             return { success: true };
@@ -234,6 +282,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const sessionObj: UserSession = {
             id: 'current_session',
             token: encryptedOfflineToken,
+            tabSeal: (await sealForTab(keyMaterial)) ?? undefined,
             user: matchUser,
             rememberMe,
             expiresAt,
@@ -258,6 +307,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (err) {
         zeroKey();
         return { success: false, error: 'Authentication failed.' };
+      } finally {
+        keyMaterial?.fill(0);
       }
     },
     [showToast]
@@ -326,6 +377,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const expiresAt = new Date(Date.now() + SEVEN_DAYS_MS).toISOString();
         await db.userSession.update('current_session', { expiresAt });
 
+        setTabLocked(false);
         setIsReAuthModalOpen(false);
         updateLastActive();
         showToast('Session Renewed', 'success', 'Saved drafts and notes preserved.');
@@ -366,10 +418,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const openReAuthModal = useCallback((reason: ReAuthReason = 'manual') => {
+    setTabLocked(true);
     setReAuthReason(reason);
     setIsReAuthModalOpen(true);
   }, []);
-  const closeReAuthModal = useCallback(() => setIsReAuthModalOpen(false), []);
+  const closeReAuthModal = useCallback(() => {
+    setTabLocked(false);
+    setIsReAuthModalOpen(false);
+  }, []);
 
   const switchRole = useCallback(
     async (newRole: 'student' | 'educator') => {
@@ -381,6 +437,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const newToken = res.data.access_token;
           setToken(newToken);
           setAuthToken(newToken);
+          await persistTokens(newToken);
         } catch (err) {
           console.warn('Online role switch API call failed, updating local state only:', err);
         }

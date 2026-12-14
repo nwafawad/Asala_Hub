@@ -169,8 +169,8 @@ Audio lectures are cached separately by `lib/audioCache.ts` in `asala-audio-v1` 
 
 Detailed in [09-security.md](09-security.md). Short version:
 
-1. `login()` derives an AES-GCM key from the password with PBKDF2 (310k iterations, salt includes the email) and keeps it **in memory only**.
-2. Online login verifies `/auth/me` and records an encrypted access token and password verifier. Live tokens stay in memory. Remembering the email is opt-in and a reload requires the password.
+1. `login()` derives an AES-GCM key from the password with PBKDF2 (310k iterations, salt includes the email) and keeps it in memory. `lib/tabSession.ts` seals a copy under a random tab key held in `sessionStorage`, so a reload of the same tab reopens it. A new tab or a restarted browser has no tab key and needs the password.
+2. Online login verifies `/auth/me` and records the access token, refresh token and password verifier encrypted under that key. `api.ts` fires `asala:tokens-rotated` after a refresh so the stored tokens stay current. Remembering the email is opt-in.
 3. Offline login verifies the password against the cached account. Its temporary session allows local writes. Sign in online to drain the queue.
 4. `lib/api.ts` rotates a token once for concurrent 401 responses. A session change invalidates outstanding refreshes.
 5. `ReAuthModal` lets the user unlock with a 4-digit PIN or the password after idle timeout.
@@ -181,6 +181,7 @@ Detailed in [09-security.md](09-security.md). Short version:
 | :--- | :--- | :--- |
 | `asala:storage-updated` | `notifyStorageUpdated()` after Dexie writes | `useStorageUpdateListener` consumers |
 | `asala:session-expired` | `api.ts` when refresh fails | `AuthContext` |
+| `asala:tokens-rotated` | `api.ts` after a successful refresh | `AuthContext` (re-encrypts the stored tokens) |
 | `asala:permission-denied` | `api.ts` on 403 | Toasts |
 | `asala:version-conflict` | `lib/sync.ts` after saving the encrypted server copy | Matching assignment workspace |
 

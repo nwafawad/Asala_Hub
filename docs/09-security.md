@@ -69,9 +69,9 @@ Guards: `backend/app/core/dependencies.py`. Ownership helpers in `routers/module
 
 ### Offline login
 
-An online login creates a verifier by encrypting the authenticated UUID under the password-derived key. Offline login must decrypt it to the matching UUID. Accounts without a verifier must first sign in online. A page reload requires the password, and the opt-in remember setting only saves the email. An offline session can queue changes until an online login succeeds. Protect unsent work before resetting passwords because the encryption key depends on the password.
+An online login creates a verifier by encrypting the authenticated UUID under the password-derived key. Offline login must decrypt it to the matching UUID. Accounts without a verifier must first sign in online. A reload of the same tab resumes the session: the key is sealed under a random tab key kept in `sessionStorage` and the sealed copy sits in IndexedDB, so neither store opens the data alone. Closing the tab or browser drops the tab key, and the next visit requires the password. An inactivity or expiry lock survives a reload. The opt-in remember setting only saves the email. An offline session can queue changes until an online login succeeds. Protect unsent work before resetting passwords because the encryption key depends on the password.
 
-The PWA keeps live tokens in memory. A late refresh cannot attach a previous account’s token to a new session. `/sync` checks the supplied actor and the browser pins read requests with `X-Asala-Actor`. The service worker excludes API responses from shared caches. Campus relay uses a separate backend secret and retains the original actor’s permissions.
+The PWA keeps live tokens in memory and stores them only encrypted under the password-derived key. A late refresh cannot attach a previous account’s token to a new session. `/sync` checks the supplied actor and the browser pins read requests with `X-Asala-Actor`. The service worker excludes API responses from shared caches. Campus relay uses a separate backend secret and retains the original actor’s permissions.
 
 ## HTTP hardening
 

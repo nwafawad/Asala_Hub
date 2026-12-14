@@ -1,0 +1,109 @@
+import React, { act } from 'react';
+import { create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { activateAccount, identities } from '@/lib/db';
+import { decryptText, deriveKeyFromPassword, encryptText, zeroKey } from '@/lib/crypto';
+import { AuthProvider, useAuth } from '@/context/AuthContext';
+
+const { post, get, setAuthToken } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn(), setAuthToken: vi.fn() }));
+vi.mock('@/lib/api', () => ({ api: { get, post }, setAuthToken }));
+vi.mock('@/context/OverlayContext', () => ({ useOverlay: () => ({ showToast: vi.fn() }) }));
+vi.mock('@/hooks/useIdleTimer', () => ({ useIdleTimer: () => ({ updateLastActive: vi.fn() }) }));
+
+const email = 'reload-student@example.org';
+let auth!: ReturnType<typeof useAuth>;
+function Probe() {
+  auth = useAuth();
+  return null;
+}
+
+// A reload drops every in-memory secret but keeps IndexedDB and this tab's sessionStorage.
+async function reload(root?: ReactTestRenderer): Promise<ReactTestRenderer> {
+  if (root) await act(async () => root.unmount());
+  zeroKey();
+  setAuthToken.mockClear();
+  let next!: ReactTestRenderer;
+  await act(async () => { next = create(<AuthProvider><Probe /></AuthProvider>); });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+  return next;
+}
+
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { crypto }));
+  vi.stubGlobal('navigator', { onLine: true });
+  for (const key of ['localStorage', 'sessionStorage']) {
+    const map = new Map();
+    vi.stubGlobal(key, { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => map.set(k, v),
+      key: (i: number) => [...map.keys()][i], removeItem: (k: string) => map.delete(k), clear: () => map.clear(),
+      get length() { return map.size; } });
+  }
+  await identities.userSession.clear();
+  get.mockResolvedValue({ data: { id: 'student-1', email, full_name: 'Student', role: 'student' } });
+  post.mockResolvedValue({ data: { access_token: 'access-1', refresh_token: 'refresh-1' } });
+});
+
+afterEach(() => {
+  zeroKey();
+  activateAccount(null);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('keeps the session through a reload of the same tab and resumes rotated tokens', async () => {
+  let root = await reload();
+  expect(auth.user).toBeNull();
+  await act(async () => { expect((await auth.login(email, 'test-only', false)).success).toBe(true); });
+
+  const raw = JSON.stringify(await identities.userSession.toArray());
+  expect(raw).not.toContain('access-1');
+  expect(raw).not.toContain('refresh-1');
+
+  root = await reload(root);
+  expect(auth.user?.id).toBe('student-1');
+  expect(auth.isAuthenticated).toBe(true);
+  expect(auth.isReAuthModalOpen).toBe(false);
+  expect(setAuthToken).toHaveBeenLastCalledWith('access-1', 'refresh-1');
+
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('asala:tokens-rotated', { detail: { accessToken: 'access-2', refreshToken: 'refresh-2' } }));
+    await new Promise(resolve => setTimeout(resolve, 50));
+  });
+  root = await reload(root);
+  expect(setAuthToken).toHaveBeenLastCalledWith('access-2', 'refresh-2');
+  await act(async () => root.unmount());
+}, 15000);
+
+it('keeps an inactivity lock across a reload and asks for the password in a new tab', async () => {
+  let root = await reload();
+  await act(async () => { expect((await auth.login(email, 'test-only', false)).success).toBe(true); });
+  await act(async () => auth.openReAuthModal('inactivity'));
+
+  root = await reload(root);
+  expect(auth.user?.id).toBe('student-1');
+  expect(auth.isReAuthModalOpen).toBe(true);
+  await act(async () => { expect(await auth.renewSession('test-only')).toBe(true); });
+
+  root = await reload(root);
+  expect(auth.isReAuthModalOpen).toBe(false);
+
+  sessionStorage.clear(); // the tab or browser was closed
+  root = await reload(root);
+  expect(auth.user).toBeNull();
+  expect(setAuthToken).not.toHaveBeenCalled();
+
+  await act(async () => { await auth.logout(); });
+  root = await reload(root);
+  expect(auth.user).toBeNull();
+  await act(async () => root.unmount());
+}, 15000);
+
+it('derives the same key as before so existing encrypted work still opens', async () => {
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey('raw', enc.encode('test-only'), 'PBKDF2', false, ['deriveKey']);
+  const legacy = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: enc.encode('AsalaHub_Salt_v2_2026_Intranet_Sec:' + email), iterations: 310000, hash: 'SHA-256' },
+    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const sealed = await encryptText('older draft', legacy);
+  expect(await decryptText(sealed, await deriveKeyFromPassword('test-only', undefined, email))).toBe('older draft');
+});

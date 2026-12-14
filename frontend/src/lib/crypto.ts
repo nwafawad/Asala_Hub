@@ -1,7 +1,8 @@
 /**
  * At-Rest AES-GCM Encryption Utility (NFR-11, BR-7)
  * Uses Web Crypto API with PBKDF2 (310,000 iterations) to derive an AES-256-GCM key from user credentials.
- * The derived CryptoKey resides solely in-memory and is zeroed upon logout.
+ * The derived CryptoKey lives in memory and is zeroed upon logout. lib/tabSession.ts lets the
+ * same browser tab reopen it after a reload without keeping it readable at rest.
  */
 
 let activeInMemoryKey: CryptoKey | null = null;
@@ -21,14 +22,15 @@ export function zeroKey(): void {
 const SALT_STRING = 'AsalaHub_Salt_v2_2026_Intranet_Sec';
 
 /**
- * Derives an AES-GCM 256-bit CryptoKey using PBKDF2 with SHA-256 and 310,000 iterations.
+ * Derives the 256-bit PBKDF2 (SHA-256, 310,000 iterations) key material for a password.
  * If userEmail is provided it is mixed into the salt to produce per-user unique key material (Security #1).
+ * Callers must zero the returned bytes once they have imported or sealed them.
  */
-export async function deriveKeyFromPassword(
+export async function deriveKeyMaterial(
   password: string,
   customSalt?: string,
   userEmail?: string
-): Promise<CryptoKey> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const enc = new TextEncoder();
   const passwordBytes = enc.encode(password);
   // Build per-user salt: base string + optional user-scoped discriminator
@@ -43,10 +45,10 @@ export async function deriveKeyFromPassword(
     passwordBytes,
     'PBKDF2',
     false,
-    ['deriveKey']
+    ['deriveBits']
   );
 
-  return crypto.subtle.deriveKey(
+  const bits = await crypto.subtle.deriveBits(
     {
       name: 'PBKDF2',
       salt: saltBytes,
@@ -54,10 +56,30 @@ export async function deriveKeyFromPassword(
       hash: 'SHA-256',
     },
     baseKey,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt']
+    256
   );
+  return new Uint8Array(bits);
+}
+
+/** Imports raw AES-256 key material as a non-extractable AES-GCM key. */
+export function importAesKey(material: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
+  return crypto.subtle.importKey('raw', material, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+
+/**
+ * Derives an AES-GCM 256-bit CryptoKey from a password. Same key as importing deriveKeyMaterial().
+ */
+export async function deriveKeyFromPassword(
+  password: string,
+  customSalt?: string,
+  userEmail?: string
+): Promise<CryptoKey> {
+  const material = await deriveKeyMaterial(password, customSalt, userEmail);
+  try {
+    return await importAesKey(material);
+  } finally {
+    material.fill(0);
+  }
 }
 
 export function uint8ToBase64(bytes: Uint8Array): string {
