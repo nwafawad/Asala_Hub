@@ -16,6 +16,7 @@ def create_assignment(
     """
     Create a new assignment in a course.
     """
+    curriculum_service.lock_active_course(session, course_id)
     assignment = Assignment(
         title=assignment_in.title,
         description=assignment_in.description,

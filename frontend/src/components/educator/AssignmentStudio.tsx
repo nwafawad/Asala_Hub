@@ -51,18 +51,18 @@ export const AssignmentStudio: React.FC<AssignmentStudioProps> = ({
   const [submissionMethod, setSubmissionMethod] = useState<'online_text' | 'file_upload' | 'graded_quiz'>(
     initialModule?.type === 'quiz' ? 'graded_quiz' : (initialModule?.assignmentSchema?.submissionMethod || 'online_text')
   );
-  const [dueDate, setDueDate] = useState(initialModule?.dueDate || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16));
-  const [points, setPoints] = useState(initialModule?.points || 100);
+  const [dueDate, setDueDate] = useState(initialModule ? initialModule.dueDate ?? '' : new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16));
+  const [points, setPoints] = useState(initialModule ? initialModule.points : 100);
   const [isSaving, setIsSaving] = useState(false);
 
   // Instructions State
-  const [instructions, setInstructions] = useState(initialModule?.assignmentSchema?.instructions || initialModule?.content || '');
-  const [instructionsAr, setInstructionsAr] = useState(initialModule?.assignmentSchema?.instructionsAr || initialModule?.userNotes || '');
+  const [instructions, setInstructions] = useState(initialModule?.assignmentSchema?.instructions ?? initialModule?.content ?? '');
+  const [instructionsAr, setInstructionsAr] = useState(initialModule?.assignmentSchema?.instructionsAr ?? '');
 
   // File Upload Criteria State
   const [maxFileSizeMb, setMaxFileSizeMb] = useState(initialModule?.assignmentSchema?.maxFileSizeMb || 10);
   const [allowedFormatsStr, setAllowedFormatsStr] = useState(
-    (initialModule?.assignmentSchema?.allowedFileTypes || ['.pdf', '.docx', '.zip', '.png']).join(', ')
+    (initialModule ? initialModule.assignmentSchema?.allowedFileTypes ?? [] : ['.pdf', '.docx', '.zip', '.png']).join(', ')
   );
 
   // Graded Quiz Builder State
@@ -82,17 +82,12 @@ export const AssignmentStudio: React.FC<AssignmentStudioProps> = ({
       },
     ]
   );
-  const [passingScore, setPassingScore] = useState(initialModule?.quizSchema?.passingScorePercentage || 70);
-  const [quizTimeLimit, setQuizTimeLimit] = useState(initialModule?.quizSchema?.timeLimitMinutes || 30);
+  const [passingScore, setPassingScore] = useState(initialModule?.quizSchema?.passingScorePercentage ?? 70);
+  const [quizTimeLimit, setQuizTimeLimit] = useState(initialModule?.quizSchema ? initialModule.quizSchema.timeLimitMinutes ?? 0 : 30);
 
   const handleSave = async () => {
     if (!title.trim()) {
       showToast('Validation Error', 'error', 'Please enter an assignment title.');
-      return;
-    }
-
-    if (!dueDate) {
-      showToast('Validation Error', 'error', 'Please specify a valid due date for this assignment.');
       return;
     }
 
@@ -104,42 +99,42 @@ export const AssignmentStudio: React.FC<AssignmentStudioProps> = ({
 
       const quizSchemaData: QuizSchema | undefined = isQuiz
         ? {
+            ...initialModule?.quizSchema,
             questions: quizQuestions,
             passingScorePercentage: passingScore,
-            timeLimitMinutes: quizTimeLimit,
-            allowRetries: true,
+            timeLimitMinutes: quizTimeLimit || undefined,
+            allowRetries: initialModule?.quizSchema?.allowRetries ?? true,
             isGradedAssignment: true,
           }
         : undefined;
 
       const assignmentSchemaData: AssignmentSchema = {
-        instructions: instructions,
+        ...initialModule?.assignmentSchema,
+        instructions,
         instructionsAr: instructionsAr || undefined,
         submissionMethod: submissionMethod,
-        allowedFileTypes: allowedFormatsStr.split(',').map(s => s.trim()).filter(Boolean),
+        allowedFileTypes: allowedFormatsStr || initialModule?.assignmentSchema?.allowedFileTypes
+          ? allowedFormatsStr.split(',').map(s => s.trim()).filter(Boolean) : undefined,
         maxFileSizeMb: maxFileSizeMb,
       };
 
       const updatedModulePayload: Partial<CachedModule> = {
-        id: initialModule?.id,
-        sequenceOrder: initialModule?.sequenceOrder,
+        ...initialModule,
         courseId,
         title: title.trim(),
         titleAr: titleAr.trim() || undefined,
         type: targetType,
         content: instructions,
-        dueDate: dueDate,
+        dueDate: dueDate || undefined,
         points: points,
         assignmentSchema: assignmentSchemaData,
         quizSchema: quizSchemaData,
       };
 
       await onSave(updatedModulePayload);
-      showToast('Assignment Saved', 'success', `Saved '${title}' as a graded assignment.`);
       onClose();
-    } catch (err) {
-      console.error('Error saving assignment studio data:', err);
-      showToast('Save Failed', 'error', 'Failed to save assignment details.');
+    } catch {
+      showToast(t.syncStatus.failed, 'error', t.syncStatus.saveFailed);
     } finally {
       setIsSaving(false);
     }
@@ -287,7 +282,7 @@ export const AssignmentStudio: React.FC<AssignmentStudioProps> = ({
                 <div className="flex flex-col gap-1.5">
                   <label className="text-xs font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
                     <Calendar className="w-4 h-4" />
-                    <span>Due Date & Deadline *</span>
+                    <span>{t.assignmentPage?.dueDate}</span>
                   </label>
                   <input
                     type="datetime-local"
@@ -304,9 +299,9 @@ export const AssignmentStudio: React.FC<AssignmentStudioProps> = ({
                   </label>
                   <input
                     type="number"
-                    min={1}
+                    min={0}
                     max={1000}
-                    value={points}
+                    value={points ?? ''}
                     onChange={e => setPoints(Number(e.target.value))}
                     className="px-3.5 py-2.5 rounded-xl border border-border bg-card text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-amber-500/20"
                   />

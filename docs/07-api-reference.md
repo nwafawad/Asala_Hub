@@ -71,6 +71,10 @@ The curriculum service in `backend/app/services/curriculum_service.py` shares mo
 
 A deleted course hides its child module and assignment endpoints, including direct lookups and media uploads. Both REST and offline course edits advance the stored course version.
 
+On module updates, a supplied quiz or assignment schema patches existing fields. Sending a list replaces that list. For example, changing only `quizSchema.timeLimitMinutes` keeps questions, retry settings and the grading target. To ungrade a quiz, set `isGradedAssignment` to `false` explicitly. Clearing the schema of a graded quiz returns 409. Renaming an assignment preserves instructions held only in its module.
+
+Migration `m2c83de5678f` records deleted curriculum IDs in `curriculumdeletion`, including recoverable IDs from earlier accepted authoring transactions. A removed ID cannot be created again. Stale authoring requests and offline answers to removed assignments receive the permanent `deleted_parent` code. Updates to unknown targets never create them. An unknown parent can still arrive through sync, so `missing_parent` remains retryable. Older REST-only deletions with no surviving record cannot be distinguished from a delayed upload.
+
 ## Assignments and grading (`routers/assignments.py`)
 
 | Method | Path | Who | Body | Response |
@@ -98,6 +102,22 @@ Create submissions through `POST /sync`. The initial list, metadata and batch en
 | POST | `/sync/campus` | paired campus secret | Required `actor_id` and transactions for one active student or educator | Same per-item receipts. Disabled on campus receivers and when the secret is unset. |
 
 See the [sync contract and examples](06-sync-engine.md#wire-contract-backendappschemassyncpy).
+
+Each new mutation must match its entity. An unrelated action returns `unsupported_action` without creating an accepted receipt. The supported actions in `backend/app/services/sync_service.py` are listed below.
+
+| Entity | Actions |
+| --- | --- |
+| `course` | `CREATE_COURSE`, `UPDATE_COURSE`, `CREATE`, `UPDATE`. Offline course creation uses `UPDATE_COURSE`. |
+| `module` | `CREATE_MODULE`, `UPDATE_MODULE`, `CREATE`, `UPDATE`, legacy `COMPLETE_MODULE` |
+| `assignment` | `CREATE_ASSIGNMENT`, `UPDATE_ASSIGNMENT`, `CREATE`, `UPDATE` |
+| `submission` | `CREATE_SUBMISSION`, `GRADE_ASSIGNMENT`, `CREATE`, `UPDATE`, `DELETE`. Only v1/v2 also accept a grade through `UPDATE`. |
+| `module_progress` | `COMPLETE_MODULE` |
+| `quiz_attempt` | `SUBMIT_ASSIGNMENT` |
+| `cohort_enrollment` | `UPDATE_ROSTER` |
+
+Use v3 with version 0 for new answers. On an existing submission, legacy v1 creates and version-1 browser v2 creates with an attachment list (including an empty list) require review. A v2 create missing its version also requires review. The older bare v2 API shape with an explicit version and no attachment list retains edit semantics. Never use that shape to submit an independent draft.
+
+If the server merges an answer, `backend/app/services/submission_service.py` remembers the contributing receipt. An immediate edit that claims the merged revision and drops server-added lines returns `version_conflict`. This preserves both candidates even for clients that have not refreshed. PostgreSQL batches reserve parent rows by UUID before child writes, with courses first, then modules and assignments. REST authoring takes the same course lock before changing a child.
 
 ## Admin (`routers/admin.py`)
 

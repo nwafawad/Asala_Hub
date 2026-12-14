@@ -13,16 +13,17 @@ from datetime import datetime, timezone
 
 from sqlalchemy import text as sa_text
 from sqlalchemy.exc import DataError, IntegrityError
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 from app.core.config import settings
 from app.core.exceptions import DomainException, PermissionDeniedError, MutationRejected as Rejection
 from app.services import curriculum_service
 from app.schemas.courses import CourseCreate, CourseUpdate
-from app.services.submission_service import apply_submission, merge_submission_content
+from app.services.submission_service import apply_submission, lock_student_pairs, merge_submission_content
 from app.models.base import get_naive_utc_now
 from app.models.user import User, UserRole, AccountStatus
-from app.models import Course, Module
+from app.models import Assignment, Course, Module, Submission
+from app.models.module import CurriculumDeletion
 from app.models.transaction import TransactionLog
 from app.models.assignment import SubmissionConflict
 from app.schemas.sync import (
@@ -75,8 +76,10 @@ def normalize_payload(payload: dict, schema_version: int, entity_type: str) -> d
 
 def _course(session: Session, actor: User, course_id: uuid.UUID) -> Course:
     course = session.get(Course, course_id)
-    if not course or course.is_deleted:
+    if not course:
         raise Rejection("Missing course", "missing_parent", True)
+    if course.is_deleted:
+        raise Rejection("Course was deleted", "deleted_parent")
     if actor.role != UserRole.admin and course.educator_id != actor.id:
         raise Rejection("Unauthorized course mutation", "forbidden")
     return course
@@ -96,6 +99,13 @@ def _author(session: Session, actor: User, tx: SyncTransactionIn, data: dict) ->
         return
 
     module = session.get(Module, tx.entity_id)
+    if not module:
+        if session.get(CurriculumDeletion, tx.entity_id):
+            raise Rejection("Curriculum item was deleted", "deleted_parent")
+        if tx.action.startswith("UPDATE"):
+            raise Rejection("Missing curriculum item", "missing_parent", True)
+    elif tx.action.startswith("CREATE"):
+        raise Rejection("Curriculum item already exists", "identity")
     parent = data.get("course_id", data.get("courseId"))
     course_id = _coerce_uuid(parent) if parent else (module.course_id if module else None)
     if not course_id or (module and module.course_id != course_id):
@@ -117,6 +127,71 @@ def _is_activity(tx: SyncTransactionIn) -> bool:
     return tx.entity_type in ("module_progress", "quiz_attempt") or (
         tx.entity_type == "module" and tx.action == "COMPLETE_MODULE"
     )
+
+
+_ACTIONS = {
+    "course": {"CREATE_COURSE", "UPDATE_COURSE", "CREATE", "UPDATE"},
+    "module": {"CREATE_MODULE", "UPDATE_MODULE", "CREATE", "UPDATE", "COMPLETE_MODULE"},
+    "assignment": {"CREATE_ASSIGNMENT", "UPDATE_ASSIGNMENT", "CREATE", "UPDATE"},
+    "submission": {"CREATE_SUBMISSION", "GRADE_ASSIGNMENT", "CREATE", "UPDATE", "DELETE"},
+    "module_progress": {"COMPLETE_MODULE"},
+    "quiz_attempt": {"SUBMIT_ASSIGNMENT"},
+    "cohort_enrollment": {"UPDATE_ROSTER"},
+}
+
+
+def _lock_batch_parents(session: Session, actor: User, items: list[SyncTransactionIn]) -> None:
+    """Reserve shared parents in a common order before any multi-item writes.
+
+    Sorting the mutations alone doesn't work. A grade routes to an assignment
+    by submission ID, which can give two batches opposite assignment orders.
+    Recheck ownership and active status inside each item's savepoint as usual.
+    """
+    writes = [t for t in items if t.entity_type in ("course", "module", "assignment", "submission")
+              and not _is_activity(t) and t.action in _ACTIONS[t.entity_type]]
+    if len(writes) < 2:
+        return
+    author = actor.role in (UserRole.educator, UserRole.admin)
+    courses = {t.entity_id for t in writes if author and t.entity_type == "course"}
+    modules = {t.entity_id for t in writes if author and t.entity_type in ("module", "assignment")}
+    submissions = {t.entity_id for t in writes if t.entity_type == "submission"}
+    assignment_ids = set(modules)
+    course_ids = set(courses)
+    for tx in writes:
+        if author and tx.entity_type in ("module", "assignment"):
+            parent = tx.payload.get("course_id", tx.payload.get("courseId"))
+            if parent:
+                course_ids.add(_coerce_uuid(parent))
+        elif tx.entity_type == "submission" and actor.role == UserRole.student:
+            data = normalize_payload(tx.payload, tx.schema_version, tx.entity_type)
+            if data.get("assignment_id"):
+                assignment_ids.add(_coerce_uuid(data["assignment_id"]))
+    if submissions:
+        assignment_ids.update(session.exec(select(Submission.assignment_id).where(
+            col(Submission.id).in_(submissions)
+        )).all())
+    if modules:
+        course_ids.update(session.exec(select(Module.course_id).where(col(Module.id).in_(modules))).all())
+    if assignment_ids:
+        course_ids.update(session.exec(select(Assignment.course_id).where(
+            col(Assignment.id).in_(assignment_ids)
+        )).all())
+    if not course_ids:
+        return
+    parents = select(Course.id).where(col(Course.id).in_(course_ids))
+    if actor.role == UserRole.educator:
+        parents = parents.where(Course.educator_id == actor.id)
+    locked = session.exec(parents.order_by(Course.id).with_for_update(read=not courses)).all()
+    for model, ids, shared in (
+        (Module, modules, False),
+        (Assignment, assignment_ids, not modules),
+    ):
+        if ids:
+            session.exec(select(model.id).where(
+                col(model.id).in_(ids), col(model.course_id).in_(locked)
+            ).order_by(model.id).with_for_update(read=shared)).all()
+    if actor.role == UserRole.student and assignment_ids:
+        lock_student_pairs(session, actor.id, assignment_ids)
 
 
 def _activity_modules(session: Session, actor: User, transactions: list[SyncTransactionIn],
@@ -153,6 +228,11 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
                 previous) != (actor.id, tx.entity_type, tx.entity_id, tx.action, data):
             raise Rejection("Transaction ID reused for a different mutation", "identity")
         return _accepted(existing)
+
+    if tx.entity_type not in _ACTIONS:
+        raise Rejection("Unsupported entity", "unsupported_entity")
+    if tx.action not in _ACTIONS[tx.entity_type]:
+        raise Rejection("Action does not match entity", "unsupported_action")
 
     now = get_naive_utc_now()
     client_time = _to_naive_utc(tx.client_timestamp, now)
@@ -192,8 +272,6 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
         if actor.role != UserRole.educator:
             raise Rejection("Unauthorized roster", "forbidden")
         _course(session, actor, _coerce_uuid(data.get("courseId")))
-    else:
-        raise Rejection("Unsupported entity", "unsupported_entity")
 
     log = TransactionLog(
         id=tx.transaction_id, user_id=actor.id, entity_type=tx.entity_type, entity_id=tx.entity_id,
@@ -233,6 +311,8 @@ def process_sync_batch(session: Session, user_id: uuid.UUID, batch: SyncBatchReq
         **crud_sync.get_conflict_receipts(session, ids),
     }
     active_modules = _activity_modules(session, actor, transactions, existing)
+    if session.get_bind().dialect.name == "postgresql":
+        _lock_batch_parents(session, actor, [t for t in transactions if t.transaction_id not in existing])
     sequences = ServerSequenceGenerator(session, len(transactions))
     results = []
     for tx in transactions:

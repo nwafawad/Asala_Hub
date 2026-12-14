@@ -83,6 +83,12 @@ class ModuleCreate(CurriculumInput):
         return value
 
 
+class AssignmentSchemaPatch(AssignmentSchema):
+    # The merged schema takes instructions from the existing assignment or
+    # module content if the patch only changes a rubric or upload settings.
+    instructions: str = ""
+
+
 class ModuleUpdate(CurriculumInput):
     """
     Schema for updating an existing module.
@@ -98,7 +104,7 @@ class ModuleUpdate(CurriculumInput):
     media_url: Optional[str] = None
     video_offline_text: Optional[str] = None
     quiz_schema: Optional[QuizSchema] = None
-    assignment_schema: Optional[AssignmentSchema] = None
+    assignment_schema: Optional[AssignmentSchemaPatch] = None
 
     @field_validator("title", "content", "content_type", "order_index")
     @classmethod

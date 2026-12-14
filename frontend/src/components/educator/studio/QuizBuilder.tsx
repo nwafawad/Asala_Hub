@@ -97,7 +97,7 @@ export const QuizBuilder: React.FC<QuizBuilderProps> = ({
           <label className="text-xs font-semibold text-foreground">Passing Score Percentage (%)</label>
           <input
             type="number"
-            min={10}
+            min={0}
             max={100}
             value={passingScore}
             onChange={e => setPassingScore(Number(e.target.value))}
@@ -110,7 +110,7 @@ export const QuizBuilder: React.FC<QuizBuilderProps> = ({
             type="number"
             min={1}
             max={180}
-            value={quizTimeLimit}
+            value={quizTimeLimit || ''}
             onChange={e => setQuizTimeLimit(Number(e.target.value))}
             className="px-3.5 py-2 rounded-xl border border-input bg-background text-xs font-mono font-semibold"
           />

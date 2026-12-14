@@ -69,7 +69,7 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
   const [content, setContent] = useState(initialModule?.content || '');
   const [contentAr, setContentAr] = useState(initialModule?.userNotes || '');
   const [durationMinutes, setDurationMinutes] = useState(initialModule?.durationMinutes || 15);
-  const [points, setPoints] = useState(initialModule?.points || 100);
+  const [points, setPoints] = useState(initialModule?.points ?? 100);
   const [dueDate, setDueDate] = useState(initialModule?.dueDate || '');
   const [isSaving, setIsSaving] = useState(false);
 
@@ -104,8 +104,8 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
       },
     ]
   );
-  const [passingScore, setPassingScore] = useState(initialModule?.quizSchema?.passingScorePercentage || 70);
-  const [quizTimeLimit, setQuizTimeLimit] = useState(initialModule?.quizSchema?.timeLimitMinutes || 15);
+  const [passingScore, setPassingScore] = useState(initialModule?.quizSchema?.passingScorePercentage ?? 70);
+  const [quizTimeLimit, setQuizTimeLimit] = useState(initialModule?.quizSchema ? initialModule.quizSchema.timeLimitMinutes ?? 0 : 15);
 
   // Assignment Builder State
   const [assignmentInstructions, setAssignmentInstructions] = useState(
@@ -301,25 +301,28 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
       const quizSchema: QuizSchema | undefined =
         type === 'quiz'
           ? {
+              ...initialModule?.quizSchema,
               questions: quizQuestions,
               passingScorePercentage: Number(passingScore),
-              timeLimitMinutes: Number(quizTimeLimit),
-              allowRetries: true,
+              timeLimitMinutes: quizTimeLimit || undefined,
+              allowRetries: initialModule?.quizSchema?.allowRetries ?? true,
             }
           : undefined;
 
       const assignmentSchema: AssignmentSchema | undefined =
         type === 'assignment'
           ? {
+              ...initialModule?.assignmentSchema,
               instructions: assignmentInstructions || content,
               instructionsAr: assignmentInstructionsAr || contentAr,
               allowedFileTypes: allowedFileTypes.split(',').map(s => s.trim()),
-              maxFileSizeMb: 10,
+              maxFileSizeMb: initialModule?.assignmentSchema?.maxFileSizeMb ?? 10,
             }
           : undefined;
 
       await onSave({
         id: initialModule?.id,
+        sequenceOrder: initialModule?.sequenceOrder,
         courseId,
         title,
         titleAr: titleAr || undefined,
