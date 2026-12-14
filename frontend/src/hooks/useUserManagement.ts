@@ -14,9 +14,11 @@ export function useUserManagement() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [users, setUsers] = useState<AdminUserRead[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<boolean>(false);
 
   const fetchUsers = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(false);
     try {
       const data = await getUsers({
         role: activeRoleTab,
@@ -24,8 +26,10 @@ export function useUserManagement() {
         search: debouncedSearchQuery.trim() || undefined,
       });
       setUsers(data);
-    } catch (err) {
-      console.error('Error fetching user directory:', err);
+    } catch {
+      // Show an explicit error instead of an empty directory (F-03).
+      setUsers([]);
+      setLoadError(true);
     } finally {
       setIsLoading(false);
     }
@@ -64,6 +68,7 @@ export function useUserManagement() {
     setStatusFilter,
     users,
     isLoading,
+    loadError,
     fetchUsers,
     handleReactivate,
     handleForceLogout,

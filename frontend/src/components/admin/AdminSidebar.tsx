@@ -7,29 +7,45 @@ import {
   LayoutDashboard,
   Users,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import { cn, getInitials } from '@/lib/utils';
 
 interface AdminSidebarProps {
   activeTab: string;
   setActiveTab: (tab: string) => void;
+  /** Mobile drawer state. Ignored from the md breakpoint up, where the sidebar is always visible. */
+  isOpen?: boolean;
+  onClose?: () => void;
 }
 
-export const AdminSidebar: React.FC<AdminSidebarProps> = React.memo(({ activeTab, setActiveTab }) => {
-  const { t } = useI18n();
+export const AdminSidebar: React.FC<AdminSidebarProps> = React.memo(({ activeTab, setActiveTab, isOpen = false, onClose }) => {
+  const { t, direction } = useI18n();
   const { user } = useAuth();
+  const isRtl = direction === 'rtl';
 
   const navItems = React.useMemo(
     () => [
-      { id: 'adminDashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'userManagement', label: 'Users & Accounts', icon: Users },
+      { id: 'adminDashboard', label: t.admin.navDashboard, icon: LayoutDashboard },
+      { id: 'userManagement', label: t.admin.navUsers, icon: Users },
     ],
-    []
+    [t]
   );
 
   return (
-    <aside className="sticky top-0 h-screen w-64 border-r rtl:border-r-0 rtl:border-l border-border bg-card flex flex-col justify-between shrink-0 transition-colors overflow-y-auto z-40">
+    <aside
+      id="admin-navigation"
+      className={cn(
+        'fixed inset-y-0 start-0 z-50 w-64 border-e border-border bg-card flex flex-col justify-between shrink-0 transition-transform duration-300 ease-in-out overflow-y-auto shadow-2xl md:shadow-none md:sticky md:top-0 md:h-screen md:translate-x-0 md:z-40',
+        isOpen
+          ? 'translate-x-0'
+          : isRtl
+          ? 'translate-x-full md:translate-x-0'
+          : '-translate-x-full md:translate-x-0'
+      )}
+    >
       <div className="p-6">
+        <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="p-2 rounded-xl bg-primary text-primary-foreground shadow-sm">
             <ShieldCheck className="w-5 h-5" />
@@ -39,9 +55,20 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = React.memo(({ activeTab
               {t.appName}
             </h1>
             <p className="text-[11px] text-primary font-semibold uppercase tracking-wider">
-              System Admin Console
+              {t.admin.consoleTitle}
             </p>
           </div>
+        </div>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted md:hidden cursor-pointer"
+              aria-label={t.ui.closeMenu}
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
         </div>
 
         <nav className="mt-8 flex flex-col gap-1.5">
@@ -52,6 +79,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = React.memo(({ activeTab
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
+                aria-current={isActive ? 'page' : undefined}
                 style={isActive ? { viewTransitionName: 'admin-active-tab' } : undefined}
                 className={cn(
                   'flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs transition-all cursor-pointer whitespace-nowrap overflow-hidden',
@@ -83,7 +111,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = React.memo(({ activeTab
               {user?.fullName || 'Administrator'}
             </span>
             <span className="text-[10px] text-primary font-bold uppercase tracking-wider">
-              System Admin
+              {t.admin.consoleTitle}
             </span>
           </div>
         </div>

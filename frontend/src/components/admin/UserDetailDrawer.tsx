@@ -5,6 +5,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useAdminApi } from '@/hooks/useAdminApi';
 import { AdminUserDetail } from '@/types/admin';
 import { StatusPill } from '@/components/ui/StatusPill';
+import { LoadErrorBanner } from '@/components/ui/LoadErrorBanner';
+import { useI18n } from '@/context/I18nContext';
 import {
   X,
   User,
@@ -41,24 +43,31 @@ export const UserDetailDrawer: React.FC<UserDetailDrawerProps> = ({
   const { getUserDetail } = useAdminApi();
   const [detail, setDetail] = useState<AdminUserDetail | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<boolean>(false);
+  const [attempt, setAttempt] = useState<number>(0);
+  const { t } = useI18n();
 
   useEffect(() => {
-    if (isOpen && userId) {
-      setIsLoading(true);
-      getUserDetail(userId)
-        .then(data => setDetail(data))
-        .catch(err => console.error('Failed to load user detail:', err))
-        .finally(() => setIsLoading(false));
-    } else {
+    if (!isOpen || !userId) {
       setDetail(null);
+      setLoadError(false);
+      return;
     }
-  }, [isOpen, userId, getUserDetail]);
+    let cancelled = false;
+    setIsLoading(true);
+    setLoadError(false);
+    getUserDetail(userId)
+      .then(data => { if (!cancelled) setDetail(data); })
+      .catch(() => { if (!cancelled) { setDetail(null); setLoadError(true); } })
+      .finally(() => { if (!cancelled) setIsLoading(false); });
+    return () => { cancelled = true; };
+  }, [isOpen, userId, getUserDetail, attempt]);
 
   return (
     <Dialog.Root open={isOpen} onOpenChange={open => !open && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs animate-in fade-in-0" />
-        <Dialog.Content className="fixed right-0 top-0 bottom-0 z-50 w-full max-w-md bg-card border-l border-border shadow-2xl p-6 flex flex-col gap-6 overflow-y-auto animate-in slide-in-from-right duration-300">
+        <Dialog.Content className="fixed end-0 top-0 bottom-0 z-50 w-full max-w-md bg-card border-s border-border shadow-2xl p-6 flex flex-col gap-6 overflow-y-auto animate-in slide-in-from-right duration-300">
           <div className="flex items-center justify-between border-b border-border pb-4">
             <div className="flex items-center gap-2">
               <User className="w-5 h-5 text-primary" />
@@ -68,6 +77,7 @@ export const UserDetailDrawer: React.FC<UserDetailDrawerProps> = ({
             </div>
             <button
               onClick={onClose}
+              aria-label={t.ui.close}
               className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -78,6 +88,8 @@ export const UserDetailDrawer: React.FC<UserDetailDrawerProps> = ({
             <div className="flex-1 flex items-center justify-center py-12 text-muted-foreground">
               <Loader2 className="w-6 h-6 animate-spin text-primary" />
             </div>
+          ) : loadError ? (
+            <LoadErrorBanner message={t.admin.detailFailed} onRetry={() => setAttempt(n => n + 1)} />
           ) : detail ? (
             <div className="flex flex-col gap-6">
               {/* Profile Card Header */}
