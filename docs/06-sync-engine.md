@@ -137,7 +137,7 @@ Conflicts preserve the server submission and the incoming `conflict_payload`, cl
 
 ## Campus mode cloud push
 
-`backend/app/services/campus_sync_service.py` forwards locally accepted records in sequence order, one consecutive actor group per batch. On campus `server_received_at` is the local receipt and `synced_at` stays null until the cloud confirms each record. The relay sends the original actor, transaction ID, action, payload, schema and timestamps to `POST /sync/campus`. Cloud authentication requires the paired secret and an active non-admin actor. Provision matching user UUIDs at both sites. See [deployment](08-deployment.md). Cloud-to-campus pull remains open.
+`backend/app/services/campus_sync_service.py` forwards locally accepted records in sequence order, one consecutive actor group per batch. On campus `server_received_at` is the local receipt and `synced_at` stays null until the cloud confirms each record. The relay sends the original actor, transaction ID, action, payload, schema and timestamps to `POST /sync/campus`. Cloud authentication requires the paired secret and an active non-admin actor. Provision matching user UUIDs at both sites. See [deployment](08-deployment.md). A reviewed decision travels alone using a paired-only event under the affected student. The receiver also verifies the active reviewer and prior state. Missing or retryable results delay that actor and target for at least two more relay cycles. Permanent rejections require [operator reconciliation](05-data-model.md#campus-decisions-and-failed-delivery). Cloud-to-campus pull remains open.
 
 ## Extending the protocol
 

@@ -7,6 +7,8 @@ from typing import List, Dict, Optional
 from sqlmodel import Session, select, func, or_, col
 from sqlalchemy.orm import joinedload
 
+from app.core.config import settings
+from app.services import campus_decisions
 from app.core.exceptions import ResourceConflictError
 from app.models import User, Submission, SyncStatus, TransactionLog
 from app.models.audit import AdminAuditEvent, AdminActionType
@@ -120,6 +122,7 @@ def resolve_submission_conflict(
         raise ResourceConflictError("The conflict changed. Review the current candidate.")
     now = get_naive_utc_now()
 
+    before = campus_decisions.fingerprint(submission) if settings.CAMPUS_MODE else None
     if resolution_in.strategy in ("accept_client", "manual_merge") and resolution_in.content is not None:
         submission.content = resolution_in.content
 
@@ -138,10 +141,13 @@ def resolve_submission_conflict(
     submission.resolved_by = admin_user.id
     submission.resolved_at = now
     submission.resolution_note = resolution_in.resolution_note
+    submission.merge_transaction_id = None
     submission.version += 1
     submission.updated_at = now
 
     session.add(submission)
+    if before is not None:
+        campus_decisions.enqueue(session, submission, before, resolution_in.conflict_transaction_id)
     if commit:
         session.commit()
         session.refresh(submission)

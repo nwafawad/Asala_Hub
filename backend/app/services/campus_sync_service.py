@@ -18,10 +18,13 @@ import logging
 import asyncio
 import tempfile
 import threading
+from datetime import timedelta
 from contextlib import contextmanager
 from typing import Iterator, List, Optional
 
 import httpx
+from sqlalchemy import or_
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, select, update, col
 
 try:
@@ -29,6 +32,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX hosts fall back to the in-process lock.
     fcntl = None
 
+from app.services.campus_decisions import DECISION
 from app.core.config import settings
 from app.core.database import engine
 from app.models import TransactionLog
@@ -105,7 +109,12 @@ def build_sync_batch_request(logs: List[TransactionLog]) -> SyncBatchRequest:
     Convert TransactionLog database rows into SyncBatchRequest DTO.
     """
     transactions: List[SyncTransactionIn] = []
+    targets = set()
     for log in logs:
+        if transactions and (log.entity_type == DECISION or logs[0].entity_type == DECISION
+                             or log.entity_id in targets):
+            break
+        targets.add(log.entity_id)
         if log.user_id != logs[0].user_id:
             break  # Forward one consecutive actor group at a time.
 
@@ -136,6 +145,8 @@ def confirmed_ids(batch: SyncBatchRequest, response: SyncBatchResponse) -> List[
         matches = [r for r in response.results if r.transaction_id == tx.transaction_id]
         if len(matches) != 1 or matches[0].status != "accepted" or (matches[0].server_sequence or 0) <= 0:
             continue
+        if tx.entity_type == DECISION and matches[0].submission_version != tx.payload["answer"]["version"]:
+            continue
         if tx.entity_type == "submission" and tx.payload.get("attachments"):
             if matches[0].attachment_refs != [a.get("sha256") for a in tx.payload["attachments"]]:
                 continue
@@ -143,7 +154,7 @@ def confirmed_ids(batch: SyncBatchRequest, response: SyncBatchResponse) -> List[
     return accepted
 
 
-def mark_logs_as_synced(session: Session, log_ids: List[uuid.UUID]) -> None:
+def mark_logs_as_synced(session: Session, log_ids: List[uuid.UUID], *, commit: bool = True) -> None:
     """
     Bulk update synced_at timestamp on transaction log records in a single SQL operation.
     """
@@ -155,9 +166,10 @@ def mark_logs_as_synced(session: Session, log_ids: List[uuid.UUID]) -> None:
     session.exec(
         update(TransactionLog)
         .where(col(TransactionLog.id).in_(log_ids))
-        .values(synced_at=now)
+        .values(synced_at=now, relay_retry_at=None)
     )
-    session.commit()
+    if commit:
+        session.commit()
 
 
 def _read_next_batch(session: Session) -> Optional[SyncBatchRequest]:
@@ -170,7 +182,19 @@ def _read_next_batch(session: Session) -> Optional[SyncBatchRequest]:
     if session.new or session.dirty or session.deleted:
         raise ValueError("The relay requires a dedicated session without pending writes")
     try:
-        logs = get_unsynced_transaction_logs(session)
+        # Keep the pending stream visible to operators. A blocked actor cannot
+        # overtake its failed write, nor may a grader pass a blocked answer.
+        blocked = aliased(TransactionLog)
+        fence = select(blocked.id).where(
+            blocked.synced_at.is_(None),
+            or_(blocked.relay_blocked_at.is_not(None), blocked.relay_retry_at > get_naive_utc_now()),
+            or_(blocked.user_id == TransactionLog.user_id, blocked.entity_id == TransactionLog.entity_id),
+        ).exists()
+        logs = list(session.exec(
+            select(TransactionLog).where(col(TransactionLog.synced_at).is_(None), ~fence)
+            .order_by(col(TransactionLog.server_sequence), col(TransactionLog.created_at))
+            .limit(min(settings.CAMPUS_SYNC_BATCH_SIZE, 50))
+        ).all())
         return build_sync_batch_request(logs) if logs else None
     finally:
         session.rollback()
@@ -179,8 +203,26 @@ def _read_next_batch(session: Session) -> Optional[SyncBatchRequest]:
 def _record_receipts(session: Session, batch: SyncBatchRequest, response: SyncBatchResponse) -> int:
     """Mark confirmed rows as forwarded in a new short transaction."""
     accepted_ids = confirmed_ids(batch, response)
+    pending = {tx.transaction_id for tx in batch.transactions} - set(accepted_ids)
+    blocked = {r.transaction_id for r in response.results if r.transaction_id in pending
+               and r.status in ("rejected", "unsupported_schema_version") and not r.retryable}
     try:
-        mark_logs_as_synced(session, accepted_ids)
+        now = get_naive_utc_now()
+        if blocked:
+            session.exec(update(TransactionLog).where(
+                col(TransactionLog.id).in_(blocked), col(TransactionLog.synced_at).is_(None),
+            ).values(relay_blocked_at=now, relay_retry_at=None))
+        if pending - blocked:
+            # A missing receipt, retryable parent or unavailable actor should
+            # leave room for unrelated work on the next scheduling cycle.
+            delay = max(60, settings.CAMPUS_SYNC_INTERVAL_SECONDS * 3)
+            session.exec(update(TransactionLog).where(
+                col(TransactionLog.id).in_(pending - blocked), col(TransactionLog.synced_at).is_(None),
+            ).values(relay_retry_at=now + timedelta(seconds=delay)))
+        mark_logs_as_synced(session, accepted_ids, commit=False)
+        session.commit()
+        if blocked:
+            logger.warning("Campus relay quarantined transaction IDs %s", [str(i) for i in blocked])
     except Exception:
         session.rollback()
         raise
@@ -248,7 +290,7 @@ def push_campus_batch_to_cloud(
                 client.close()
 
         if batch_response is None:
-            return 0
+            batch_response = SyncBatchResponse(results=[], synced_count=0, error_count=len(batch_request.transactions))
         return _record_receipts(session, batch_request, batch_response)
 
 
@@ -302,7 +344,7 @@ async def push_campus_batch_to_cloud_async(
                 await client.aclose()
 
         if batch_response is None:
-            return 0
+            batch_response = SyncBatchResponse(results=[], synced_count=0, error_count=len(batch_request.transactions))
         return _record_receipts(session, batch_request, batch_response)
 
 
