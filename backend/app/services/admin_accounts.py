@@ -5,6 +5,7 @@ import csv
 import io
 import secrets
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
 from sqlalchemy.exc import IntegrityError
@@ -20,6 +21,13 @@ from app.schemas.admin import (
     AdminUserCreatePayload, AdminUserCreateResponse, AdminUserRead,
     BulkUserCreatedItem, BulkUserImportError, BulkUserImportResponse,
 )
+from app.services.import_recovery import claim_receipt, seal_result
+
+
+# Limit the aggregate hashing load per process, even during concurrent uploads.
+# Only independent bcrypt operations run on these threads. The session remains
+# on the request thread.
+_import_pool = ThreadPoolExecutor(max_workers=5, thread_name_prefix="import-bcrypt")
 
 
 def _account(payload: AdminUserCreatePayload) -> tuple[User, str]:
@@ -62,7 +70,9 @@ def create_user_by_admin(session: Session, payload: AdminUserCreatePayload,
         raise
 
 
-def bulk_import_users_by_admin(session: Session, csv_bytes: bytes, admin_user: User) -> BulkUserImportResponse:
+def bulk_import_users_by_admin(
+    session: Session, csv_bytes: bytes, admin_user: User, recovery_key: Optional[str] = None,
+) -> BulkUserImportResponse:
     """Validate rows, batch email lookup and audit all successful inserts together."""
     errors = []
     created = []
@@ -80,7 +90,7 @@ def bulk_import_users_by_admin(session: Session, csv_bytes: bytes, admin_user: U
             role = (row.get("role") or "student").strip().lower()
             language = (row.get("preferred_language") or row.get("language") or "en").strip().lower()
             try:
-                if None in row or language not in {"en", "ar"}:
+                if None in row or language not in {"en", "ar"} or any("\x00" in (v or "") for v in row.values()):
                     raise ValueError
                 payload = AdminUserCreatePayload(
                     full_name=(row.get("full_name") or "").strip(), email=email,
@@ -99,37 +109,45 @@ def bulk_import_users_by_admin(session: Session, csv_bytes: bytes, admin_user: U
     except (csv.Error, UnicodeDecodeError) as exc:
         raise DomainException("Expected a valid UTF-8 CSV file", status_code=422) from exc
 
+    receipt, replay = claim_receipt(session, admin_user.id, csv_bytes, recovery_key)
+    if replay is not None:
+        return replay
+
     emails = sorted(seen)
     existing = set()
     for offset in range(0, len(emails), 500):
         existing.update(session.exec(select(func.lower(User.email)).where(
             func.lower(User.email).in_(emails[offset:offset + 500]))).all())
-    # In SQLite legacy mode the first savepoint may otherwise commit on release.
-    if session.get_bind().dialect.name == "sqlite" and not session.connection().connection.driver_connection.in_transaction:
-        session.connection().exec_driver_sql("BEGIN")
+    # Acquire unique email locks in the same order across overlapping files.
+    pending = []
     for number, payload in candidates:
-        email = payload.email.lower()
-        if email not in existing:
-            user, password = _account(payload)
-            try:
-                with session.begin_nested():
-                    session.add(user)
-                    session.flush()
-            except IntegrityError as exc:
-                if not _duplicate_email(exc):
-                    raise
-            else:
-                created.append(BulkUserCreatedItem(id=user.id, full_name=user.full_name, email=email,
-                                                   role=user.role, temporary_password=password))
-                continue
-        errors.append(BulkUserImportError(row_number=number, email=email, reason="Account already exists"))
+        if payload.email.lower() in existing:
+            errors.append(BulkUserImportError(row_number=number, email=payload.email, reason="Account already exists"))
+        else:
+            pending.append((number, payload))
+    pending.sort(key=lambda item: item[1].email)
+    accounts = _import_pool.map(_account, (payload for _, payload in pending))
+    for (number, _), (user, password) in zip(pending, accounts):
+        try:
+            with session.begin_nested():
+                session.add(user)
+                session.flush()
+        except IntegrityError as exc:
+            if not _duplicate_email(exc):
+                raise
+            errors.append(BulkUserImportError(row_number=number, email=user.email, reason="Account already exists"))
+        else:
+            created.append((number, BulkUserCreatedItem(id=user.id, full_name=user.full_name, email=user.email,
+                                                       role=user.role, temporary_password=password)))
     if created:
         create_audit_event(session, admin_user.id, AdminActionType.bulk_accounts_created,
-                           metadata_dict={"total_rows": total, "success_count": len(created),
+                           metadata_dict={"import_id": str(receipt.id), "total_rows": total, "success_count": len(created),
                                           "skipped_count": len(errors)}, commit=False)
-    result = BulkUserImportResponse(total_rows=total, success_count=len(created), skipped_count=len(errors),
-                                    created_users=created, errors=sorted(errors, key=lambda e: e.row_number),
+    result = BulkUserImportResponse(import_id=receipt.id, total_rows=total, success_count=len(created),
+                                    skipped_count=len(errors), created_users=[item for _, item in sorted(created)],
+                                    errors=sorted(errors, key=lambda e: e.row_number),
                                     message=f"Bulk import complete. {len(created)} created, {len(errors)} skipped.")
+    seal_result(receipt, result, recovery_key)
     session.commit()
     return result
 

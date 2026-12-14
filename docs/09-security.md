@@ -44,7 +44,7 @@ sequenceDiagram
 
 ## RBAC
 
-Public registration creates students only. An educator or admin role on `POST /auth/register` fails validation with 422. Administrators provision other roles. The deprecated `POST /auth/switch-role` rejects self-service changes with 403. Protected requests use the current database role and account status. These server checks address S-1 through S-3.
+Public registration creates students only. Passwords must contain at least six characters, include a non-whitespace character and fit in 72 UTF-8 bytes. Legacy accounts with blank passwords require an administrator reset. An educator or admin role on `POST /auth/register` fails validation with 422. Administrators provision other roles. The deprecated `POST /auth/switch-role` rejects self-service changes with 403. Protected requests use the current database role and account status. These server checks address S-1 through S-3.
 
 | Capability | Student | Educator | Admin |
 | :--- | :---: | :---: | :---: |
@@ -84,17 +84,21 @@ The PWA keeps live tokens in memory and stores them only encrypted under the pas
 
 Security headers on every response (`core/middleware.py`): `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: geolocation=(), microphone=(), camera=()`. No `Content-Security-Policy`. CORS with credentials as described in [04-backend.md](04-backend.md#middleware-coremiddlewarepy).
 
+Production configuration refuses default JWT and database credentials. Production Compose and Render disable automatic seeding. Supply a dedicated 12–72 byte `ADMIN_PASSWORD` when seeding in production. Set `ALLOWED_HOSTS` to exact frontend origins. Production requires HTTPS and preview domains need individual entries. Before each rollout, inspect live settings and rotate any previously used defaults.
+
 ## Audit trail
 
 `AdminAuditEvent` rows are written for account creation, bulk import, password reset, suspension, reactivation and force logout (`backend/app/crud/admin.py`). Conflict resolutions are recorded on the `Submission` row (`resolved_by`, `resolved_at`, `resolution_note`), not as audit events. Sync transactions are fully recorded in `transactionlog`.
+
+Recoverable imports store a Fernet-encrypted report and a digest-derived identifier in `importreceipt`. The random recovery key stays in memory while the dialog is open. Exclude multipart bodies and response payloads from logs. The server denies recovery after 15 minutes and removes expired ciphertext on the next committed import. See [import recovery](04-backend.md#recovering-a-lost-import-response). Password resets invalidate old credentials even if a prior report remains recoverable.
 
 ## Known weaknesses (prioritised)
 
 | ID | Severity | Issue | Where | Suggested fix |
 | :--- | :--- | :--- | :--- | :--- |
 | S-7 | Medium | The quick PIN and several local caches remain readable and the salt prefix is fixed | client | Protect PIN storage and review remaining cached fields |
-| S-8 | Medium | Default secrets in Compose (`asala_hub_dev_secret_key_...`, `asala_hub_prod_secret_key_...`), default DB password, seeded admin password in docs | Compose, README | Fail fast at startup in production if defaults are detected |
-| S-9 | Medium | `render.yaml` sets `ALLOWED_HOSTS="*"` → any HTTPS origin may make credentialed CORS requests | `render.yaml`, `core/middleware.py` | Exact origins only |
+| S-8 | Medium | Legacy deployments may still use default credentials | `backend/app/core/config.py`, Compose | Verify live settings and rotate previously exposed credentials |
+| S-9 | Medium | Hosted origins need verification after upgrading | `render.yaml`, `core/middleware.py` | Verify the production allowlist with the deployed frontend and remove unused entries |
 | S-10 | Low | Refresh-token reuse only logs; no family revocation | `services/auth_service.py` | Revoke all user tokens on reuse |
 | S-11 | Low | No rate limiting on login | | Add a limiter at the proxy or app |
 | S-12 | Low | Media upload has no size or type limit; files served publicly under `/uploads` | `routers/modules.py`, `main.py` | Validate and authorise media access |

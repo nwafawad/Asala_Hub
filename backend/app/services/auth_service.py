@@ -102,7 +102,7 @@ def authenticate_user(
     # Always verify password to mitigate timing attacks on non-existent users
     password_correct = verify_password(password, user_hash)
 
-    if not user or not password_correct:
+    if not user or not password_correct or not password.strip():
         raise AuthenticationError("Incorrect email or password")
 
     # Serialize issuance with suspension and password changes. Keep bcrypt

@@ -13,7 +13,7 @@ from __future__ import annotations
 import uuid
 import logging
 from typing import List, Optional
-from fastapi import APIRouter, Depends, status, Query, File, UploadFile
+from fastapi import APIRouter, Depends, status, Query, File, Form, UploadFile
 from pydantic import BaseModel, EmailStr
 from sqlmodel import Session
 
@@ -147,6 +147,7 @@ def create_user_for_admin(
 @router.post("/users/bulk-import", response_model=BulkUserImportResponse)
 def bulk_import_users(
     file: UploadFile = File(...),
+    recovery_key: Optional[str] = Form(None),
     current_user: User = Depends(require_admin),
     session: Session = Depends(get_session),
 ) -> BulkUserImportResponse:
@@ -162,6 +163,7 @@ def bulk_import_users(
     return admin_accounts.bulk_import_users_by_admin(
         session=session,
         csv_bytes=contents,
+        recovery_key=recovery_key,
         admin_user=current_user,
     )
 

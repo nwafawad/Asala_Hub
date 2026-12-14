@@ -185,3 +185,23 @@ def test_password_byte_limit(client, test_student):
     assert client.post("/auth/register", json=payload).status_code == 422
     for email in (test_student.email, payload["email"]):
         assert client.post("/auth/login", data={"username": email, "password": password}).status_code == 401
+
+
+@pytest.mark.parametrize("password", ["", "abcde", "      "])
+def test_registration_rejects_short_or_blank_passwords(client, password):
+    response = client.post("/auth/register", json={
+        "full_name": "Student", "email": "new@example.org", "password": password,
+    })
+    assert response.status_code == 422
+    assert "access_token" not in response.cookies
+    assert "input" not in response.text
+
+
+def test_login_refuses_legacy_blank_password(client, session, test_student):
+    from app.core.security import get_password_hash
+
+    test_student.password_hash = get_password_hash("")
+    session.commit()
+    response = client.post("/auth/login", data={"username": test_student.email, "password": ""})
+    assert response.status_code in (401, 422)
+    assert "access_token" not in response.cookies
