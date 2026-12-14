@@ -109,7 +109,7 @@ All require role `admin` unless noted.
 | POST | `/admin/users/bulk-import` | multipart `file` (CSV with `full_name`, `email`, optional `role`, `preferred_language`/`language`) | `{total_rows, success_count, skipped_count, created_users[{..., temporary_password}], errors[{row_number, email, reason}], message}`; audit `bulk_accounts_created` |
 | GET | `/admin/users` | `skip`, `limit`, `role?`, `status?`, `search?` | `AdminUserRead[]` with `course_count`, `submission_count`, `pending_sync_count` |
 | GET | `/admin/users/{user_id}` | | `AdminUserDetail` (+ `courses`, `recent_submissions`, `active_session_count`) |
-| POST | `/admin/users/{user_id}/reset-password` | `{mode: generate\|custom, custom_password?}` | `{success, temporary_password?, message}`. Revokes sessions and records `password_reset`. |
+| POST | `/admin/users/{user_id}/reset-password` | `{mode: generate\|custom, custom_password?}` | `{success, temporary_password?, message}`. Custom mode requires a password. Revokes sessions and records `password_reset`. |
 | POST | `/admin/users/{user_id}/suspend` | | `{success, had_unsynced_work, message}`; revokes sessions; audit `account_suspended` |
 | POST | `/admin/users/{user_id}/reactivate` | | `{status: "active", message}`; audit `account_reactivated` |
 | POST | `/admin/users/{user_id}/force-logout` | | `{status: "logged_out", message}`; audit `force_logout` |
