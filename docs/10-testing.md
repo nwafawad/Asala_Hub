@@ -5,7 +5,7 @@
 | Suite | Command | Result |
 | :--- | :--- | :--- |
 | Backend | `PYTHONPATH=. pytest -q` from `backend/` | 56 ordinary tests plus 4 opt-in PostgreSQL cases. All 60 passed with PostgreSQL enabled. |
-| Frontend | `npm test` from `frontend/` | 20 passed using Vitest and fake IndexedDB |
+| Frontend | `npm test` from `frontend/` | 27 passed using Vitest and fake IndexedDB |
 | Frontend verification | `npx tsc --noEmit --incremental false`, `npm run lint` and `npm run build` | Passed locally |
 
 ## Running the suites
@@ -74,9 +74,14 @@ Use a production build with a fresh profile. Check English and Arabic at narrow 
 
 For motion testing, wait for the matching atlas to load. Sample the frame cadence and resource timeline with a stationary viewport, then scroll away, hide the tab, return and test manual pause. The expected steady-state artwork transfer is zero. Compare cold mobile and desktop Lighthouse reports, including the actual transfer sizes and a throttled run. See [the loading policy](03-frontend.md#artwork-and-motion).
 
+- Check the 759/760 px breakpoint in both directions. The boats and foliage should follow the new poster, the walkthrough illustration should leave room for Arabic labels and neither language should scroll horizontally. Check that **Pause motion** stops all 13 hero layers. The branches in the walkthrough and mission and the leaves around the final sign-in link should sway once on entry.
+- Scroll to the footer and back. Check that feature cards, pilot goals and FAQ rows animate on first entry only. Test a direct `#faq` link and keyboard focus during an entrance. Confirm that all sections remain readable with reduced motion or without Intersection Observer. The landing tests cover one-time entry, hidden tabs, sign-in cleanup and the static fallback.
+- With a 3G estimate of 1.4 Mbps the scenery should play on a capable device. At 0.5 Mbps the poster stays static until **Play motion**. Save-Data and reduced motion suppress the optional download and playback controls.
+- Scroll to **How it works** without pressing the hero link. Check that the progress bar starts once 35% of the section is visible, freezes off-screen and resumes from the same position. Verify both six-second transitions, manual selection, pause, replay and the final receipt. The component tests simulate animation completion. Check real timing and right-to-left progress in the browser.
+
 #### Landing page performance budgets
 
-Local production build, 14 December 2026. Decimal KB. Poster and atlas rows count the selected files on disk, excluding HTTP headers. Lighthouse 13.8.0 measured cold English page transfers with static artwork. Motion was checked separately in the browser.
+Local production builds, 14 December 2026. Decimal KB. Poster and atlas rows count the selected files on disk, excluding HTTP headers. The Lighthouse 13.8.0 scores and initial transfers below are the earlier static-artwork baseline. Browser checks after the motion changes sampled frame callbacks and repeat artwork requests separately.
 
 | Check | Target | Result |
 | --- | --- | --- |
@@ -85,7 +90,7 @@ Local production build, 14 December 2026. Decimal KB. Poster and atlas rows coun
 | Optional motion | ≤100 KB | 31.5 KB mobile, 39.0 KB desktop |
 | Initial page transfer | ≤1 MB | 499 KB mobile and 568 KB desktop |
 | Steady-state animation downloads | 0 KB | No new art requests in a seven-second stationary sample on each layout |
-| Frame rate | 30–60 fps | 60 Hz browser frame callback cadence with all six effects running on a simulated capable device. This is a proxy for smoothness, not a physical device GPU measurement. |
+| Frame rate | 30–60 fps | With all 13 effects running, the browser reported 60 Hz on desktop and 59 Hz in the mobile layout. The samples used simulated device hints. Frame callbacks approximate smoothness and do not measure a physical phone's GPU. |
 | Restored dashboard illustration requests | 0 KB | Component tests confirmed the guest tree never mounts. Confirm with a signed-in browser network trace during the pilot. |
 
 | Lighthouse profile | Performance | Accessibility | First contentful paint | Largest contentful paint |

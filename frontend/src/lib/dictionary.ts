@@ -8,7 +8,7 @@ export const dictionary = {
       reconnect: 'Asala Hub syncs your work when you reconnect.',
       signIn: 'Sign in', back: 'Home', see: 'See how it works', menu: 'Menu',
       how: 'How it works', mission: 'Our mission', faq: 'FAQ',
-      pause: 'Pause motion', resume: 'Resume motion',
+      play: 'Play motion', pause: 'Pause motion', resume: 'Resume motion',
       audiences: 'Who uses Asala Hub',
       roles: [
         ['Students', 'Take your lessons offline', 'Open a course while connected to study it later on this device.'],
@@ -16,6 +16,7 @@ export const dictionary = {
         ['Institutions', 'Support your campus', 'Manage accounts, review sync conflicts and monitor service health from the admin console.'],
       ],
       start: 'Play walkthrough', stop: 'Pause walkthrough', continue: 'Resume walkthrough', replay: 'Replay walkthrough',
+      stepStatus: ['Lesson saved', 'Queued offline', 'Submitted'],
       steps: [
         ['Open online', 'Before you go offline', 'Sign in and open the lessons you’ll need on this device while you have a connection.'],
         ['Work offline', 'When the signal drops', 'Keep writing your assignment. Drafts stay on this device. Choose Submit to queue your work.'],
@@ -277,7 +278,7 @@ export const dictionary = {
       reconnect: 'تُزامن منصة أصالة عملك عند عودة الاتصال.',
       signIn: 'تسجيل الدخول', back: 'الرئيسية', see: 'شاهد كيف تعمل المنصة', menu: 'القائمة',
       how: 'كيف تعمل المنصة؟', mission: 'رسالتنا', faq: 'الأسئلة الشائعة',
-      pause: 'إيقاف الحركة', resume: 'استئناف الحركة',
+      play: 'تشغيل الحركة', pause: 'إيقاف الحركة', resume: 'استئناف الحركة',
       audiences: 'مستخدمو منصة أصالة',
       roles: [
         ['الطلاب', 'دروسك معك دون اتصال', 'افتح المقرر أثناء الاتصال لتدرسه لاحقًا على هذا الجهاز.'],
@@ -285,6 +286,7 @@ export const dictionary = {
         ['المؤسسات', 'ادعم مؤسستك التعليمية', 'أدر الحسابات وراجع تعارضات المزامنة وتابع حالة الخدمة من لوحة الإدارة.'],
       ],
       start: 'تشغيل الشرح', stop: 'إيقاف الشرح مؤقتًا', continue: 'استئناف الشرح', replay: 'إعادة الشرح',
+      stepStatus: ['تم حفظ الدرس', 'بانتظار المزامنة', 'تم التسليم'],
       steps: [
         ['افتح دروسك', 'قبل انقطاع الاتصال', 'سجّل الدخول وافتح الدروس التي ستحتاج إليها على هذا الجهاز أثناء اتصالك بالإنترنت.'],
         ['اعمل دون اتصال', 'عند انقطاع الاتصال', 'واصل كتابة واجبك. تبقى المسودات على هذا الجهاز. اختر تسليم لإضافة واجبك إلى قائمة المزامنة.'],
