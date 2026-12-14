@@ -77,6 +77,10 @@ Before a pilot, review [account and deployment risks](09-security.md#known-weakn
 | T-4 | Playwright offline E2E (submit offline → reconnect → server has it), with 15% loss via netem/Toxiproxy (NFR 6) |
 | T-5 | k6/Locust 500 concurrent `/sync` (NFR 5); bundle size budget (NFR 4); RTL switch timing (NFR 3); memory profile (NFR 2, 256 MB client) |
 
+## Backup operations
+
+- **B-1** Verify recurring external backups and separate recovery key custody for each hosted installation. Alert on `last_backup.stale` and rehearse a restore on an isolated host. See [disaster recovery](disaster-recovery.md#external-backup-runner).
+
 ## Documentation and housekeeping (H)
 
 | ID | Issue | Fix |

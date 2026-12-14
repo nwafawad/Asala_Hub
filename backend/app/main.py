@@ -20,6 +20,8 @@ from fastapi.middleware.gzip import GZipMiddleware
 from sqlmodel import Session, select
 
 from app.core.config import settings
+from app.models.backup import BackupStatus
+from sqlalchemy.exc import SQLAlchemyError
 from app.core.exceptions import DomainException, domain_exception_handler
 from app.core.middleware import (
     security_and_logging_middleware,
@@ -71,7 +73,25 @@ app.middleware("http")(security_and_logging_middleware)
 setup_cors(app)
 
 
-def _check_backup_health() -> dict:
+def _check_backup_health(session: Session) -> dict:
+    if settings.BACKUP_STATUS_SOURCE == "file":
+        return _file_backup_health()
+    try:
+        receipt = session.get(BackupStatus, 1)
+    except SQLAlchemyError:
+        logger.warning("HEALTH ALERT: External backup status unavailable")
+        return {"status": "error", "source": "database", "stale": True}
+    if receipt is None:
+        return {"status": "unverified", "source": "database", "stale": True,
+                "detail": "No external backup receipt recorded"}
+    return {"source": "database", **_backup_status({
+        "status": "success" if receipt.success else "failed",
+        "timestamp": receipt.completed_at.replace(tzinfo=timezone.utc).isoformat(),
+        "size_bytes": receipt.size_bytes,
+    })}
+
+
+def _file_backup_health() -> dict:
     """
     Check the status and age of the last database backup metadata file.
     Alerts via log warning if the backup is older than 24 hours or missing.
@@ -90,33 +110,45 @@ def _check_backup_health() -> dict:
         with open(status_file, "r") as f:
             data = json.load(f)
 
-        timestamp_str = data.get("timestamp")
-        if not timestamp_str:
-            logger.warning("HEALTH ALERT: Backup status file contains invalid or missing timestamp.")
-            return {"status": "invalid", "stale": True}
+        return _backup_status(data)
+    except (OSError, ValueError, TypeError):
+        logger.warning("Cannot read backup metadata")
+        return {"status": "invalid", "stale": True}
 
+
+def _backup_status(data: dict) -> dict:
+    if not isinstance(data, dict):
+        return {"status": "invalid", "stale": True}
+    if data.get("status") == "failed":
+        return {"status": "failed", "stale": True}
+    size = data.get("size_bytes")
+    timestamp_str = data.get("timestamp")
+    if data.get("status") != "success" or type(size) is not int or size <= 0 or not isinstance(timestamp_str, str):
+        return {"status": "invalid", "stale": True}
+    try:
         backup_dt = datetime.fromisoformat(timestamp_str.replace("Z", "+00:00"))
-        now = datetime.now(timezone.utc)
-        age_hours = round((now - backup_dt).total_seconds() / 3600.0, 2)
-        stale = age_hours > 24.0
+        age = (datetime.now(timezone.utc) - backup_dt).total_seconds()
+    except (ValueError, TypeError, OverflowError):
+        return {"status": "invalid", "stale": True}
+    if age < 0:
+        return {"status": "invalid", "stale": True}
+    age_hours = round(age / 3600, 2)
+    stale = age > 86400
+    if stale:
+        logger.warning(
+            f"HEALTH ALERT: Database backup is stale! Last successful backup was {age_hours} hours ago (threshold: 24h)."
+        )
+    else:
+        logger.info(f"Database backup is fresh: last backup was {age_hours} hours ago.")
 
-        if stale:
-            logger.warning(
-                f"HEALTH ALERT: Database backup is stale! Last successful backup was {age_hours} hours ago (threshold: 24h)."
-            )
-        else:
-            logger.info(f"Database backup is fresh: last backup was {age_hours} hours ago.")
+    return {
+        "status": "stale" if stale else "ok",
+        "timestamp": timestamp_str,
+        "age_hours": age_hours,
+        "stale": stale,
+        "size_bytes": data.get("size_bytes"),
+    }
 
-        return {
-            "status": "stale" if stale else "ok",
-            "timestamp": timestamp_str,
-            "age_hours": age_hours,
-            "stale": stale,
-            "size_bytes": data.get("size_bytes"),
-        }
-    except Exception as exc:
-        logger.error(f"Error checking backup health status: {exc}")
-        return {"status": "error", "stale": True, "detail": str(exc)}
 
 
 # System Health Check Endpoints
@@ -138,7 +170,7 @@ def healthz_check(response: Response, session: Session = Depends(get_session)):
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return {"status": "error", "database": "disconnected", "detail": str(e)}
 
-    backup_info = _check_backup_health()
+    backup_info = _check_backup_health(session)
     return {
         "status": "ok",
         "database": "connected",

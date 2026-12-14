@@ -4,7 +4,7 @@
 
 | Suite | Command | Result |
 | :--- | :--- | :--- |
-| Backend | `PYTHONPATH=. pytest -q` from `backend/` | 49 ordinary tests plus 4 opt-in PostgreSQL cases. All 53 passed with PostgreSQL enabled. |
+| Backend | `PYTHONPATH=. pytest -q` from `backend/` | 56 ordinary tests plus 4 opt-in PostgreSQL cases. All 60 passed with PostgreSQL enabled. |
 | Frontend | `npm test` from `frontend/` | 11 passed using Vitest and fake IndexedDB |
 | Frontend verification | `npx tsc --noEmit --incremental false`, `npm run lint` and `npm run build` | Passed locally |
 
@@ -48,18 +48,18 @@ The production build fetches Google Fonts. The non-incremental type check leaves
 | File | Tests | What it covers |
 | :--- | ---: | :--- |
 | `test_auth.py` | 9 | Register, duplicate email, login ok/bad, `/me`, refresh rotation, logout revocation, expired token, switch role |
-| `test_courses.py` | 4 | Educator create, student forbidden, list, 404 |
+| `test_courses.py` | 5 | OpenAPI module references, Educator create, student forbidden, list, 404 |
 | `test_modules.py` | 1 | Module lifecycle (create, read, update, delete) |
 | `test_assignments.py` | 1 | Assignment CRUD and REST grading |
 | `test_sync.py` | 9 | Empty batch, gzip body, submission create + idempotency, BR-6 clean merge, BR-6 conflict, BR-4 educator grade, student grade rejection, offline course/module authoring, student course creation rejected |
 | `test_admin.py` | 3 | Admin RBAC, `/admin/health`, conflict resolution |
 | `test_admin_user_management.py` | 7 | Directory, detail, password reset, suspend/reactivate, dashboard stats, create user, CSV bulk import |
 | `test_media.py` | 2 | Upload RBAC, upload → transcoding pipeline (placeholder audio without FFmpeg) |
-| `test_backup_health.py` | 3 | `/healthz` with missing, fresh, stale backup status |
+| `test_backup_health.py` | 9 | External receipt lifecycle, failed dumps, invalid sizes and times, `/healthz` with missing, fresh, stale backup status |
 | `test_campus_sync.py` | 5 | Separate campus and cloud test databases, preserved actor and action, credentials, retries and receipts |
 | `test_sync_integrity.py` | 5 | Assignment identity, scoped reads, two students, attachment validation, ownership, missing and stale grades, conflicts, rollback and schema compatibility |
 | `test_sync_postgres.py` | 4 | Fresh and populated upgrades, duplicate detection, simultaneous replay, both orders of grade and edit, eight workers allocating 64,000 distinct sequence values |
-| **Backend total** | **53** | |
+| **Backend total** | **60** | |
 
 ## Client regressions
 

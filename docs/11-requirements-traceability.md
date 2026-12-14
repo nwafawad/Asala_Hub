@@ -21,7 +21,7 @@ Status legend: ✅ implemented and tested · 🟡 implemented with known gaps ·
 | FR 5.2 | Offline grading and student SSE | High | Grade sync and `GET /assignments/my-submissions` | `GradeBook.tsx`, `SyncContext.tsx` | `test_sync_integrity.py`, `test_sync_postgres.py` | 🟡 | Grades and feedback persist. Delivery uses polling. |
 | FR 6.1 | Account lifecycle: create, CSV import, reset, suspend/reactivate, force logout | High | `routers/admin.py`, `crud/admin.py` | `components/admin/*`, `useAdminApi.ts` | `test_admin_user_management.py` | ✅ | Suspension not enforced on live access tokens (S-3) |
 | FR 6.2 | Conflict list/resolve and audit trail review | Medium | `/admin/conflicts*`, `/admin/audit-events` | `AdminDashboardView.tsx` | `test_admin.py` | 🟡 | No conflict-resolution screen found in the admin UI; resolutions not audit-logged |
-| FR 7.1 | Daily gzip `pg_dump`, retention, freshness on health endpoint | High | `/healthz`, `scripts/backup.sh`, `scripts/restore.sh` | admin health card | `test_backup_health.py` | ✅ | Stale backup only logs; off-host copy not automated |
+| FR 7.1 | Daily `pg_dump`, retention, file or external receipt freshness | High | `/healthz`, `scripts/backup.sh`, `scripts/restore.sh` | admin health card | `test_backup_health.py` | 🟡 | Compose runs daily. Hosted deployments need a scheduled external runner and monitoring (B-1). |
 | FR 7.2 | Campus push | Medium | `campus_sync_service.py`, `POST /sync/campus` | n/a | `test_campus_sync.py` | 🟡 | Separate local and cloud test databases. Live paired deployment remains unverified. |
 
 ## Non-functional requirements

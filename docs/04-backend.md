@@ -69,6 +69,7 @@ In Docker, `entrypoint.sh` first waits up to 30 s for Postgres, runs `alembic up
 | `CAMPUS_SYNC_INTERVAL_SECONDS` / `_BATCH_SIZE` / `_MAX_RETRIES` | 30 / 50 / 3 | Push loop tuning |
 | `MEDIA_UPLOAD_DIR` | `uploads` | Media storage root |
 | `MEDIA_STORAGE_BACKEND` | `local` | Declared but unused |
+| `BACKUP_STATUS_SOURCE` | `database` on Render, `file` elsewhere | External backup receipt or Compose status file |
 | `BACKUP_STATUS_FILE` | `backups/last_backup_status.json` | Falls back to `/backups/last_backup_status.json` |
 
 Only a subset of these are passed by the Compose files (see [08-deployment.md](08-deployment.md#environment-variables)). Others must be added to the `environment:` block or a `.env` inside the backend working directory.
@@ -140,6 +141,7 @@ Linear Alembic history in `backend/alembic/versions/`:
 | 8 | `g5b16c78901e` | `transactionlog.action` |
 | 9 | `h6c27d89012f` | Rich module fields (`title_ar`, quiz/assignment schema, media variants, ...) |
 | 10 | `i7d38e90123a` | Submission ownership uniqueness, resolution metadata, feedback, attachments, module mirrors, receipt versions and unique sequences |
+| 11 | `j8e49fa1234b` | Singleton external backup receipt |
 
 After a model change, run `alembic revision --autogenerate -m "..."`, review it and exercise the upgrade with the [PostgreSQL tests](10-testing.md). Check sequences and enum changes manually.
 

@@ -109,7 +109,7 @@ Set the same strong `CAMPUS_SERVICE_ACCOUNT_TOKEN` in the backend secret configu
 - With `ALLOWED_HOSTS="*"`, CORS allows **any `https://` origin with credentials** (`allow_origin_regex=https://.*`). Replace with the real Vercel domain. `AUTO_SEED=true` re-runs the seeder on every boot (idempotent, but it keeps the default admin password alive if never changed).
 - `frontend/vercel.json` is a standard Next.js config; set `NEXT_PUBLIC_API_URL` to the Render URL in the Vercel project. `*.vercel.app` origins are always allowed by CORS.
 - Render's free plan sleeps; the first request after idle can take tens of seconds, which the client preflight (3 s) treats as offline.
-- There is no backup sidecar on Render; use the managed Postgres provider's backups.
+- Render runs without a shared backup volume. `BACKUP_STATUS_SOURCE=database` reads the external runner’s durable receipt. Configure the [encrypted backup runner](disaster-recovery.md#external-backup-runner) on an approved host. Until its first report, `last_backup.status` is `unverified` and `stale` is true. Provider recovery settings are independent.
 
 ## Environment variables
 
@@ -146,7 +146,7 @@ flowchart LR
 
 - Manual backup: `docker exec -it asala_db_backup /scripts/backup.sh`.
 - Restore: `./scripts/restore.sh backups/asalahub_backup_<ts>.sql.gz` (defaults to `localhost:5432`, so run it from the host with the DB port published, i.e. the dev stack, or pass the host).
-- A stale or missing backup is **logged** as `HEALTH ALERT` but `/healthz` still returns 200; nothing pages anyone.
+- Monitor `last_backup.stale` separately from HTTP readiness. A missing, unverified, failed, malformed, future-dated or older-than-24-hour report needs attention even when the database is connected and `/healthz` returns 200.
 - Targets: RPO 24 h; RTO 4 h cloud, 24 h campus. Step-by-step playbooks: [disaster-recovery.md](disaster-recovery.md).
 
 ## Resource notes

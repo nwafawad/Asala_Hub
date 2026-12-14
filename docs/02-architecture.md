@@ -86,7 +86,7 @@ asala_hub/
 ├── docs/                      # This documentation set
 ├── backend/
 │   ├── Dockerfile, entrypoint.sh, requirements.txt, alembic.ini
-│   ├── alembic/versions/      # 10 linear migrations through i7d38e90123a
+│   ├── alembic/versions/      # 11 linear migrations through j8e49fa1234b
 │   ├── app/
 │   │   ├── main.py            # App factory, middleware, /health, /healthz, routers, /uploads
 │   │   ├── core/              # config, database, security, dependencies (RBAC), middleware, exceptions

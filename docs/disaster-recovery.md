@@ -19,6 +19,18 @@ This document establishes the official Disaster Recovery (DR) standard operating
 
 ---
 
+## External backup runner
+
+Render has no Compose sidecar. After `alembic upgrade head` through `j8e49fa1234b`, use `BACKUP_STATUS_SOURCE=database`. The API reads one row from `backup_status`. It never treats an unanswered backup check as proof of recovery.
+
+1. On a trusted host with an approved durable destination, install Bash, GnuPG and the same major PostgreSQL client version as the server. A PostgreSQL 18 plain dump can contain settings that PostgreSQL 16 rejects.
+2. Provide libpq connection settings including `PGDATABASE`, `PGHOST`, `PGUSER`, TLS and a protected password file. The runner needs read access for the dump and permission to insert and update `backup_status`. Keep secrets out of command lines and Git.
+3. Set `BACKUP_DIR` to a dedicated directory and `BACKUP_RECIPIENT` to a trusted encryption key fingerprint. The runner needs noninteractive decryption for verification. Keep a separate protected recovery key copy.
+4. Run `bash scripts/backup-external.sh` and schedule it daily at 02:00 UTC on that host. The script streams a custom dump into GPG, reads it back through `pg_restore`, then publishes the file and records UTC completion time, success and encrypted size. It removes matching archives older than 14 full days. Failure records an unhealthy result when PostgreSQL is reachable. Monitor job exit status as well as `/healthz`.
+5. Test recovery into an empty isolated database with `set -o pipefail` and `gpg --decrypt "$ARCHIVE" | pg_restore --exit-on-error --no-owner --no-privileges -d "$RESTORE_DB"`. Validate the migration revision and application data. The archive excludes receipt rows so a restored database starts unverified.
+
+The Compose sidecar uses the separate gzip workflow below. It checks the dump exit code and gzip stream before publishing the archive and atomically replacing the status file.
+
 ## 2. Backup Architecture & Sidecar Container (SRS §2.5 & §3.4)
 
 Backups and local campus edge node snapshots are handled by a dedicated Docker sidecar container (`asala_db_backup`) running `postgres:16-alpine` (traced to SRS §2.5 *Offline Intranet Communication*, SRS §3.4 *Communications Interfaces*, and NFR 7 *Multi-Environment Dockerization*).

@@ -8,12 +8,14 @@ Use `Authorization: Bearer <access_token>` or an HttpOnly access cookie. The exp
 
 Legend for "Who": `any` = any authenticated user, `public` = no auth, `edu-owner` = educator who owns the parent course.
 
+The generated schema at `GET /openapi.json` includes `CourseReadWithModules.modules` as an array of `ModuleRead`. Swagger UI is at `/docs`.
+
 ## System
 
 | Method | Path | Who | Description |
 | :--- | :--- | :--- | :--- |
 | GET | `/health` | public | Liveness: `{"status": "ok"}`. Used by the client sync preflight |
-| GET | `/healthz` | public | Readiness: DB check + `last_backup` `{status: ok|stale|missing|invalid|error, timestamp, age_hours, stale, size_bytes}`. 503 if DB is down. Used by Docker health checks |
+| GET | `/healthz` | public | Readiness: DB check + `last_backup` `{status: ok|stale|missing|invalid|failed|unverified|error, timestamp, age_hours, stale, size_bytes}`. 503 if DB is down. Used by Docker health checks |
 | GET | `/uploads/...` | public | Static media files (`uploads/modules/{module_id}/original.ext`, `audio.mp3`) |
 
 ## Auth (`backend/app/routers/auth.py`)
