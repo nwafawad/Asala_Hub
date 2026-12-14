@@ -1,6 +1,6 @@
 # 11. Requirements Traceability
 
-This matrix maps the functional and non-functional requirements in SRS v3.0 (31 July 2026, sections 4 and 5) to the code and [test inventory](10-testing.md) reviewed on 14 December 2026. See the [roadmap](12-roadmap-and-known-gaps.md) for open issues.
+This matrix maps the functional and non-functional requirements in SRS v3.0 (31 July 2026, sections 4 and 5) to the code and [test inventory](10-testing.md) reviewed on 15 December 2026. See the [roadmap](12-roadmap-and-known-gaps.md) for open issues.
 
 Status legend: ✅ implemented and tested · 🟡 implemented with known gaps · 🟠 partial / prototype · 🔴 not implemented or broken · ⚪ not verified (no test or measurement)
 
@@ -22,7 +22,7 @@ Status legend: ✅ implemented and tested · 🟡 implemented with known gaps ·
 | FR 6.1 | Account creation, CSV import, password reset, suspension, reactivation and forced logout | High | `routers/admin.py`, `crud/admin.py` | `components/admin/*`, `useAdminApi.ts` | `test_admin_user_management.py` | 🟡 | Account changes require server confirmation. Suspension blocks protected requests and refresh. |
 | FR 6.2 | Conflict list/resolve and audit trail review | Medium | `/admin/conflicts*`, `/admin/audit-events` | `AdminDashboardView.tsx` | `test_admin.py`, `test_submission_revisions.py` | 🟡 | Decisions match the reviewed transaction. The admin UI still lacks a conflict screen and resolutions have no separate audit event. |
 | FR 7.1 | Daily `pg_dump`, retention, file or external receipt freshness | High | `/healthz`, `scripts/backup.sh`, `scripts/restore.sh` | Monitor `/healthz` outside the admin console | `test_backup_health.py` | 🟡 | Compose runs daily. Hosted deployments need a scheduled external runner and monitoring (B-1). |
-| FR 7.2 | Campus push | Medium | `campus_sync_service.py`, `POST /sync/campus` | n/a | `test_campus_sync.py` | 🟡 | Separate local and cloud test databases. Live paired deployment remains unverified. |
+| FR 7.2 | Campus push | Medium | `campus_sync_service.py`, `POST /sync/campus` | n/a | `test_campus_sync.py`, `test_campus_decisions.py` | 🟡 | Separate local and cloud test databases. Live paired deployment remains unverified. |
 
 ## Non-functional requirements
 
@@ -32,8 +32,8 @@ Status legend: ✅ implemented and tested · 🟡 implemented with known gaps ·
 | NFR 2 | Server under 8 GB RAM | Four slim containers | No | ⚪ | No memory limits configured |
 | NFR 3 | EN/AR switch under 200 ms, no layout breakage | `I18nContext.tsx`, `dictionary.ts`, cookie-driven `dir` | No timing test | ⚪ | The landing page and admin navigation support RTL. Other screens still contain English literals (P-8). |
 | NFR 4 | PWA static cache under 20 MB | Standalone build, code splitting | No | ⚪ | Add a CI size check |
-| NFR 5 | 500 concurrent sync requests without gateway timeouts | Sync endpoint, 4 workers, pool 20+10 | No | ⚪ | Likely bounded near ~120 concurrent DB-bound requests; needs load test |
-| NFR 6 | 15% packet loss and recovery | Durable retries, 2–60 seconds, idempotent receipts | Simulated failures | 🟡 | Network impairment test still open. |
+| NFR 5 | 500 concurrent sync requests without gateway timeouts | Sync endpoint, 4 workers, pool 20+10 | [Local ASGI test](sync-resilience.md) | 🟡 | 500 concurrent requests on PostgreSQL. Production gateway remains untested. |
+| NFR 6 | 15% packet loss and recovery | Durable retries, 2–60 seconds, idempotent receipts | 75 of 500 replies withheld | 🟡 | All replayed once. Physical network impairment remains untested. |
 | NFR 7 | Cloud and campus deployment | Both Compose files | Manual | 🟡 | Repeat a clean paired deployment before rollout. |
 
 ## Constraints and other SRS items
@@ -42,7 +42,7 @@ Status legend: ✅ implemented and tested · 🟡 implemented with known gaps ·
 | :--- | :---: | :--- |
 | Client memory under 256 MB (§2.5) | ⚪ | Not measured; audio buffers stored in IndexedDB as `ArrayBuffer` |
 | IndexedDB up to 50 MB (§6.1) | 🟡 | `StorageContext.tsx` uses a 500 MB budget cap for [warnings](03-frontend.md#storage-warnings-and-local-data). It does not enforce a 50 MB allocation limit. |
-| 8 server tables (§6.1) | 🟡 | The [data model](05-data-model.md) has ten application tables including `backup_status` and `submissionconflict` (G-16). |
+| 8 server tables (§6.1) | 🟡 | The [data model](05-data-model.md) has twelve application tables including `backup_status`, `submissionconflict`, `curriculumdeletion` and `importreceipt` (G-16). |
 | WCAG AA | ⚪ | [Landing checks](10-testing.md#landing-page-checks) cover a subset of interactions. Keyboard access and focus management gaps remain (P-15). |
 | Documentation in English and Arabic | 🔴 | Docs are English only |
 | Creative Marketplace / Portfolio | n/a | Descoped in v3.0. Nothing in code; keep it that way unless re-scoped |

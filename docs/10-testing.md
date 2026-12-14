@@ -1,14 +1,16 @@
 # 10. Testing
 
-## Test results as of 14 December 2026
+## Test results as of 15 December 2026
 
 | Suite | Command | Result |
 | :--- | :--- | :--- |
-| Backend | `PYTHONPATH=. pytest -q` from `backend/` | 106 passed including 13 migrated PostgreSQL cases and one isolated restore rehearsal. |
-| Frontend | `npm test` from `frontend/` | 51 passed using Vitest and fake IndexedDB. |
+| Backend | `PYTHONPATH=. pytest -q` from `backend/` | 145 passed including migrated PostgreSQL cases and one isolated restore rehearsal. |
+| Frontend | `npm test` from `frontend/` | 69 passed using Vitest and fake IndexedDB. |
 | TypeScript | `npx tsc --noEmit --incremental false` | Passed. |
 | Lint | `npm run lint` | Passed. Next.js warns that `next lint` is deprecated. |
 | Production build | `npm run build` | Passed in an isolated copy. |
+
+[Regression CI](../.github/workflows/regression.yml) runs on pull requests and pushes to main. The backend job supplies PostgreSQL 16 and its local restore tools. The frontend job runs a clean install, Vitest, TypeScript, lint and a production build. See [reconnect and load tests](sync-resilience.md) for the optional 500-request run.
 
 ## Running the suites
 
@@ -51,7 +53,7 @@ To check lint coverage, run `./node_modules/.bin/eslint --print-config src/compo
 
 | File | Tests | What it covers |
 | :--- | ---: | :--- |
-| `test_auth.py` | 14 | Register, duplicate email, login ok/bad, `/me`, refresh rotation, logout revocation, expired tokens, role restrictions, suspension and password byte limits |
+| `test_auth.py` | 18 | Register, duplicate email, login ok/bad, `/me`, refresh rotation, logout revocation, expired tokens, role restrictions, suspension and password byte limits |
 | `test_courses.py` | 5 | OpenAPI module references, Educator create, student forbidden, list, 404 |
 | `test_modules.py` | 1 | Module lifecycle (create, read, update, delete) |
 | `test_assignments.py` | 1 | Assignment CRUD and REST grading |
@@ -62,16 +64,21 @@ To check lint coverage, run `./node_modules/.bin/eslint --print-config src/compo
 | `test_backup_health.py` | 9 | External receipt lifecycle, failed dumps, invalid sizes and times, `/healthz` with missing, fresh, stale backup status |
 | `test_campus_sync.py` | 5 | Separate campus and cloud test databases, preserved actor and action, credentials, retries and receipts |
 | `test_sync_integrity.py` | 5 | Assignment identity, scoped reads, two students, attachment validation, ownership, missing and stale grades, conflicts, rollback and schema compatibility |
-| `test_sync_postgres.py` | 5 | Fresh and populated upgrades, duplicate detection, competing first writes, simultaneous replay, both orders of grade and edit, eight workers allocating 64,000 distinct sequence values |
-| `test_admin_workflows.py` | 6 | Provisioning rollback, CSV validation, search and directory query budget |
-| `test_auth_postgres.py` | 5 | Migration-only authentication, populated upgrades, rollback and concurrent rotation |
+| `test_sync_postgres.py` | 6 | Fresh and populated upgrades, duplicate detection, competing first writes, simultaneous replay, both orders of grade and edit, eight workers allocating 64,000 distinct sequence values |
+| `test_admin_workflows.py` | 7 | Provisioning rollback, CSV validation, search and directory query budget |
+| `test_auth_postgres.py` | 9 | Migration-only authentication, populated upgrades, rollback and concurrent rotation |
 | `test_batch_efficiency.py` | 3 | Activity query counts and campus worker coordination |
-| `test_curriculum.py` | 9 | Graded quizzes, mirrored writes, deletion safeguards and syllabus pagination |
+| `test_curriculum.py` | 12 | Graded quizzes, mirrored writes, deletion safeguards and syllabus pagination |
 | `test_restore.py` | 1 | Staged restores and recovery from invalid dumps |
-| `test_submission_locks_postgres.py` | 3 | Concurrent authoring and grading against edits, deletions and competing grades |
+| `test_submission_locks_postgres.py` | 5 | Concurrent authoring and grading against edits, deletions and competing grades |
 | `test_submission_polling.py` | 3 | Scoped metadata and batch reads, projections and pagination |
-| `test_submission_revisions.py` | 10 | Create-only writes, conflict replay, stale decisions and grading parity |
-| **Backend total** | **106** | |
+| `test_submission_revisions.py` | 16 | Create-only writes, conflict replay, stale decisions and grading parity |
+| `test_campus_decisions.py` | 3 | Paired decisions, replay, quarantine and retry scheduling |
+| `test_deployment.py` | 11 | Production defaults, seeding and exact CORS origins |
+| `test_import_postgres.py` | 1 | Concurrent import retries with invalid rows |
+| `test_import_recovery.py` | 1 | Admin and file binding, encryption and expiry |
+| `test_sync_resilience.py` | 2 | Account checks, pool release, bursts and lost responses |
+| **Backend total** | **145** | |
 
 ## Client regressions
 
@@ -79,8 +86,9 @@ To check lint coverage, run `./node_modules/.bin/eslint --print-config src/compo
 - `frontend/tests/sync.test.tsx` contains 19 tests that mount real React providers and the assignment workspace with a mock transport. They verify encrypted drafts, rollback after a failed insert, account switching, incorrect offline passwords, automatic delivery, manual retries below newer successes, a 151-item queue, health failures, receipt validation, file hashes, conflicts, v8 upgrades, receipt preservation and refresh protection.
 - `frontend/tests/session.test.ts` has 6 tests covering role routing, logout, the worker cache policy and late refresh during account switching.
 - `frontend/tests/reload.test.tsx` covers same-tab recovery with rotated tokens, lock preservation, missing tab keys and compatibility with previously encrypted work (3 tests).
-- `frontend/tests/assignment-studio.test.tsx` checks that edits retain assignment identity and order (1 test).
-- `frontend/tests/submissionPolling.test.ts` covers metadata and batch polling, late commits, stale grades, retries and account isolation (6 tests).
+- `frontend/tests/assignment-studio.test.tsx` checks that edits retain assignment identity, order and assessment settings (2 tests).
+- `frontend/tests/submissionPolling.test.ts` covers metadata and batch polling, late commits, stale grades, retries, merge receipts, encrypted history, grade display and account isolation (20 tests).
+- `frontend/tests/course-builder.test.tsx`, `import-recovery.test.tsx` and `syncReconnect.test.tsx` exercise local save failure, recovery key reuse and reconnect after a lost reply.
 
 ## Frontend smoke checks
 
@@ -137,7 +145,7 @@ Use synthetic accounts on a disposable deployment. Author a course and assignmen
 
 ## Gaps in coverage (what to add next)
 
-1. Run the migrated PostgreSQL cases automatically in CI and rehearse upgrades on populated databases.
+1. Rehearse upgrades on representative, sanitized installation copies.
 2. Exercise the smoke test in a real browser with controlled packet loss and the production service worker.
 3. Add contract tests covering all activity types.
 4. Measure performance and resilience.

@@ -90,7 +90,7 @@ asala_hub/
 │   ├── app/
 │   │   ├── main.py            # App factory, middleware, /health, /healthz, routers, /uploads
 │   │   ├── core/              # config, database, security, dependencies (RBAC), middleware, exceptions
-│   │   ├── models/            # 10 SQLModel tables including submissionconflict
+│   │   ├── models/            # 12 SQLModel tables including conflict, deletion and import history
 │   │   ├── schemas/           # Pydantic request/response DTOs
 │   │   ├── crud/              # Pure data-access functions
 │   │   ├── services/          # sync, auth, media, campus_sync business logic

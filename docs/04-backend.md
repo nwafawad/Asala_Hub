@@ -136,7 +136,7 @@ On campus the scheduled worker selects unforwarded logs and sends the next conse
 | :--- | :--- |
 | `gzip_request_decompression_middleware` | If `Content-Encoding: gzip`, replaces the request body with the decompressed bytes. Errors are logged and the raw body is passed on |
 | `security_and_logging_middleware` | Adds `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, HSTS, `Referrer-Policy`, `Permissions-Policy`; logs `[METHOD] path -> status (ms)` |
-| `setup_cors` | `allow_credentials=True`, all methods and headers; origins from `ALLOWED_HOSTS` plus `*.vercel.app` (or any `https://` origin if `*` is present) |
+| `setup_cors` | `allow_credentials=True`, all methods and headers; only exact origins from `ALLOWED_HOSTS` |
 | `GZipMiddleware` | Compresses responses ≥ 500 bytes |
 
 ## Server-Sent Events
@@ -163,6 +163,9 @@ Linear Alembic history in `backend/alembic/versions/`:
 | 12 | `k9f50ab2345c` | Create or adopt `refreshtoken` with existing sessions intact |
 | 13 | `l0a61bc3456d` | Rejected submission receipts and the current conflict transaction ID |
 | 14 | `m1b72cd4567e` | Verify adopted session storage and add import receipts |
+| 15 | `m2c83de5678f` | Retain curriculum deletions and reference merged answers |
+| 16 | `m3d94ef67890` | Persist campus quarantine and retry times |
+| 17 | `n4ea50f78901` | Align course and assignment indexes and remove redundant identity indexes |
 
 Revision `m1b72cd4567e` rejects legacy session tables if the token hash cannot hold 64 characters, timestamps are timezone-aware or extra required columns prevent inserts. Inspect and back up affected installations first. Widen short columns, convert timestamps to naive UTC while preserving their instants and review required columns before retrying the upgrade. A downgrade drops the receipt table, including any pending import results.
 

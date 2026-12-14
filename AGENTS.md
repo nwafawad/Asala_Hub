@@ -14,7 +14,7 @@ Current phase: MVP built (Sprints 1 to 3); next is **pilot hardening**. The prio
 | :--- | :--- |
 | `backend/app/main.py` | FastAPI app, middleware, `/health`, `/healthz`, router registration |
 | `backend/app/core/` | settings, DB engine, JWT/bcrypt, RBAC dependencies, middleware, exceptions |
-| `backend/app/models/` | 10 SQLModel tables |
+| `backend/app/models/` | 12 SQLModel tables |
 | `backend/app/schemas/` | Pydantic DTOs (`sync.py` is the sync wire contract) |
 | `backend/app/crud/` | data access |
 | `backend/app/services/sync_service.py` | **sync engine**: idempotency, sequences, batch processing |

@@ -49,7 +49,6 @@ class Submission(TimestampModel, SoftDeleteMixin, table=True):
     Tracks sync status for offline-first support.
     """
     __table_args__ = (
-        Index("idx_submission_assignment_student", "assignment_id", "student_id"),
         Index("idx_submission_conflict_unresolved", "sync_status", "is_deleted", "resolution_status"),
         UniqueConstraint("assignment_id", "student_id", name="uq_submission_assignment_student"),
     )

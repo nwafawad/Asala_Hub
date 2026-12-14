@@ -197,3 +197,18 @@ def test_two_devices_create_only_and_replay(pg):
         row = session.get(Submission, sid)
         assert row.version == 1 and row.content == accepted
         assert row.conflict_payload["content"] == rejected
+
+
+def test_migrated_indexes_match_declared_access_paths(pg):
+    inspector = sa.inspect(pg)
+    for table in ("course", "module", "assignment", "submission", "transactionlog", "user"):
+        indexes = {i["name"]: i["column_names"] for i in inspector.get_indexes(table)}
+        assert f"ix_{table}_id" not in indexes
+        assert inspector.get_pk_constraint(table)["constrained_columns"] == ["id"]
+        if table == "course":
+            assert indexes["idx_course_active_created"] == ["is_deleted", "created_at"]
+        elif table == "assignment":
+            assert indexes["idx_assignment_course_due"] == ["course_id", "due_date"]
+        elif table == "submission":
+            assert list(indexes.values()).count(["assignment_id", "student_id"]) == 1
+            assert indexes["uq_submission_assignment_student"] == ["assignment_id", "student_id"]
