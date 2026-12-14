@@ -14,12 +14,12 @@ Current phase: MVP built (Sprints 1 to 3); next is **pilot hardening**. The prio
 | :--- | :--- |
 | `backend/app/main.py` | FastAPI app, middleware, `/health`, `/healthz`, router registration |
 | `backend/app/core/` | settings, DB engine, JWT/bcrypt, RBAC dependencies, middleware, exceptions |
-| `backend/app/models/` | 8 SQLModel tables |
+| `backend/app/models/` | 9 SQLModel tables |
 | `backend/app/schemas/` | Pydantic DTOs (`sync.py` is the sync wire contract) |
 | `backend/app/crud/` | data access |
 | `backend/app/services/sync_service.py` | **sync engine**: idempotency, sequences, BR-4/BR-6 |
 | `backend/app/routers/` | `auth`, `courses`, `modules`, `assignments`, `sync`, `admin` (no `/api/v1` prefix) |
-| `backend/alembic/versions/` | 10 linear migrations |
+| `backend/alembic/versions/` | 11 linear migrations |
 | `backend/tests/` | SQLite fixtures plus opt-in migrated PostgreSQL tests |
 | `frontend/src/context/SyncContext.tsx`, `frontend/src/lib/sync.ts`, `frontend/src/lib/offline.ts` | Client scheduling, receipts, encrypted storage and retry |
 | `frontend/src/context/AuthContext.tsx` | online/offline login, encrypted session, PIN re-auth |

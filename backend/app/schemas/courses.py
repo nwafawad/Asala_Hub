@@ -5,6 +5,8 @@ from datetime import datetime
 from typing import List, Optional
 from pydantic import BaseModel, Field, ConfigDict
 
+from app.schemas.modules import ModuleRead
+
 
 class CourseCreate(BaseModel):
     """
@@ -38,5 +40,5 @@ class CourseReadWithModules(CourseRead):
     """
     Schema representing Course details along with its nested modules list.
     """
-    modules: List[ModuleRead] = []
+    modules: List[ModuleRead] = Field(default_factory=list)
 

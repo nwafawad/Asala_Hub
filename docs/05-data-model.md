@@ -133,6 +133,7 @@ erDiagram
 | `module` | `models/module.py` | Assignment modules and graded quizzes populate the matching `assignment` row through `crud/modules.py`. |
 | `assignment` | `models/assignment.py` | Uses the module UUID for mirrored work. The due date is optional. REST-only assignments are supported. |
 | `submission` | `models/assignment.py` | Unique student and assignment pair. Stores version, content, files, grade, feedback, conflicting payload and resolution metadata. |
+| `backup_status` | `models/backup.py` | Single external backup receipt with naive UTC completion time, success and byte count. No backup data. |
 | `transactionlog` | `models/transaction.py` | Durable receipt keyed by transaction UUID with actor, action, normalized payload, unique sequence and applied submission version. Campus `synced_at` records cloud confirmation. |
 | `refreshtoken` | `models/auth.py` | Raw tokens never stored; only SHA-256. Index on `(user_id, is_revoked)` for force-logout |
 | `adminauditevent` | `models/audit.py` | Action types: `password_reset`, `account_suspended`, `account_reactivated`, `force_logout`, `account_created`, `bulk_accounts_created`. `metadata_json` is a JSON string |

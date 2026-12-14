@@ -57,3 +57,14 @@ def test_get_course_404_not_found(client: TestClient, student_token_headers):
     response = client.get(f"/courses/{fake_uuid}", headers=student_token_headers)
     assert response.status_code == 404
     assert response.json()["detail"] == "Course not found"
+
+
+def test_openapi_resolves_course_modules(client):
+    response = client.get("/openapi.json")
+    assert response.status_code == 200
+    spec = response.json()
+    assert "/sync" in spec["paths"]
+    schemas = spec["components"]["schemas"]
+    modules = schemas["CourseReadWithModules"]["properties"]["modules"]
+    assert modules["items"]["$ref"] == "#/components/schemas/ModuleRead"
+    assert "ModuleRead" in schemas

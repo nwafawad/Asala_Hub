@@ -9,6 +9,8 @@ services:
     envVars:
       - key: ENVIRONMENT
         value: production
+      - key: BACKUP_STATUS_SOURCE
+        value: database
       - key: AUTO_SEED
         value: "true"
       - key: DATABASE_URL
