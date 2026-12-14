@@ -1,5 +1,5 @@
 import { pages, rememberSubmissions, submissionPages } from './hydrationReads';
-import { db, type CachedSubmission, type AsalaHubDatabase } from './db';
+import { db, type CachedSubmission, type AsalaHubDatabase, type TransactionLogItem } from './db';
 import { QUEUE_CHANGED, assertActive, openSubmission, protectSubmission } from './offline';
 import { mapCourseReadToCached, mapModuleReadToCached, mapSubmissionReadToCached } from './mappers';
 import type { CourseReadDTO, ModuleReadDTO, SubmissionReadDTO } from '@/types/api';
@@ -9,13 +9,17 @@ const requests = new WeakMap<AsalaHubDatabase, Promise<void>>();
 const lastRefresh = new WeakMap<AsalaHubDatabase, number>();
 
 // A grade can advance the revision without replacing the submitted work.
-function receiptFor(old: CachedSubmission | undefined, fresh: CachedSubmission) {
+function receiptFor(old: CachedSubmission | undefined, fresh: CachedSubmission, acknowledged?: number) {
   if (!old?.serverSeqNum || old.syncStatus !== 'synced' || fresh.syncStatus !== 'synced') return;
   // A same-revision read can include a server-side merge of this exact write.
   if (old.assignmentId !== fresh.assignmentId) return;
-  if (old.version !== undefined && old.version === fresh.version) return old.serverSeqNum;
+  if (acknowledged !== undefined && acknowledged === fresh.version) return old.serverSeqNum;
+  // If the very next revision is a grade, there was no intervening edit.
+  // A jump on the original receipt means the old text can predate a merge.
+  const gradedMerge = acknowledged !== undefined && acknowledged !== old.version &&
+    fresh.version === acknowledged + 1 && fresh.score != null;
   const toUTC = (stamp: string) => Date.parse(/(Z|[+-]\d\d:\d\d)$/i.test(stamp) ? stamp : stamp + 'Z');
-  if (old.content !== fresh.content ||
+  if ((!gradedMerge && old.content !== fresh.content) ||
       toUTC(old.submittedAt) !== toUTC(fresh.submittedAt)) return;
   const before = old.attachments ?? [];
   const after = fresh.attachments ?? [];
@@ -33,25 +37,29 @@ function receiptFor(old: CachedSubmission | undefined, fresh: CachedSubmission) 
 async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
   const startId = (await store.transactionLogs.orderBy('id').last())?.id ?? 0;
   const dirty = new Set<string>();
-  const staleGrades = new Set<string>();
-  const conflicts = new Set<string>();
+  const failures = new Map<string, Pick<TransactionLogItem, 'action' | 'errorMessage'> & { id: number }>();
   const replaceable = (existing: CachedSubmission, incoming: Pick<CachedSubmission, 'version' | 'syncStatus'>) => {
     if ((existing.version ?? 1) > (incoming.version ?? 1)) return false;
     if (existing.syncStatus === 'synced') return true;
     if (existing.syncStatus !== 'failed') return false;
-    if (!existing.pendingId || staleGrades.has(existing.pendingId)) return true;
-    // An admin resolution increments the version. Preserve the rejected
-    // encrypted payload for recovery and never overwrite a draft in progress.
-    return conflicts.has(existing.pendingId) && incoming.syncStatus === 'synced' &&
-      (incoming.version ?? 1) > (existing.version ?? 1);
+    if (!existing.pendingId) return true;
+    const failed = failures.get(existing.pendingId);
+    if (!failed) return false;
+    const grade = failed.action === 'GRADE_ASSIGNMENT';
+    if (grade && failed.errorMessage === 'stale_grade') return true;
+    // Wait for a newer resolved version before retiring conflicting answers
+    // or grades rejected while an administrator was reviewing that conflict.
+    return (grade || ['version_conflict', 'graded'].includes(failed.errorMessage ?? '')) &&
+      incoming.syncStatus === 'synced' && (incoming.version ?? 1) > (existing.version ?? 1);
   };
   const collect = async () => {
     await store.transactionLogs.where('status').anyOf(['pending', 'failed']).or('id').above(startId)
       .each(log => {
-        if (log.action === 'GRADE_ASSIGNMENT' && log.status === 'failed' && log.errorMessage === 'stale_grade') {
-          staleGrades.add(log.offlineId);
-        } else if (log.status === 'failed' && ['version_conflict', 'graded'].includes(log.errorMessage ?? '')) {
-          conflicts.add(log.offlineId);
+        // Only the failure linked to the current snapshot governs replacement.
+        // Older rejected attempts must not block a later resolution forever.
+        if (log.status === 'failed' && log.entityType.toLowerCase() === 'submission' &&
+            log.ownerId === store.ownerId && log.id && log.id <= startId) {
+          failures.set(log.offlineId, { id: log.id, action: log.action, errorMessage: log.errorMessage });
         } else {
           dirty.add(log.entityId);
         }
@@ -77,7 +85,7 @@ async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
     const old = row && await openSubmission(row);
     const encrypted = await protectSubmission({ ...fresh, draftHistory: old?.draftHistory,
       deviceConflictDrafts: old?.deviceConflictDrafts,
-      serverSeqNum: receiptFor(old, fresh) });
+      serverSeqNum: receiptFor(old, fresh, row?.version) });
     rows.push({ row: encrypted, dto });
   }
   assertActive(store);
@@ -105,9 +113,12 @@ async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
     for (const { row, dto } of rows) {
       const old = await store.cachedSubmissions.get(row.id);
       if (dirty.has(row.id) || (old && !replaceable(old, row))) continue;
-      if (old?.pendingId && conflicts.has(old.pendingId)) {
-        await store.transactionLogs.where('offlineId').equals(old.pendingId)
-          .filter(log => log.status === 'failed').modify({ status: 'superseded' });
+      const failure = old?.pendingId && failures.get(old.pendingId);
+      if (failure) {
+        await store.transactionLogs.where('entityId').equals(row.id)
+          .filter(log => log.status === 'failed' && log.ownerId === store.ownerId &&
+            log.action === failure.action && (log.id ?? 0) <= failure.id)
+          .modify({ status: 'superseded' });
         queueChanged = true;
       }
       await store.cachedSubmissions.put(row);

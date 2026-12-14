@@ -37,8 +37,15 @@ export async function protectSubmission(sub: CachedSubmission): Promise<CachedSu
 
 export async function openSubmission(row: CachedSubmission): Promise<CachedSubmission> {
   const snapshot = await unseal<CachedSubmission>(row.content);
+  // A receipt can confirm a newer merged answer without returning its text.
+  // Until hydration replaces the sealed pending copy, keep its reviewed base
+  // on further edits. The outer row still carries the acknowledged revision.
+  const base = snapshot.version ?? 0;
+  const awaitingMerge = row.syncStatus === 'synced' && snapshot.syncStatus === 'pending' &&
+    (row.version ?? 0) > base + 1;
   return { ...snapshot, syncStatus: row.syncStatus, pendingId: row.pendingId,
-    version: row.version, serverSeqNum: row.serverSeqNum, encryptedConflict: row.encryptedConflict };
+    version: awaitingMerge ? base : row.version, serverSeqNum: row.serverSeqNum,
+    encryptedConflict: row.encryptedConflict };
 }
 
 export async function openSubmissionForEditing(store: AsalaHubDatabase, row: CachedSubmission) {
@@ -58,6 +65,10 @@ export async function openSubmissionForEditing(store: AsalaHubDatabase, row: Cac
     }
   });
   return legacyAttempt && !confirmed ? { ...sub, version: 0 } : sub;
+}
+
+export function hasConfirmedGrade(sub: CachedSubmission): boolean {
+  return sub.syncStatus === 'synced' && sub.score != null;
 }
 
 export function canPrintReceipt(sub: CachedSubmission): boolean {

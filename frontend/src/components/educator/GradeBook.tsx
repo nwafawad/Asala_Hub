@@ -1,6 +1,6 @@
 'use client';
 
-import { readSubmissions, queueSubmission } from '@/lib/offline';
+import { hasConfirmedGrade, readSubmissions, queueSubmission } from '@/lib/offline';
 
 import React, { useState, useEffect } from 'react';
 import { db, CachedSubmission, TransactionLogItem } from '@/lib/db';
@@ -78,8 +78,8 @@ export const GradeBook: React.FC = () => {
           setIsLoading(false);
         }
 
-        // 2. Throttled & Parallel Background sync with server API if online
-        if (typeof window !== 'undefined' && navigator.onLine) {
+        // Storage notifications already reflect the latest local data. Hydrate only on entry.
+        if (triggerRefresh === 0 && navigator.onLine) {
           await rehydrateStorage();
           if (isMounted) {
             const updatedSubList = await readSubmissions();
@@ -110,7 +110,8 @@ export const GradeBook: React.FC = () => {
       const store = db;
       const row = await store.cachedSubmissions.get(submissionId);
       const sub = activeGraderSubmission;
-      if (!sub || !row || sub.id !== submissionId || sub.version !== row.version) {
+      if (!sub || !row || sub.id !== submissionId || sub.version !== row.version ||
+          sub.syncStatus !== row.syncStatus || sub.pendingId !== row.pendingId) {
         setActiveGraderSubmission(null);
         showToast(t.syncStatus.staleGrade, 'warning');
         await loadSubmissions();
@@ -154,7 +155,7 @@ export const GradeBook: React.FC = () => {
       await queueSubmission(store, updatedSub, logItem);
 
       showToast(
-        'Grade Saved Offline',
+        t.educator.gradeBook.awaitingSync,
         'success',
         t.educator?.gradeBook?.gradeSavedToast || 'Grade saved locally. Logged for server sync.'
       );
@@ -163,7 +164,7 @@ export const GradeBook: React.FC = () => {
       await loadSubmissions();
     } catch (err) {
       console.error('Error saving grade:', err);
-      showToast('Grading Error', 'error', 'Failed to save grade to local storage.');
+      showToast(t.syncStatus.saveFailed, 'error');
     }
   };
 
@@ -173,7 +174,7 @@ export const GradeBook: React.FC = () => {
         sub.studentName.toLowerCase().includes(searchQuery.toLowerCase()) ||
         sub.assignmentTitle.toLowerCase().includes(searchQuery.toLowerCase());
 
-      const isGraded = sub.gradeStatus === 'graded' || sub.score !== undefined;
+      const isGraded = hasConfirmedGrade(sub);
       if (statusFilter === 'pending' && isGraded) return false;
       if (statusFilter === 'graded' && !isGraded) return false;
 
@@ -182,7 +183,7 @@ export const GradeBook: React.FC = () => {
   }, [submissions, searchQuery, statusFilter]);
 
   const totalCount = submissions.length;
-  const gradedCount = submissions.filter(s => s.gradeStatus === 'graded' || s.score !== undefined).length;
+  const gradedCount = submissions.filter(hasConfirmedGrade).length;
   const pendingCount = totalCount - gradedCount;
 
   return (
@@ -195,8 +196,8 @@ export const GradeBook: React.FC = () => {
               {t.educator?.gradeBook?.title || 'Offline Grade Book & Submissions Grader'}
             </h2>
             <InfoTooltip
-              title="Educator Priority Active"
-              content="Your assigned grades take absolute priority during server synchronization and lock the submission once saved."
+              title={t.educator?.gradeBook?.title}
+              content={t.educator?.gradeBook?.precedenceBanner}
             />
           </div>
           <p className="text-xs text-muted-foreground">
@@ -239,8 +240,7 @@ export const GradeBook: React.FC = () => {
           <div className="p-4 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs flex items-center gap-3">
             <ShieldCheck className="w-5 h-5 shrink-0 text-amber-600 dark:text-amber-400" />
             <span className="font-medium leading-relaxed">
-              {t.educator?.gradeBook?.precedenceBanner ||
-                'Educator Priority Active: Your grades override student cached states upon central sync.'}
+              {t.educator?.gradeBook?.precedenceBanner}
             </span>
           </div>
 
@@ -390,7 +390,11 @@ export const GradeBook: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-border">
                 {filteredSubmissions.map(sub => {
-                  const isGraded = sub.score !== undefined;
+                  const isGraded = hasConfirmedGrade(sub);
+                  const status = sub.syncStatus === 'pending' ? t.educator?.gradeBook?.awaitingSync :
+                    sub.syncStatus === 'failed' && sub.pendingId ? t.educator?.gradeBook?.gradeRejected :
+                    sub.syncStatus === 'failed' ? t.educator?.gradeBook?.inConflict :
+                    t.educator?.gradeBook?.needsReview;
                   const hasAttachments = sub.attachments && sub.attachments.length > 0;
 
                   return (
@@ -425,18 +429,19 @@ export const GradeBook: React.FC = () => {
                       <td className="py-3.5 px-4 text-center">
                         {isGraded ? (
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                            Graded
+                            {t.educator?.gradeBook?.confirmed}
                           </span>
                         ) : (
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                            Needs Review
+                            {status}
                           </span>
                         )}
                       </td>
                       <td className="py-3.5 px-4 text-end">
                         <button
+                          disabled={sub.syncStatus === 'pending' || (sub.syncStatus === 'failed' && !sub.pendingId)}
                           onClick={() => setActiveGraderSubmission(sub)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <Eye className="w-3.5 h-3.5" />
                           <span>{t.educator?.gradeBook?.gradeAction || 'Inspect & Grade'}</span>

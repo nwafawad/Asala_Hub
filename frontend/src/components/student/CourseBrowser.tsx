@@ -47,7 +47,7 @@ export const CourseBrowser: React.FC<CourseBrowserProps> = ({ onOpenAssignment }
   const [activeModule, setActiveModule] = useState<CachedModule | null>(null);
   const [isViewerOpen, setIsViewerOpen] = useState<boolean>(false);
 
-  const loadCourses = useCallback(async () => {
+  const loadCourses = useCallback(async (localOnly = false) => {
     try {
       await seedInitialMockData();
 
@@ -67,7 +67,7 @@ export const CourseBrowser: React.FC<CourseBrowserProps> = ({ onOpenAssignment }
       setModulesMap(grouped);
       setLoading(false);
 
-      if (!isOfflineSession && token) {
+      if (!localOnly && !isOfflineSession && token) {
         await rehydrateStorage();
         setCourses(await db.cachedCourses.toArray());
         const updated: Record<string, CachedModule[]> = {};
@@ -92,7 +92,7 @@ export const CourseBrowser: React.FC<CourseBrowserProps> = ({ onOpenAssignment }
     loadCourses();
   }, [loadCourses]);
 
-  useStorageUpdateListener(loadCourses);
+  useStorageUpdateListener(useCallback(() => { void loadCourses(true); }, [loadCourses]));
 
 
 
