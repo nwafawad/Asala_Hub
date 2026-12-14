@@ -1,0 +1,53 @@
+name: Regression
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test-only
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      ASALA_TEST_POSTGRES_URL: postgresql://postgres:test-only@localhost:5432/postgres
+      DATABASE_URL: postgresql://postgres:test-only@localhost:5432/postgres
+      CAMPUS_MODE: "false"
+      PYTHONPATH: .:tests
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - run: |
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          test -x /usr/lib/postgresql/16/bin/initdb
+      - run: python -m pytest -q -rs
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm test
+      - run: npx tsc --noEmit --incremental false
+      - run: npm run lint
+      - run: npm run build
