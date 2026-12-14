@@ -5,6 +5,7 @@ import { Header } from '@/components/shell/Header';
 import { AdminSidebar } from './AdminSidebar';
 import { ToastContainer } from '@/components/ui/Toast';
 import { startViewTransition } from '@/lib/view-transition';
+import { useI18n } from '@/context/I18nContext';
 
 interface AdminShellProps {
   currentTab?: string;
@@ -14,6 +15,8 @@ interface AdminShellProps {
 
 export const AdminShell: React.FC<AdminShellProps> = ({ currentTab, children, onTabChange }) => {
   const [activeTab, setActiveTabState] = useState<string>(currentTab || 'adminDashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const { t, direction } = useI18n();
 
   const effectiveActiveTab = currentTab || activeTab;
 
@@ -28,7 +31,18 @@ export const AdminShell: React.FC<AdminShellProps> = ({ currentTab, children, on
     startViewTransition(() => {
       setActiveTabState(tab);
     });
+    setMobileMenuOpen(false);
   };
+
+  // Close the mobile drawer with Escape.
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileMenuOpen]);
 
   // Keyboard Shortcuts (Alt+1 .. Alt+2)
   useEffect(() => {
@@ -53,20 +67,33 @@ export const AdminShell: React.FC<AdminShellProps> = ({ currentTab, children, on
   }, []);
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex antialiased selection:bg-primary/20 selection:text-primary transition-colors">
+    <div dir={direction} className="min-h-screen bg-background text-foreground flex antialiased selection:bg-primary/20 selection:text-primary transition-colors">
       <a
         href="#admin-main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-primary focus:text-primary-foreground focus:rounded-xl focus:shadow-lg focus:outline-none"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:start-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-primary focus:text-primary-foreground focus:rounded-xl focus:shadow-lg focus:outline-none"
       >
-        Skip to main content
+        {t.ui.skipToContent}
       </a>
 
-      <AdminSidebar activeTab={effectiveActiveTab} setActiveTab={handleSetActiveTab} />
+      {mobileMenuOpen && (
+        <div
+          onClick={() => setMobileMenuOpen(false)}
+          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs md:hidden animate-in fade-in duration-200"
+          aria-hidden="true"
+        />
+      )}
+
+      <AdminSidebar
+        activeTab={effectiveActiveTab}
+        setActiveTab={handleSetActiveTab}
+        isOpen={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+      />
 
       <div className="flex-1 flex flex-col min-w-0">
-        <Header />
+        <Header onMenuToggle={() => setMobileMenuOpen(prev => !prev)} menuOpen={mobileMenuOpen} />
 
-        <main id="admin-main-content" className="flex-1 p-8 overflow-y-auto" tabIndex={-1}>
+        <main id="admin-main-content" className="flex-1 p-4 sm:p-6 md:p-8 overflow-y-auto" tabIndex={-1}>
           {children(effectiveActiveTab, handleSetActiveTab)}
         </main>
       </div>

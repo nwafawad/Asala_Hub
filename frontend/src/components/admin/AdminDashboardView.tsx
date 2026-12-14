@@ -5,6 +5,8 @@ import { AdminDashboardStats } from '@/types/admin';
 import { StatCard } from '@/components/ui/StatCard';
 import { SkeletonCard } from '@/components/ui/Skeletons';
 import { startViewTransition } from '@/lib/view-transition';
+import { useI18n } from '@/context/I18nContext';
+import { LoadErrorBanner } from '@/components/ui/LoadErrorBanner';
 import {
   Users,
   UserCheck,
@@ -24,14 +26,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = React.memo(
   const { getDashboardStats } = useAdminApi();
   const [stats, setStats] = useState<AdminDashboardStats | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<boolean>(false);
+  const { t } = useI18n();
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(false);
     try {
       const statsRes = await getDashboardStats();
       setStats(statsRes);
-    } catch (err) {
-      console.error('Error loading admin dashboard stats:', err);
+    } catch {
+      // Never show zeros as if they were real figures (F-03).
+      setStats(null);
+      setLoadError(true);
     } finally {
       setIsLoading(false);
     }
@@ -74,6 +81,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = React.memo(
         </button>
       </div>
 
+      {loadError && !isLoading && (
+        <LoadErrorBanner message={t.admin.statsFailed} onRetry={handleRefresh} />
+      )}
+
       {/* Live Counter Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
         {isLoading ? (
@@ -87,28 +98,28 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = React.memo(
           <>
             <StatCard
               title="Total Enrolled Students"
-              value={stats?.total_students || 0}
+              value={stats ? stats.total_students : '—'}
               subtitle="Active campus learners"
               icon={GraduationCap}
               trend={{ value: 'Students', isPositive: true }}
             />
             <StatCard
               title="Total Educators"
-              value={stats?.total_educators || 0}
+              value={stats ? stats.total_educators : '—'}
               subtitle="Assigned faculty & instructors"
               icon={Users}
               trend={{ value: 'Faculty', isPositive: true }}
             />
             <StatCard
               title="Active Accounts"
-              value={stats?.active_accounts || 0}
+              value={stats ? stats.active_accounts : '—'}
               subtitle="Full system access permitted"
               icon={UserCheck}
               trend={{ value: 'Active', isPositive: true }}
             />
             <StatCard
               title="Suspended Accounts"
-              value={stats?.suspended_accounts || 0}
+              value={stats ? stats.suspended_accounts : '—'}
               subtitle="Blocked from central sync"
               icon={UserX}
               trend={{
@@ -133,7 +144,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = React.memo(
         </div>
 
         <div className="flex flex-col gap-2.5">
-          {!stats?.recent_audit_events || stats.recent_audit_events.length === 0 ? (
+          {!stats ? (
+            <div className="p-6 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground">
+              {isLoading ? '…' : t.ui.loadFailed}
+            </div>
+          ) : stats.recent_audit_events.length === 0 ? (
             <div className="p-6 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground italic">
               No recent administrative actions recorded in the audit trail.
             </div>

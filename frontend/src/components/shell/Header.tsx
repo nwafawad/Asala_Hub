@@ -8,36 +8,21 @@ import { SyncIndicator } from './SyncIndicator';
 import { ReAuthModal } from '@/components/auth/ReAuthModal';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { startViewTransition } from '@/lib/view-transition';
-import { Search, Sun, Moon, Languages, LogOut, User, Menu } from 'lucide-react';
+import { Sun, Moon, Languages, LogOut, User, Menu } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 
 import { getInitials, isEducatorUser } from '@/lib/utils';
 
 interface HeaderProps {
   onMenuToggle?: () => void;
+  menuOpen?: boolean;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onMenuToggle }) => {
+export const Header: React.FC<HeaderProps> = ({ onMenuToggle, menuOpen }) => {
   const { t, toggleLanguage } = useI18n();
   const { user, isOfflineSession, logout } = useAuth();
   const { theme, setTheme } = useTheme();
-  const inputRef = React.useRef<HTMLInputElement>(null);
   const isEducator = isEducatorUser(user);
-
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.key === '/' &&
-        document.activeElement?.tagName !== 'INPUT' &&
-        document.activeElement?.tagName !== 'TEXTAREA'
-      ) {
-        e.preventDefault();
-        inputRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
 
   const handleToggleTheme = () => {
     startViewTransition(() => {
@@ -59,21 +44,13 @@ export const Header: React.FC<HeaderProps> = ({ onMenuToggle }) => {
             <button
               onClick={onMenuToggle}
               className="p-2 rounded-lg border border-border bg-background text-foreground hover:bg-muted md:hidden cursor-pointer shrink-0"
-              aria-label="Open menu drawer"
+              aria-label={menuOpen ? t.ui.closeMenu : t.ui.openMenu}
+              aria-expanded={menuOpen ?? false}
             >
               <Menu className="w-4 h-4" />
             </button>
           )}
-          <div className="relative w-full">
-            <Search className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-            <input
-              ref={inputRef}
-              type="text"
-              placeholder={t.searchPlaceholder}
-              aria-label={t.searchPlaceholder}
-              className="w-full h-9 ps-9 pe-3 rounded-lg border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
-            />
-          </div>
+          {/* The global search box was removed: it had no search behind it (F-15). */}
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">

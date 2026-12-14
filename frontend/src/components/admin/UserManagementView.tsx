@@ -5,6 +5,8 @@ import { AdminUserRead, UserRoleType } from '@/types/admin';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { SkeletonCard } from '@/components/ui/Skeletons';
 import { startViewTransition } from '@/lib/view-transition';
+import { useI18n } from '@/context/I18nContext';
+import { LoadErrorBanner } from '@/components/ui/LoadErrorBanner';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
   Users,
@@ -170,10 +172,12 @@ export const UserManagementView: React.FC = () => {
     setStatusFilter,
     users,
     isLoading,
+    loadError,
     fetchUsers,
     handleReactivate,
     handleForceLogout,
   } = useUserManagement();
+  const { t } = useI18n();
 
   const handleRoleTabChange = (role: UserRoleType) => {
     startViewTransition(() => {
@@ -217,7 +221,7 @@ export const UserManagementView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0 self-start md:self-center">
+        <div className="flex flex-wrap items-center gap-2.5 md:shrink-0 self-start md:self-center">
           <button
             onClick={() => setIsCreateModalOpen(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary hover:bg-accent-hover text-primary-foreground text-xs font-semibold transition-colors cursor-pointer shadow-xs"
@@ -322,6 +326,10 @@ export const UserManagementView: React.FC = () => {
           <div className="p-8 flex flex-col gap-4">
             <SkeletonCard />
             <SkeletonCard />
+          </div>
+        ) : loadError ? (
+          <div className="p-6">
+            <LoadErrorBanner message={t.admin.usersFailed} onRetry={fetchUsers} />
           </div>
         ) : users.length === 0 ? (
           <div className="p-12 text-center flex flex-col items-center justify-center gap-2">

@@ -102,6 +102,21 @@ export const SettingsView: React.FC = () => {
     }
   };
 
+  // Work that has not reached the server is lost when local data is cleared (F-10).
+  const [unsyncedCount, setUnsyncedCount] = useState<number>(0);
+  const openClearConfirm = async () => {
+    try {
+      const [pending, failed] = await Promise.all([
+        db.transactionLogs.where('status').equals('pending').count(),
+        db.transactionLogs.where('status').equals('failed').count(),
+      ]);
+      setUnsyncedCount(pending + failed);
+    } catch {
+      setUnsyncedCount(0);
+    }
+    setIsConfirmDeleteOpen(true);
+  };
+
   const handleDeleteLocalData = async () => {
     try {
       const account = db;
@@ -432,7 +447,7 @@ export const SettingsView: React.FC = () => {
                 </p>
               </div>
               <button
-                onClick={() => setIsConfirmDeleteOpen(true)}
+                onClick={openClearConfirm}
                 className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-destructive text-destructive-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs self-start"
               >
                 <Trash2 className="w-4 h-4" />
@@ -457,19 +472,32 @@ export const SettingsView: React.FC = () => {
       {/* Confirmation Modal for Delete Local Data */}
       {isConfirmDeleteOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="max-w-md w-full p-6 rounded-2xl bg-card border border-border shadow-2xl flex flex-col gap-4">
-            <h3 className="text-lg font-bold font-heading text-foreground">
-              Confirm Clearing Local Storage?
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="clear-data-title"
+            aria-describedby="clear-data-body"
+            onKeyDown={e => { if (e.key === 'Escape') setIsConfirmDeleteOpen(false); }}
+            className="max-w-md w-full p-6 rounded-2xl bg-card border border-border shadow-2xl flex flex-col gap-4"
+          >
+            <h3 id="clear-data-title" className="text-lg font-bold font-heading text-foreground">
+              {t.ui.clearData.title}
             </h3>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              This will remove saved offline modules and personal notes stored on this browser device.
+            <p id="clear-data-body" className="text-xs text-muted-foreground leading-relaxed">
+              {t.ui.clearData.body}
             </p>
-            <div className="flex items-center justify-end gap-3 pt-2">
+            {unsyncedCount > 0 && (
+              <p role="alert" className="p-3 rounded-xl bg-destructive/10 border border-destructive/30 text-xs font-semibold text-destructive leading-relaxed">
+                {t.ui.clearData.pendingWarning.replace('{count}', String(unsyncedCount))}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
               <button
+                autoFocus
                 onClick={() => setIsConfirmDeleteOpen(false)}
                 className="px-4 py-2 rounded-xl border border-border bg-muted text-xs font-semibold text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
               >
-                Cancel
+                {t.ui.clearData.cancel}
               </button>
               <button
                 onClick={async () => {
@@ -478,7 +506,7 @@ export const SettingsView: React.FC = () => {
                 }}
                 className="px-4 py-2 rounded-xl bg-destructive text-destructive-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
               >
-                Confirm Clear & Sign Out
+                {unsyncedCount > 0 ? t.ui.clearData.confirmPending : t.ui.clearData.confirm}
               </button>
             </div>
           </div>
