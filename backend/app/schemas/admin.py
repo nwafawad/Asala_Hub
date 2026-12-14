@@ -14,6 +14,7 @@ class ConflictResolutionRequest(BaseModel):
     """
     Schema for resolving an unresolved submission conflict.
     """
+    conflict_transaction_id: Optional[uuid.UUID] = None
     strategy: Literal["keep_server", "accept_client", "manual_merge"] = Field(
         ...,
         description="Resolution strategy: keep_server, accept_client, or manual_merge"
@@ -46,6 +47,7 @@ class ConflictSubmissionRead(BaseModel):
     sync_status: SyncStatus
     grade: Optional[float] = None
     version: int
+    conflict_transaction_id: Optional[uuid.UUID] = None
     conflict_payload: Optional[dict] = None
     resolution_status: Optional[str] = None
     resolved_by: Optional[uuid.UUID] = None

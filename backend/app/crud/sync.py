@@ -12,7 +12,7 @@ from typing import Iterable, List, Dict
 from sqlmodel import Session, select, func, col
 
 from app.models.transaction import TransactionLog
-from app.models.assignment import Submission
+from app.models.assignment import Submission, SubmissionConflict
 from app.models.course import Course
 from app.models.module import Module
 
@@ -56,6 +56,16 @@ def get_active_module_ids(
         .where(col(Module.id).in_(ids), col(Course.is_deleted) == False)  # noqa: E712
     ).all())
     return {module_id: module_id in active for module_id in ids}
+
+
+def get_conflict_receipts(
+    session: Session, transaction_ids: List[uuid.UUID]
+) -> Dict[uuid.UUID, SubmissionConflict]:
+    """Check all transaction IDs, including attempts to reuse one for another entity."""
+    rows = session.exec(
+        select(SubmissionConflict).where(col(SubmissionConflict.id).in_(transaction_ids))
+    ).all()
+    return {row.id: row for row in rows}
 
 
 def get_submissions_by_ids(

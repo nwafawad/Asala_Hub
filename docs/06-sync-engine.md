@@ -35,7 +35,7 @@ sequenceDiagram
 
 ## Local storage and account changes
 
-`frontend/src/lib/db.ts` defines Dexie version 8. `AsalaHubDB` holds identity and session records. Each authenticated account has its own `AsalaHubDB:<user UUID>` with independent coursework, queues, grades and retry history. The guest store cannot enqueue. Switching accounts aborts outstanding requests, closes the previous store and remounts the sync provider. Logout retains the author's data for the next login.
+`frontend/src/lib/db.ts` defines Dexie version 9. The upgrade treats ambiguous unconfirmed version 1 drafts in an owned v8 account as first drafts, preserving their encrypted work, confirmed rows and existing queue entries. `AsalaHubDB` holds identity and session records. Each authenticated account has its own `AsalaHubDB:<user UUID>` with independent coursework, queues, grades and retry history. The guest store cannot enqueue. Switching accounts aborts outstanding requests, closes the previous store and remounts the sync provider. Logout retains the author's data for the next login.
 
 **Upgrade precaution.** Old shared v7 work has no reliable owner. The upgrade leaves these rows in the original database. They are excluded from all account queues, exports and automatic uploads. Before upgrading shared devices, reconcile existing work with its verified authors. Preserve the old storage until that review is complete.
 
@@ -60,7 +60,9 @@ sequenceDiagram
 
 ## Wire contract (`backend/app/schemas/sync.py`)
 
-The matching client types live in `frontend/src/types/api.ts`. Send JSON to `POST /sync` with a bearer token. `actor_id` must match the authenticated user when present. Legacy clients can omit it. The envelope permits up to 50 transactions. The server accepts versions 1 and 2. Omitted versions default to 1. `normalize_payload` maps legacy `score`, `body` and `ver`, strips a v1 `assign-` prefix and fills a missing v1 submission version.
+For a **v3 student answer**, send version 0 only when creating a new submission. If another device created it first, even version 1 on the server requires review. An edit uses its positive reviewed version and waits for its parent submission if missing. A receipt supplies the server version for the next edit. When a student corrects a failed v1 or v2 first attempt with no confirmation or conflict history, the new submission uses version 0. Retrying the original transaction keeps its original payload and ID. If a legacy edit has lost its receipt, version 0 can prompt conflict review.
+
+The matching client types live in `frontend/src/types/api.ts`. Send JSON to `POST /sync` with a bearer token. `actor_id` must match the authenticated user when present. Legacy clients can omit it. The envelope permits up to 50 transactions. The server accepts versions 1 through 3. Omitted versions default to 1. `normalize_payload` maps legacy `score`, `body` and `ver`, strips a v1 `assign-` prefix and fills a missing v1 or v2 answer version with 1. Queued v1/v2 work keeps the legacy meaning of version 1, which cannot distinguish a first draft from a reviewed edit. Update the receiving server before upgrading clients.
 
 ```json
 {
@@ -71,10 +73,10 @@ The matching client types live in `frontend/src/types/api.ts`. Send JSON to `POS
     "entity_id": "98637972-cebd-8ea7-8854-09a35ddd68e5",
     "action": "CREATE_SUBMISSION",
     "client_timestamp": "2026-12-14T08:00:00Z",
-    "schema_version": 2,
+    "schema_version": 3,
     "payload": {
       "assignment_id": "2a70e655-5565-4fed-9ea5-a3543386affc",
-      "version": 1,
+      "version": 0,
       "content": "My essay",
       "attachments": []
     }
@@ -107,7 +109,7 @@ A student may attach up to 20 files totalling 10 MiB before encoding. Each entry
 1. Check the actor is active. Process courses before modules and assignments, then other entities. Sort by entity ID within a priority and preserve the input order for the same target.
 2. On PostgreSQL, acquire transaction-scoped advisory locks in key order for the transaction IDs. Look up durable receipts. Replay requires the same actor, entity, action and normalized payload. Reuse with different data fails.
 3. Fetch individual `nextval` values using `generate_series`. The unique constraint protects stored sequences. Gaps are normal. Allocation order can differ from commit order, so this number alone is unsafe as a delta cursor.
-4. Use a savepoint per item. Check ownership, lock the current submission using `FOR UPDATE` and re-read its fields. A missing parent or grade target is retryable and writes no receipt.
+4. Use a savepoint per item. The shared submission service in `backend/app/services/submission_service.py` checks ownership, locks the current submission using `FOR UPDATE` and re-reads its fields. For an absent row PostgreSQL serializes first writes to the same student and assignment pair with an advisory lock, then checks for the row again. A missing parent or grade target is retryable and writes no receipt.
 5. Commit even when all results are conflicts. Only return receipts after commit. A lost response can be retried with the same ID.
 
 ## Entity coverage
@@ -125,9 +127,9 @@ Activity and roster records have no separate cross-device read model yet. Unknow
 
 ### Conflict policy
 
-A grade applies only to the version reviewed. A stale grade returns `stale_grade`. Once graded, student changes cannot replace the text or delete the row (BR-4). A stale ungraded submission uses a two-text heuristic (BR-6). It keeps matching or extended text and combines distinct lines. Different single-line answers, incompatible keyed lines or differing stale attachment lists require review. The heuristic has no common ancestor.
+Both REST and sync lock the course and assignment before the submission, verify ownership and active status, then advance the revision on each accepted grade, including feedback corrections. A grade applies only to the version reviewed. A stale grade returns `stale_grade`. Once graded, student changes cannot replace the text or delete the row (BR-4). A stale ungraded submission uses a two-text heuristic (BR-6). It keeps matching text or extensions on complete line boundaries and combines distinct lines. For example, 10 and 100 are different answers. Different single-line answers, incompatible keyed lines or differing stale attachment lists require review. The heuristic has no common ancestor.
 
-Conflicts preserve the server submission and the incoming `conflict_payload`, clear old resolution metadata and return `server_content`, `submission_version` and a machine-readable code. The client stores the server copy encrypted and notifies only the affected workspace. Choosing draft text requires a new submission. Admin resolution can use the retained client copy. The next poll applies a newer resolved version and keeps the rejected encrypted change in the local archive. The progress tracker prints receipts only for confirmed submissions with a real server sequence. Course and module edits use server processing order. Client clocks do not decide conflicts.
+Conflicts preserve the server submission and the incoming `conflict_payload`, clear old resolution metadata and return `server_content`, `submission_version` and a machine-readable code. The client stores the server copy encrypted and notifies only the affected workspace. Choosing draft text requires a new submission. Each state-changing rejection stores the candidate and original response in `submissionconflict`, separately from the accepted campus stream. Identical retries replay that response even after resolution. Admins read the current `conflict_transaction_id` from `GET /admin/conflicts` and echo it in `POST /admin/conflicts/{submission_id}/resolve`. A stale or missing identity for a new candidate returns 409. An older conflict without an identity can still be resolved without one. Earlier candidates remain in the database. The next poll applies a newer resolved version and keeps the rejected encrypted change in the local archive. The progress tracker prints receipts only for confirmed submissions with a real server sequence. The sequence survives a same-revision text merge or a grade-only update when the original answer, files and submission time still match. Course and module edits use server processing order. Client clocks do not decide conflicts.
 
 ## Refresh and grades
 

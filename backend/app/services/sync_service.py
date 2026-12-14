@@ -16,83 +16,24 @@ from sqlalchemy.exc import DataError, IntegrityError
 from sqlmodel import Session
 
 from app.core.config import settings
-from app.core.exceptions import DomainException, PermissionDeniedError
+from app.core.exceptions import DomainException, PermissionDeniedError, MutationRejected as Rejection
 from app.services import curriculum_service
 from app.schemas.courses import CourseCreate, CourseUpdate
-from app.crud.assignments import get_user_submission_for_assignment
+from app.services.submission_service import apply_submission, merge_submission_content
 from app.models.base import get_naive_utc_now
 from app.models.user import User, UserRole, AccountStatus
-from app.models import Assignment, Course, Module
+from app.models import Course, Module
 from app.models.transaction import TransactionLog
-from app.models.assignment import Submission, SyncStatus
+from app.models.assignment import SubmissionConflict
 from app.schemas.sync import (
     SyncBatchRequest, SyncTransactionIn,
     SyncBatchResponse,
     SyncTransactionResult,
-    SubmissionContentPayload,
-    GradePayload,
     _coerce_uuid,
     CURRENT_SCHEMA_VERSION,
     MIN_SUPPORTED_SCHEMA_VERSION,
 )
 import app.crud.sync as crud_sync
-
-
-def merge_submission_content(server_text: str, client_text: str) -> tuple[bool, str]:
-    """
-    BR-6 line-based merge heuristic.
-    
-    Attempts to merge non-overlapping text changes between server_text and client_text.
-    
-    Returns:
-        (bool, str): (True, merged_text) if clean non-conflicting merge,
-                     (False, "") if an overlapping conflicting line edit is detected.
-    """
-    if server_text == client_text:
-        return True, server_text
-
-    if not server_text:
-        return True, client_text
-    if not client_text:
-        return True, server_text
-
-    # Extension / Append shortcut checks
-    if client_text.startswith(server_text):
-        return True, client_text
-    if server_text.startswith(client_text):
-        return True, server_text
-
-    server_lines = [line.strip() for line in server_text.splitlines() if line.strip()]
-    client_lines = [line.strip() for line in client_text.splitlines() if line.strip()]
-
-    # Single line edit check: if both are 1 line and differ -> conflicting choice (e.g. Option A vs Option B)
-    if len(server_lines) == 1 and len(client_lines) == 1 and server_lines[0] != client_lines[0]:
-        return False, ""
-
-    # Check key prefixes if present (e.g. "Answer: Option A" vs "Answer: Option B")
-    for s_line in server_lines:
-        for c_line in client_lines:
-            if s_line != c_line:
-                s_key = s_line.split(":")[0].strip() if ":" in s_line else None
-                c_key = c_line.split(":")[0].strip() if ":" in c_line else None
-                if s_key and c_key and s_key == c_key:
-                    return False, ""
-
-    # Non-overlapping line addition merge: preserve order
-    merged_lines = []
-    seen = set()
-
-    for line in server_lines:
-        if line not in seen:
-            merged_lines.append(line)
-            seen.add(line)
-
-    for line in client_lines:
-        if line not in seen:
-            merged_lines.append(line)
-            seen.add(line)
-
-    return True, "\n".join(merged_lines) + "\n"
 
 
 def _to_naive_utc(dt: datetime | None, fallback: datetime) -> datetime:
@@ -125,16 +66,11 @@ def normalize_payload(payload: dict, schema_version: int, entity_type: str) -> d
                 data[new] = data.pop(old)
         if schema_version == 1 and "assignment_id" in data:
             data["assignment_id"] = str(data["assignment_id"]).removeprefix("assign-")
+        # Older clients use version 1 both for first writes and for reviewed edits.
+        if schema_version < 3 and "assignment_id" in data and "grade" not in data:
             if data.get("version") is None:
                 data["version"] = 1
     return data
-
-
-class Rejection(DomainException):
-    def __init__(self, message: str, code: str = "invalid", retryable: bool = False):
-        super().__init__(message)
-        self.code = code
-        self.retryable = retryable
 
 
 def _course(session: Session, actor: User, course_id: uuid.UUID) -> Course:
@@ -168,82 +104,6 @@ def _author(session: Session, actor: User, tx: SyncTransactionIn, data: dict) ->
     curriculum_service.sync_module(session, module, tx.entity_id, course_id, tx.entity_type, data)
 
 
-def _submission(session: Session, actor: User, tx: SyncTransactionIn, data: dict,
-                client_time: datetime) -> tuple[Submission, str | None]:
-    # Re-read after acquiring the row lock. A grade submitted while this request
-    # waited must participate in the decision even if the session cached the row.
-    sub = session.get(Submission, tx.entity_id, with_for_update=True, populate_existing=True)
-    if tx.action.upper() == "GRADE_ASSIGNMENT" or "grade" in data:
-        if actor.role != UserRole.educator:
-            raise Rejection("Unauthorized: Only educators can grade (BR-4)", "forbidden")
-        grade = GradePayload.model_validate(data)
-        if not sub or sub.is_deleted:
-            raise Rejection("Missing submission", "missing_submission", True)
-        _course(session, actor, sub.assignment.course_id)
-        reviewed_version = 1 if grade.version is None and tx.schema_version == 1 else grade.version
-        if reviewed_version != sub.version:
-            raise Rejection("Review the current submission before grading", "stale_grade")
-        if sub.sync_status == SyncStatus.conflict:
-            raise Rejection("Resolve submission conflict before grading", "unresolved")
-        sub.grade = grade.grade
-        sub.feedback = grade.feedback
-        sub.sync_status = SyncStatus.synced
-        return sub, None
-
-    if actor.role != UserRole.student or (sub and sub.student_id != actor.id):
-        raise Rejection("Unauthorized submission mutation", "forbidden")
-    if tx.action.upper() == "DELETE":
-        if not sub:
-            raise Rejection("Missing submission", "missing_submission", True)
-        if sub.grade is not None:
-            raise Rejection("Cannot delete a graded submission (BR-4)", "graded")
-        sub.is_deleted = True
-        return sub, None
-
-    incoming = SubmissionContentPayload.model_validate(data)
-    assignment = session.get(Assignment, incoming.assignment_id)
-    if not assignment or assignment.course.is_deleted:
-        raise Rejection("Missing assignment", "missing_parent", True)
-    files = [f.model_dump() for f in incoming.attachments]
-    if not sub:
-        # Preserve pre-existing arbitrary REST IDs, but never overwrite a second
-        # submission with a different ID for the same student and assignment.
-        if get_user_submission_for_assignment(session, incoming.assignment_id, actor.id):
-            raise Rejection("Submission identity changed. Refresh the assignment.", "identity")
-        sub = Submission(id=tx.entity_id, assignment_id=incoming.assignment_id, student_id=actor.id,
-                         submitted_at=client_time, content=incoming.content, attachments=files,
-                         sync_status=SyncStatus.synced, version=1)
-        session.add(sub)
-        return sub, None
-    if sub.is_deleted or sub.assignment_id != incoming.assignment_id:
-        raise Rejection("Invalid submission target", "identity")
-
-    content = incoming.content
-    conflict = None
-    if sub.grade is not None:
-        conflict = "graded"
-    elif incoming.version < sub.version:
-        merged, content = merge_submission_content(sub.content, content)
-        if not merged or ("attachments" in data and files != (sub.attachments or [])):
-            conflict = "version_conflict"
-    elif tx.schema_version >= 2 and incoming.version > sub.version:
-        raise Rejection("Invalid base version", "invalid_version")
-
-    if conflict:
-        sub.sync_status = SyncStatus.conflict
-        sub.conflict_payload = data
-        sub.resolution_status = sub.resolved_by = sub.resolved_at = sub.resolution_note = None
-        return sub, conflict
-
-    sub.content = content
-    if "attachments" in data:
-        sub.attachments = files
-    sub.version += 1
-    sub.submitted_at = client_time
-    sub.sync_status = SyncStatus.synced
-    sub.conflict_payload = None
-    return sub, None
-
 def _accepted(log: TransactionLog) -> SyncTransactionResult:
     files = log.payload.get("attachments", []) if log.entity_type == "submission" else []
     return SyncTransactionResult(
@@ -276,15 +136,21 @@ def _activity_modules(session: Session, actor: User, transactions: list[SyncTran
 
 
 def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
-           existing: TransactionLog | None,
+           existing: TransactionLog | SubmissionConflict | None,
            active_modules: dict[uuid.UUID, bool] | None = None) -> SyncTransactionResult:
     if not MIN_SUPPORTED_SCHEMA_VERSION <= tx.schema_version <= CURRENT_SCHEMA_VERSION:
         return SyncTransactionResult(transaction_id=tx.transaction_id, status="unsupported_schema_version",
                                      code="upgrade", error="Unsupported schema version")
     data = normalize_payload(tx.payload, tx.schema_version, tx.entity_type)
-    if existing:
-        if (existing.user_id, existing.entity_type, existing.entity_id, existing.action,
+    if isinstance(existing, SubmissionConflict):
+        if (existing.user_id, "submission", existing.submission_id, existing.action,
                 existing.payload) != (actor.id, tx.entity_type, tx.entity_id, tx.action, data):
+            raise Rejection("Transaction ID reused for a different mutation", "identity")
+        return SyncTransactionResult.model_validate(existing.result)
+    if existing:
+        previous = normalize_payload(existing.payload, existing.schema_version, existing.entity_type)
+        if (existing.user_id, existing.entity_type, existing.entity_id, existing.action,
+                previous) != (actor.id, tx.entity_type, tx.entity_id, tx.action, data):
             raise Rejection("Transaction ID reused for a different mutation", "identity")
         return _accepted(existing)
 
@@ -292,14 +158,22 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
     client_time = _to_naive_utc(tx.client_timestamp, now)
     version = None
     if tx.entity_type == "submission":
-        sub, conflict = _submission(session, actor, tx, data, client_time)
+        sub, conflict = apply_submission(session, actor, tx, data, client_time)
         if conflict:
-            return SyncTransactionResult(
+            result = SyncTransactionResult(
                 transaction_id=tx.transaction_id, status="rejected", code=conflict,
                 error=("BR-6 Version Conflict" if conflict == "version_conflict"
                        else "Cannot modify an already graded submission (BR-4)"),
                 server_content=sub.content, submission_version=sub.version,
             )
+            # The rejection mutates conflict state. Replay its exact response
+            # without reopening a resolved case or forwarding it as accepted.
+            session.add(SubmissionConflict(
+                id=tx.transaction_id, user_id=actor.id, submission_id=sub.id,
+                action=tx.action, payload=data, result=result.model_dump(mode="json"),
+            ))
+            session.flush()
+            return result
         version = sub.version
     elif _is_activity(tx):
         if actor.role != UserRole.student:
@@ -354,7 +228,10 @@ def process_sync_batch(session: Session, user_id: uuid.UUID, batch: SyncBatchReq
         if not session.connection().connection.driver_connection.in_transaction:
             session.connection().exec_driver_sql("BEGIN")
     repeats = Counter(ids)
-    existing = crud_sync.get_transaction_logs_by_ids(session, ids)
+    existing: dict[uuid.UUID, TransactionLog | SubmissionConflict] = {
+        **crud_sync.get_transaction_logs_by_ids(session, ids),
+        **crud_sync.get_conflict_receipts(session, ids),
+    }
     active_modules = _activity_modules(session, actor, transactions, existing)
     sequences = ServerSequenceGenerator(session, len(transactions))
     results = []
@@ -363,8 +240,11 @@ def process_sync_batch(session: Session, user_id: uuid.UUID, batch: SyncBatchReq
             with session.begin_nested():
                 result = _apply(session, actor, tx, sequences.next(), existing.get(tx.transaction_id),
                                 active_modules)
-            if result.status == "accepted" and repeats[tx.transaction_id] > 1 and tx.transaction_id not in existing:
-                existing[tx.transaction_id] = session.get(TransactionLog, tx.transaction_id)
+            if repeats[tx.transaction_id] > 1 and tx.transaction_id not in existing:
+                if result.status == "accepted":
+                    existing[tx.transaction_id] = session.get(TransactionLog, tx.transaction_id)
+                elif result.server_content is not None:
+                    existing[tx.transaction_id] = session.get(SubmissionConflict, tx.transaction_id)
         except DomainException as exc:
             result = SyncTransactionResult(transaction_id=tx.transaction_id, status="rejected",
                                            code=getattr(exc, "code", "invalid"), error=exc.message,

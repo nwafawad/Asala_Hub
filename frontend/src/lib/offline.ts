@@ -41,6 +41,25 @@ export async function openSubmission(row: CachedSubmission): Promise<CachedSubmi
     version: row.version, serverSeqNum: row.serverSeqNum, encryptedConflict: row.encryptedConflict };
 }
 
+export async function openSubmissionForEditing(store: AsalaHubDatabase, row: CachedSubmission) {
+  const sub = await openSubmission(row);
+  if (sub.syncStatus !== 'failed' || sub.version !== 1 || !sub.pendingId ||
+      sub.serverSeqNum || sub.encryptedConflict) return sub;
+
+  // A v8 first attempt can fail before or after upgrade. Only choose a base
+  // for a new edit here. Retrying the old log must send its original payload.
+  let legacyAttempt = false;
+  let confirmed = false;
+  await store.transactionLogs.where('entityId').equals(sub.id).each(log => {
+    if (log.ownerId !== store.ownerId || log.action !== 'CREATE_SUBMISSION') return;
+    if (log.status === 'synced' && log.serverSeqNum) confirmed = true;
+    if (log.offlineId === sub.pendingId && log.status === 'failed' && (log.schemaVersion ?? 2) < 3) {
+      legacyAttempt = true;
+    }
+  });
+  return legacyAttempt && !confirmed ? { ...sub, version: 0 } : sub;
+}
+
 export function canPrintReceipt(sub: CachedSubmission): boolean {
   return sub.syncStatus === 'synced' && Number.isSafeInteger(sub.serverSeqNum) && (sub.serverSeqNum ?? 0) > 0;
 }
@@ -104,7 +123,7 @@ export async function queueSubmission(store: AsalaHubDatabase, sub: CachedSubmis
   const item: TransactionLogItem = grade ?? {
     offlineId: generateUUID(), action: 'CREATE_SUBMISSION', entityType: 'submission',
     entityId: sub.id, timestamp: sub.submittedAt, status: 'pending',
-    payload: { assignment_id: sub.assignmentId, content: sub.content, version: sub.version ?? 1,
+    payload: { assignment_id: sub.assignmentId, content: sub.content, version: sub.version ?? 0,
       attachments: await encodeFiles(sub.attachments ?? []) },
   };
   const row = await protectSubmission({ ...sub, syncStatus: 'pending', pendingId: item.offlineId });

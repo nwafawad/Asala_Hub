@@ -155,7 +155,7 @@ For offline lesson rendering, quizzes, cached audio and completion logs, start w
 
 ## Local database (Dexie)
 
-`src/lib/db.ts` declares `AsalaHubDatabase` version 8. `identities` opens the shared identity store and `db` points at the active user’s store. Capture the current store before asynchronous work. See the [schema](05-data-model.md#client-indexeddb-dexie).
+`src/lib/db.ts` declares `AsalaHubDatabase` version 9. `identities` opens the shared identity store and `db` points at the active user’s store. Capture the current store before asynchronous work. See the [schema](05-data-model.md#client-indexeddb-dexie).
 
 - Bump the Dexie version and **repeat every store definition** when you change indexes; never edit an old version block.
 - Primary keys are client UUIDs (`lib/uuid.ts`) except `transactionLogs`, which uses an auto-increment `id` plus a UUID `offlineId` that becomes the server `transaction_id`.

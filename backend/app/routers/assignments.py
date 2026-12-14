@@ -14,7 +14,7 @@ from fastapi.responses import StreamingResponse
 from sqlmodel import Session
 
 from app.core.database import get_session
-from app.core.exceptions import ResourceNotFoundError, PermissionDeniedError, ResourceConflictError
+from app.core.exceptions import ResourceNotFoundError, PermissionDeniedError
 from app.models.base import get_naive_utc_now
 from app.models import User, Course, Assignment, Submission, UserRole
 from app.core.dependencies import (
@@ -33,6 +33,7 @@ from app.schemas.assignments import (
 )
 import app.crud.assignments as crud_assignments
 from app.crud import submission_reads
+from app.services import submission_service
 
 router = APIRouter(tags=["assignments"])
 
@@ -138,17 +139,12 @@ def grade_submission(
     Dedicated grading endpoint for assigning or updating a grade on a student submission.
     Requires Educator role and ownership of the parent course.
     """
-    submission = crud_assignments.get_submission_by_id_and_assignment(
-        session, submission_id, assignment_id, load_assignment_course=True
+    submission = submission_service.grade_submission(
+        session, current_user, submission_id, grade_in, assignment_id=assignment_id
     )
-    if not submission:
-        raise ResourceNotFoundError("Submission", submission_id)
-    if submission.assignment.course.educator_id != current_user.id:
-        raise PermissionDeniedError("You do not have permission to grade submissions in this course")
-
-    if submission.version != grade_in.version or submission.sync_status.value == "conflict":
-        raise ResourceConflictError("Review the current submission and resolve any conflict before grading")
-    return crud_assignments.update_submission_grade(session, submission, grade_in)
+    session.commit()
+    session.refresh(submission)
+    return submission
 
 
 @router.get("/assignments/my-submissions", response_model=List[SubmissionRead])

@@ -69,6 +69,7 @@ class Submission(TimestampModel, SoftDeleteMixin, table=True):
     grade: Optional[float] = Field(default=None, nullable=True)
     attachments: Optional[list[dict]] = Field(default=None, sa_column=Column(JSON))
     feedback: Optional[str] = None
+    conflict_transaction_id: Optional[uuid.UUID] = None
     conflict_payload: Optional[dict] = Field(default=None, sa_column=Column(JSON))
     resolution_status: Optional[str] = Field(default=None, nullable=True, index=True)
     resolved_by: Optional[uuid.UUID] = Field(default=None, foreign_key="user.id", nullable=True)
@@ -83,3 +84,12 @@ class Submission(TimestampModel, SoftDeleteMixin, table=True):
         sa_relationship_kwargs={"primaryjoin": "Submission.student_id == User.id"}
     )
 
+
+class SubmissionConflict(TimestampModel, table=True):
+    """Immutable candidate and original response, keyed by the rejected transaction."""
+
+    user_id: uuid.UUID = Field(foreign_key="user.id")
+    submission_id: uuid.UUID = Field(foreign_key="submission.id", index=True)
+    action: str
+    payload: dict = Field(sa_column=Column(JSON, nullable=False))
+    result: dict = Field(sa_column=Column(JSON, nullable=False))

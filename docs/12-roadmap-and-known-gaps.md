@@ -34,6 +34,8 @@ flowchart LR
 
 ## Sync and data integrity (G)
 
+Sync v3 distinguishes initial submissions from edits, records rejected candidates and advances reviewed grade revisions. Older queued work retains its original semantics. Upgrade receivers before sending v3 entries. A campus admin decision still has no outbound transaction. Rehearse conflict resolution followed by grading against paired databases before enabling the relay (G-3).
+
 The sync update addressed G-2, G-5 through G-7 and G-9 through G-12. [Grade polling](03-frontend.md#assignments-and-grading) addresses G-4 by scanning visible metadata and downloading only changed submissions after initial hydration. Version 2 adds verified receipts, atomic account-specific storage, attachment transfer and conflict persistence. Offline credential checks and sync ownership address S-4 and S-6. The worker registration issues P-3 and P-4 and dependency compatibility issue D-1 are also addressed.
 
 | ID | Issue | Where | Fix |
@@ -43,7 +45,7 @@ The sync update addressed G-2, G-5 through G-7 and G-9 through G-12. [Grade poll
 | G-13 | `quiz_attempt` and `cohort_enrollment` transactions are accepted but only logged; cohorts exist only on one device | sync, `CohortRoster.tsx` | Decide whether cohorts/quiz attempts are server entities; add tables |
 | G-14 | `client_timestamp` is not used for conflict decisions, unlike the SRS wording of LWW | `sync_service.py` | Either implement timestamp LWW for course/module edits or update the SRS to describe the version-based policy |
 | G-15 | Shared v7 work lacks reliable ownership | `frontend/src/lib/db.ts` | Preserve isolated originals. Design verified recovery for legacy devices and password resets. |
-| G-16 | SRS §6.1 lists eight server tables. The external backup receipt adds a ninth table, `backup_status`. | `backend/app/models/backup.py` | Include the singleton receipt in the next SRS revision. |
+| G-16 | SRS §6.1 lists eight server tables. The server also stores backup status and rejected submissions. | `backend/app/models/backup.py`, `backend/app/models/assignment.py` | Include `backup_status` and `submissionconflict` in the next SRS revision. |
 
 ## Security (S)
 

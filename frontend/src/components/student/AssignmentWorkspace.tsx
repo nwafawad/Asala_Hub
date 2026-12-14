@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { sanitizeHtml } from '@/lib/sanitize';
 import { db, type AttachmentFile, type DraftSnapshot, type CachedSubmission } from '@/lib/db';
-import { openSubmission, queueSubmission, saveDraft, submissionId, unseal } from '@/lib/offline';
+import { openSubmissionForEditing, queueSubmission, saveDraft, submissionId, unseal } from '@/lib/offline';
 import { ASALA_STORAGE_UPDATED_EVENT } from '@/lib/events';
 import { useI18n } from '@/context/I18nContext';
 import { useSync } from '@/context/SyncContext';
@@ -81,7 +81,7 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
   const editingDisabled = !ready || submitting || delivery === 'pending';
   const deliveryLabel = isSubmitted ? t.syncStatus.submitted : delivery === 'pending'
     ? t.syncStatus.queued : delivery === 'failed' ? t.syncStatus.failed : t.syncStatus.draft;
-  const record = useRef<{ id: string; version: number }>({ id: '', version: 1 });
+  const record = useRef<{ id: string; version: number }>({ id: '', version: 0 });
   const revision = useRef(0);
   const dirty = useRef(false);
   const edited = () => {
@@ -121,11 +121,11 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
       const module = await store.cachedModules.get(assignmentId);
       const course = module && await store.cachedCourses.get(module.courseId);
       const row = await store.cachedSubmissions.where('assignmentId').equals(assignmentId).first();
-      const existing = row && await openSubmission(row);
+      const existing = row && await openSubmissionForEditing(store, row);
       const id = existing?.id ?? await submissionId(user.id, assignmentId);
       const server = existing?.encryptedConflict ? await unseal<string>(existing.encryptedConflict) : null;
       if (cancelled || store !== db) return;
-      if (!dirty.current) record.current = { id, version: existing?.version ?? 1 };
+      if (!dirty.current) record.current = { id, version: existing?.version ?? 0 };
       if (module) setAssignmentInfo({ title: module.title, courseCode: course?.code ?? 'COURSE',
         points: module.points ?? 100, dueDate: module.dueDate ?? '',
         instructions: module.assignmentSchema?.instructions || module.content || '',

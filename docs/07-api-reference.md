@@ -80,7 +80,7 @@ A deleted course hides its child module and assignment endpoints, including dire
 | GET | `/courses/{course_id}/assignments/{assignment_id}` | any | | `AssignmentRead` |
 | PUT | `/courses/{course_id}/assignments/{assignment_id}` | edu-owner | `AssignmentUpdate` | `AssignmentRead` |
 | DELETE | `/courses/{course_id}/assignments/{assignment_id}` | edu-owner | | 204 for an unused assignment and its mirror. 409 if a submission exists. |
-| PUT | `/assignments/{assignment_id}/submissions/{submission_id}/grade` | edu-owner | `{grade, version=1, feedback?}` | Persists grade and feedback. HTTP 409 if the reviewed version changed or a conflict is open. |
+| PUT | `/assignments/{assignment_id}/submissions/{submission_id}/grade` | edu-owner | `{grade, version=1, feedback?}` | Persists grade and feedback and advances the submission version. HTTP 409 if the reviewed version changed or a conflict is open. |
 | GET | `/assignments/my-submissions` | student or educator | `skip=0` | Up to 50 submissions belonging to the student or the educator’s courses |
 | GET | `/assignments/my-submissions/metadata` | student or educator | `skip=0` | Up to 200 visible rows with `id`, `version`, `updated_at`, `sync_status`, `student_name` and `assignment_title` |
 | GET | `/assignments/my-submissions/batch` | student or educator | Repeat the `ids` query parameter with 1 to 10 UUIDs | Visible `SubmissionRead[]` for the requested IDs |
@@ -105,8 +105,8 @@ All require role `admin` unless noted.
 
 | Method | Path | Body / query | Response |
 | :--- | :--- | :--- | :--- |
-| GET | `/admin/conflicts` | `skip`, `limit` | Unresolved conflicts with student, assignment and stored `conflict_payload` |
-| POST | `/admin/conflicts/{submission_id}/resolve` | `{strategy: keep_server\|accept_client\|manual_merge, content?, grade?, resolution_note?}` | `ConflictSubmissionRead` on success. Returns 400 if the submission has no unresolved conflict. |
+| GET | `/admin/conflicts` | `skip`, `limit` | Unresolved conflicts with student, assignment, `conflict_transaction_id` and stored `conflict_payload` |
+| POST | `/admin/conflicts/{submission_id}/resolve` | `{conflict_transaction_id, strategy: keep_server\|accept_client\|manual_merge, content?, grade?, resolution_note?}` | `ConflictSubmissionRead` on success. Echo the ID you reviewed. A mismatch returns 409. Only pre-migration candidates can omit the ID. Returns 400 if there is no unresolved conflict. |
 | GET | `/admin/health` | | `{status, database, total_transaction_logs, unresolved_conflicts, max_server_sequence, users_count{role: n}}` |
 | GET | `/admin/dashboard-stats` | | `{total_students, total_educators, active_accounts, suspended_accounts, unresolved_conflicts, pending_sync_items, recent_audit_events[]}` |
 | POST | `/admin/users` | `{full_name, email, role=student, preferred_language, mode: generate\|custom, custom_password?}` | 201 `{user, temporary_password, message}`. Sets `must_change_password` and records `account_created`. |

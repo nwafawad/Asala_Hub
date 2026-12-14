@@ -263,6 +263,25 @@ export class AsalaHubDatabase extends Dexie {
       cachedCohorts: 'id, name, courseId, educatorId',
       cohortEnrollments: 'id, cohortId, studentId, studentName, status',
     });
+
+    // v8 first drafts and edits of server version 1 were indistinguishable.
+    // Favor a reviewable collision over replacing work on another device.
+    this.version(9).stores({
+      transactionLogs: '++id, offlineId, ownerId, action, entityType, entityId, timestamp, status, serverSeqNum, [status+id], [status+nextRetryAt]',
+      cachedCourses: 'id, title, code, educatorName',
+      cachedSubmissions: 'id, assignmentId, studentName, syncStatus, serverSeqNum, [assignmentId+syncStatus]',
+      users: 'id, email, role, status',
+      userSession: 'id, token, rememberMe, expiresAt',
+      cachedModules: 'id, courseId, type, sequenceOrder, isCachedOffline, [courseId+sequenceOrder]',
+      cachedCohorts: 'id, name, courseId, educatorId',
+      cohortEnrollments: 'id, cohortId, studentId, studentName, status',
+    }).upgrade(async tx => {
+      if (!ownerId) return;
+      await tx.table<CachedSubmission>('cachedSubmissions').where('syncStatus').equals('draft')
+        .modify(row => {
+          if (row.version === 1 && !row.serverSeqNum) row.version = 0;
+        });
+    });
   }
 }
 

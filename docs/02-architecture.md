@@ -52,7 +52,7 @@ The browser calls the backend directly at `NEXT_PUBLIC_API_URL` (default `http:/
 | UI framework | Next.js 15.5.22 App Router, React 19.2.8, TypeScript 5.9.3 (strict) | `frontend/package-lock.json`, `frontend/tsconfig.json` |
 | Styling | Tailwind CSS 4, `tw-animate-css`, `class-variance-authority`, `tailwind-merge`, `next-themes` | `frontend/package.json`, `frontend/src/app/globals.css` |
 | UI primitives | Radix Dialog/Dropdown/Tooltip, `lucide-react` icons, `react-virtuoso` for long lists | `frontend/package.json` |
-| Local DB | Dexie 4 over IndexedDB, per-account schema version 8 | `frontend/src/lib/db.ts` |
+| Local DB | Dexie 4 over IndexedDB, per-account schema version 9 | `frontend/src/lib/db.ts` |
 | HTTP client | Axios with auth and silent-refresh interceptors | `frontend/src/lib/api.ts` |
 | Sanitisation | DOMPurify / isomorphic-dompurify | `frontend/src/lib/sanitize.ts` |
 | Offline shell | **Hand-written** service worker (not Workbox / `next-pwa`) | `frontend/public/sw.js` |
@@ -90,7 +90,7 @@ asala_hub/
 │   ├── app/
 │   │   ├── main.py            # App factory, middleware, /health, /healthz, routers, /uploads
 │   │   ├── core/              # config, database, security, dependencies (RBAC), middleware, exceptions
-│   │   ├── models/            # 9 SQLModel tables including backup_status
+│   │   ├── models/            # 10 SQLModel tables including submissionconflict
 │   │   ├── schemas/           # Pydantic request/response DTOs
 │   │   ├── crud/              # Pure data-access functions
 │   │   ├── services/          # sync, auth, media, campus_sync business logic

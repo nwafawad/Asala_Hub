@@ -4,7 +4,7 @@ There are two databases: the **server** PostgreSQL schema (authoritative) and th
 
 ## Server: PostgreSQL 16
 
-Of the nine application tables in `backend/app/models/`, eight share the mixins in `models/base.py`. `BackupStatus` inherits directly from `SQLModel` and stores a single backup receipt with `id = 1`.
+Of the ten application tables in `backend/app/models/`, nine share the mixins in `models/base.py`. `BackupStatus` inherits directly from `SQLModel` and stores a single backup receipt with `id = 1`.
 
 - `BaseIDModel`: `id UUID PK` (uuid4 by default; clients may supply their own UUIDs through `/sync`).
 - `TimestampModel`: `created_at`, `updated_at` as **naive UTC** datetimes (`get_naive_utc_now()`), `updated_at` auto-bumped on update.
@@ -26,6 +26,8 @@ erDiagram
     COURSE ||--o{ MODULE : contains
     COURSE ||--o{ ASSIGNMENT : contains
     ASSIGNMENT ||--o{ SUBMISSION : receives
+    SUBMISSION ||--o{ SUBMISSIONCONFLICT : retains
+    USER ||--o{ SUBMISSIONCONFLICT : submits
 
     USER {
         uuid id PK
@@ -85,6 +87,7 @@ erDiagram
         string feedback
         json attachments
         json conflict_payload
+        uuid conflict_transaction_id
         float grade "0-100"
         int version
         bool is_deleted
@@ -106,6 +109,14 @@ erDiagram
         datetime server_received_at
         datetime client_timestamp
         datetime synced_at
+    }
+    SUBMISSIONCONFLICT {
+        uuid id PK "transaction ID"
+        uuid user_id FK
+        uuid submission_id FK
+        string action
+        json payload
+        json result
     }
     REFRESHTOKEN {
         uuid id PK
@@ -136,9 +147,10 @@ erDiagram
 | :--- | :--- | :--- |
 | `user` | `models/user.py` | Email unique. `password_hash` is bcrypt. `status` added by migration 7 |
 | `course` | `models/course.py` | Soft-deleted via `is_deleted`; every read in `crud/courses.py` filters it out. REST and sync edits both increment `version` |
-| `module` | `models/module.py` | Assignment modules and graded quizzes populate the matching `assignment` row through `crud/modules.py`. |
+| `module` | `models/module.py` | Assignment modules and graded quizzes populate the matching `assignment` row through `services/curriculum_service.py`. |
 | `assignment` | `models/assignment.py` | Uses the module UUID for mirrored work. The due date is optional. REST-only assignments are supported. The curriculum service blocks deletion or ungrading when submissions exist. |
-| `submission` | `models/assignment.py` | Unique student and assignment pair. Stores version, content, files, grade, feedback, conflicting payload and resolution metadata. |
+| `submission` | `models/assignment.py` | Unique student and assignment pair. Stores version, content, files, grade, feedback, conflicting payload, conflict transaction ID and resolution metadata. |
+| `submissionconflict` | `models/assignment.py` | Keeps each rejected candidate and its original result for idempotent replay. These records are excluded from the accepted campus stream. |
 | `backup_status` | `models/backup.py` | Single external backup receipt with naive UTC completion time, success and byte count. No backup data. |
 | `transactionlog` | `models/transaction.py` | Durable receipt keyed by transaction UUID with actor, action, normalized payload, unique sequence and applied submission version. Campus `synced_at` records cloud confirmation. |
 | `refreshtoken` | `models/auth.py` | Raw tokens never stored; only SHA-256. Index on `(user_id, is_revoked)` for force-logout |
@@ -150,14 +162,14 @@ erDiagram
 | :--- | :--- |
 | One submission per student per assignment | `uq_submission_assignment_student` |
 | Grades are 0 to 100 | `GradePayload` / `GradeUpdate` validators (`ge=0, le=100`) |
-| Only educators can grade (BR-4) | `sync_service.process_sync_batch`, `require_role(educator)` on the grade route |
-| Graded submissions are immutable to students (BR-4) | `sync_service` marks `conflict` and rejects |
+| Only educators can grade (BR-4) | `submission_service.grade_submission`, `require_role(educator)` on the grade route |
+| Graded submissions are immutable to students (BR-4) | `submission_service` marks `conflict` and rejects |
 | Educators can only modify their own courses | `get_valid_course_for_educator` and router helpers |
 | Server sequences are unique | PostgreSQL `nextval` per value and `uq_transactionlog_sequence`. Allocation may interleave across workers. |
 
 ## Client: IndexedDB (Dexie)
 
-Dexie version 8 in `frontend/src/lib/db.ts`. `AsalaHubDB` holds identities and the current session. `AsalaHubDB:<user UUID>` isolates each account’s working stores. Old unowned work stays in the original database for manual reconciliation.
+Dexie version 9 in `frontend/src/lib/db.ts`. `AsalaHubDB` holds identities and the current session. `AsalaHubDB:<user UUID>` isolates each account’s working stores. Old unowned work stays in the original database for manual reconciliation.
 
 | Table | Primary key | Indexes | Holds |
 | :--- | :--- | :--- | :--- |
