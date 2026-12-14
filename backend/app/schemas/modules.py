@@ -2,19 +2,35 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Optional, List, Dict, Any
-from pydantic import BaseModel, Field, ConfigDict, field_validator
+from typing import Optional, List, Dict, Any, Literal
+from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
+from pydantic.alias_generators import to_camel
 from app.models import ContentType
 
 
-class QuizOption(BaseModel):
+class CurriculumInput(BaseModel):
+    """Accept the existing REST and offline field names. Store canonical snake case."""
+    @model_validator(mode="before")
+    @classmethod
+    def accept_offline_names(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        data = dict(value)
+        for name in cls.model_fields:
+            alias = to_camel(name)
+            if name not in data and alias in data:
+                data[name] = data[alias]
+        return data
+
+
+class QuizOption(CurriculumInput):
     id: str = Field(..., description="Unique ID for option, e.g. opt-1")
     text: str = Field(..., description="Option text in English")
     text_ar: Optional[str] = Field(default=None, description="Option text in Arabic")
     is_correct: bool = Field(default=False, description="Whether option is correct answer")
 
 
-class QuizQuestion(BaseModel):
+class QuizQuestion(CurriculumInput):
     id: str = Field(..., description="Unique ID for question, e.g. q-1")
     type: str = Field(default="multiple_choice", description="multiple_choice | true_false | short_answer")
     prompt: str = Field(..., description="Question prompt text")
@@ -25,22 +41,24 @@ class QuizQuestion(BaseModel):
     explanation: Optional[str] = Field(default=None, description="Explanation shown after attempt")
 
 
-class QuizSchema(BaseModel):
+class QuizSchema(CurriculumInput):
     questions: List[QuizQuestion] = Field(default_factory=list)
     passing_score_percentage: int = Field(default=70, ge=0, le=100)
     time_limit_minutes: Optional[int] = Field(default=None, ge=1)
     allow_retries: bool = Field(default=True)
+    is_graded_assignment: bool = False
 
 
-class AssignmentSchema(BaseModel):
+class AssignmentSchema(CurriculumInput):
     instructions: str = Field(..., description="Assignment instructions for students")
     instructions_ar: Optional[str] = Field(default=None)
+    submission_method: Optional[Literal["online_text", "file_upload", "graded_quiz"]] = None
     allowed_file_types: Optional[List[str]] = Field(default=None, description="e.g. ['pdf', 'docx', 'zip']")
     max_file_size_mb: float = Field(default=10.0, ge=0.1)
     rubric_criteria: Optional[List[Dict[str, Any]]] = Field(default=None, description="Grading criteria checklist")
 
 
-class ModuleCreate(BaseModel):
+class ModuleCreate(CurriculumInput):
     """
     Schema for creating a new module.
     """
@@ -65,7 +83,7 @@ class ModuleCreate(BaseModel):
         return value
 
 
-class ModuleUpdate(BaseModel):
+class ModuleUpdate(CurriculumInput):
     """
     Schema for updating an existing module.
     """
@@ -81,6 +99,13 @@ class ModuleUpdate(BaseModel):
     video_offline_text: Optional[str] = None
     quiz_schema: Optional[QuizSchema] = None
     assignment_schema: Optional[AssignmentSchema] = None
+
+    @field_validator("title", "content", "content_type", "order_index")
+    @classmethod
+    def required_if_provided(cls, value: Any) -> Any:
+        if value is None:
+            raise ValueError("This field cannot be null")
+        return value
 
     @field_validator("content_type", mode="before")
     @classmethod

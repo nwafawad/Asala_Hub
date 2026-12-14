@@ -153,7 +153,7 @@ export const CourseBuilder: React.FC = () => {
         title: moduleData.title || (isAssignment ? 'Untitled Assignment' : 'Untitled Module'),
         titleAr: moduleData.titleAr,
         type: moduleData.type || (isAssignment ? 'assignment' : 'reading'),
-        sequenceOrder: moduleData.sequenceOrder || modules.length + 1,
+        sequenceOrder: moduleData.sequenceOrder ?? modules.length + 1,
         isCachedOffline: true,
         sizeMb: moduleData.sizeMb || 0.5,
         content: moduleData.content || '',

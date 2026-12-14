@@ -1,7 +1,7 @@
 import os
 import uuid
-from typing import List, Optional
-from fastapi import APIRouter, Depends, UploadFile, File, BackgroundTasks, status
+from typing import Annotated, List, Optional
+from fastapi import APIRouter, Depends, UploadFile, File, BackgroundTasks, Query, status
 from sqlmodel import Session
 
 from app.core.database import get_session
@@ -59,8 +59,8 @@ def create_module(
 @router.get("/{course_id}/modules", response_model=List[ModuleSyllabusRead])
 def list_modules(
     course: Course = Depends(get_valid_course),
-    skip: int = 0,
-    limit: int = 100,
+    skip: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session)
 ) -> List[Module]:
@@ -68,7 +68,7 @@ def list_modules(
     List all modules for a specific course (syllabus).
     Any authenticated user can read modules of a course.
     """
-    return crud_modules.get_course_syllabus(session, course.id)
+    return crud_modules.get_course_syllabus(session, course.id, skip=skip, limit=limit)
 
 
 @router.get("/{course_id}/modules/full", response_model=List[ModuleRead])
@@ -76,7 +76,7 @@ def list_full_modules(
     course: Course = Depends(get_valid_course),
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
-    skip: int = 0,
+    skip: Annotated[int, Query(ge=0)] = 0,
 ) -> List[Module]:
     """Content-bearing pages for offline caching. The syllabus stays lightweight."""
     return crud_modules.get_modules_for_course(session, course.id, skip=skip)
