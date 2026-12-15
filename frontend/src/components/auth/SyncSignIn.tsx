@@ -27,6 +27,7 @@ export function SyncSignIn({ onClose }: { onClose: () => void }) {
       unavailable: t.syncStatus.unavailable,
       suspended: t.auth.suspended,
       mismatch: t.syncStatus.mismatch,
+      password_changed: t.syncStatus.passwordChanged,
     }[result]);
   }
 

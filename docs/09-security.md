@@ -80,8 +80,8 @@ An online login creates a verifier by encrypting the authenticated UUID under th
 | --- | --- |
 | Cached password verifier matches | Open local work. Reuse a saved server session only for the same UUID with a future local expiry and readable encrypted server token. |
 | PIN matches | Unlock the device. A PIN cannot create server credentials. |
-| Protected request outside `/auth/` returns 401 for the current bearer token | Attempt token rotation once for the active session. A missing refresh token or a 401 from refresh locks the screen and leaves work local. A network timeout keeps the queue eligible for retry. |
-| Password supplied for sync | Verify the server profile against the open account’s email, UUID and role. Check that the entered password derives a key that can open the local session token. Update credentials only while the same account store is active. |
+| Protected request outside `/auth/` returns 401 for the current bearer token | Attempt token rotation once for the active session. If another tab of the same account has already saved a rotated session, adopt it. Otherwise a missing refresh token or a 401 from refresh locks the screen and leaves work local, without overwriting a stored session that another tab saved. A network timeout keeps the queue eligible for retry. |
+| Password supplied for sync | Verify the server profile against the open account’s email, UUID and role. Check that the entered password derives the same key as the in-memory key by opening the stored session with both. If the server accepts a password that cannot open local work, report a changed password (G-15). Revoke any issued refresh token that is not adopted. Update credentials only while the same account store is active. An unlock with the password reuses its derived key. |
 
 `frontend/src/context/AuthContext.tsx` uses the existing key to protect replacement credentials. If a password reset changes the key, preserve the original device data and review [G-15](12-roadmap-and-known-gaps.md#sync-and-data-integrity-g) before attempting recovery. A new password alone cannot decrypt work saved under the previous one.
 

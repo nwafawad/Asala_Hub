@@ -40,7 +40,7 @@ export const SyncIndicator: React.FC = () => {
       <button
         onClick={() => needsLogin ? void syncNow() : setIsDrawerOpen(true)}
         className="inline-flex items-center justify-center min-w-0 sm:shrink-0 max-lg:min-h-11 cursor-pointer hover:opacity-80 transition-opacity"
-        title="Global Campus Intranet Status: Connection & Sync Engine State"
+        title={t.syncStatus.statusTitle}
       >
         <StatusPill
           label={labelText}
@@ -80,7 +80,7 @@ export const SyncIndicator: React.FC = () => {
               <button
                 onClick={handleSyncClick}
                 disabled={!isOnline || syncState === 'syncing' || (!needsLogin && pendingCount === 0)}
-                title={pendingCount === 0 ? 'Queue is clean — Nothing to sync' : 'Trigger Sync'}
+                title={needsLogin ? t.syncStatus.signInHelp : pendingCount === 0 ? t.syncStatus.queueClean : t.syncStatus.triggerSync}
                 className="inline-flex items-center justify-center shrink-0 max-lg:min-h-11 gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${syncState === 'syncing' ? 'animate-spin' : ''}`} />

@@ -13,8 +13,8 @@ import { SyncProvider, useSync } from '@/context/SyncContext';
 import { AssignmentWorkspace } from '@/components/student/AssignmentWorkspace';
 import type { SyncTransactionInDTO } from '@/types/api';
 
-const { post, get, toast } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn(), toast: vi.fn() }));
-vi.mock('@/lib/api', () => ({ api: { get, post }, endAuthSession: vi.fn(), setAuthToken: vi.fn() }));
+const { post, get, toast, revoke } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn(), toast: vi.fn(), revoke: vi.fn() }));
+vi.mock('@/lib/api', () => ({ api: { get, post }, endAuthSession: vi.fn(), setAuthToken: vi.fn(), revokeRefresh: revoke }));
 vi.mock('@/lib/compress', () => ({ compressGzipStream: async () => null }));
 vi.mock('@/lib/sanitize', () => ({ sanitizeHtml: (value: string) => value }));
 vi.mock('@/context/OverlayContext', () => ({ useOverlay: () => ({ showToast: toast }) }));
@@ -466,9 +466,15 @@ it.each(['saved', 'offline', 'expired'])('recovers the %s session and sends the 
       await act(async () => { expect(await auth.reconnect('wrong')).toBe('invalid'); });
       get.mockResolvedValueOnce({ data: { ...me, id: 'other' } });
       await act(async () => { expect(await auth.reconnect('test-only')).toBe('mismatch'); });
+      expect(revoke).toHaveBeenLastCalledWith('server-refresh');
+      // The server accepts a new password, but it cannot open this device's work.
+      await act(async () => { expect(await auth.reconnect('changed-password')).toBe('password_changed'); });
+      expect(revoke).toHaveBeenLastCalledWith('server-refresh');
       expect(await store.transactionLogs.toArray()).toEqual(pending);
       expect(auth.isOfflineSession).toBe(true);
+      revoke.mockClear();
       await act(async () => { expect(await auth.reconnect('test-only')).toBe('ok'); });
+      expect(revoke.mock.calls.filter(([token]) => token)).toEqual([]);
     }
     await act(async () => { await wait(60); });
     await act(async () => { await wait(400); });

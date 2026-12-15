@@ -12,7 +12,7 @@ The [main regression run](https://github.com/nwafawad/Asala_Hub/actions/runs/494
 | Lint | `npm run lint` | Passed. Next.js warns that `next lint` is deprecated. |
 | Production build | `npm run build` | Passed in an isolated copy. |
 
-Local verification after the reconnect and login changes covered all 85 frontend tests and all 179 backend cases across the standard suite and isolated PostgreSQL 16 runs. TypeScript, lint and the production build passed. The login tests check request count and profile identity. Hosted latency still needs measurement after deployment.
+Local verification after the reconnect and login changes covered all 87 frontend tests and all 179 backend cases across the standard suite and isolated PostgreSQL 16 runs. TypeScript, lint and the production build passed. The login tests check request count and profile identity. Hosted latency still needs measurement after deployment.
 
 [Regression CI](../.github/workflows/regression.yml) runs on pull requests and pushes to main. The backend job supplies PostgreSQL 16 and its local restore tools. The frontend job runs a clean install, Vitest, TypeScript, lint and a production build. See [reconnect and load tests](sync-resilience.md) for the optional 500-request run.
 
@@ -98,7 +98,7 @@ To check lint coverage, run `./node_modules/.bin/eslint --print-config src/compo
 - `frontend/tests/landing.test.tsx` covers guest navigation, motion preferences, playback, loading and asset budgets (16 tests).
 - `frontend/tests/sync.test.tsx` contains 23 tests that mount real React providers and the assignment workspace with a mock transport. They verify encrypted drafts, rollback after a failed insert, account switching, incorrect offline passwords, recovery with saved, expired or missing sessions, automatic delivery, manual retries below newer successes, a 151-item queue, health failures, receipt validation, file hashes, conflicts, v8 upgrades, receipt preservation and refresh protection.
 - `frontend/tests/session.test.ts` has 10 tests covering reconnect refresh outcomes, role routing, logout, the worker cache policy and late refresh during account switching.
-- `frontend/tests/reload.test.tsx` covers same-tab recovery with rotated tokens, lock preservation, missing tab keys compatibility with previously encrypted work and single-request profile verification (4 tests).
+- `frontend/tests/reload.test.tsx` covers same-tab recovery with rotated tokens, lock preservation, missing tab keys compatibility with previously encrypted work, single-request profile verification, adoption of a session rotated by another tab and suspension detection (6 tests).
 - `frontend/tests/assignment-studio.test.tsx` checks that edits retain assignment identity, order and assessment settings (2 tests).
 - `frontend/tests/submissionPolling.test.ts` covers metadata and batch polling, late commits, stale grades, retries, merge receipts, encrypted history, grade display and account isolation (21 tests).
 - `frontend/tests/answerLineage.test.ts` checks receipt identity, grade status and the transaction behind a correction (6 tests).

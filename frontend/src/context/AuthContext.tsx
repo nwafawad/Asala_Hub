@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
-import { api, endAuthSession, setAuthToken } from '@/lib/api';
+import { api, endAuthSession, revokeRefresh, setAuthToken } from '@/lib/api';
 import { identities as db, db as account, activateAccount, type IndexedDBUser, type UserSession } from '@/lib/db';
 import { deriveKeyFromPassword, deriveKeyMaterial, importAesKey, setInMemoryKey, getInMemoryKey, zeroKey, encryptText, decryptText } from '@/lib/crypto';
 import { isTabLocked, openTabSeal, sealForTab, setTabLocked } from '@/lib/tabSession';
@@ -26,7 +26,7 @@ interface AuthContextType {
   isRestoring: boolean;
   hasPinConfigured: boolean;
   login: (email: string, pass: string, rememberMe: boolean) => Promise<LoginResult>;
-  reconnect: (password: string) => Promise<'ok' | 'invalid' | 'unavailable' | 'suspended' | 'mismatch'>;
+  reconnect: (password: string, verifiedKey?: CryptoKey) => Promise<ReconnectResult>;
   logout: () => Promise<void>;
   renewSession: (pinOrPassword: string) => Promise<boolean>;
   setQuickPin: (pin: string | null) => Promise<void>;
@@ -40,20 +40,29 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const isPlainSecret = (value: string | null | undefined): value is string =>
   !!value && !value.startsWith('[') && !value.startsWith('enc:');
 
-class ProfileMismatch extends Error {}
+export type ReconnectResult = 'ok' | 'invalid' | 'unavailable' | 'suspended' | 'mismatch' | 'password_changed';
+
+// Carries the refresh token the server issued so the caller can revoke it.
+class ProfileMismatch extends Error {
+  constructor(readonly refresh?: string) { super('Profile mismatch'); }
+}
+
+const isSuspended = (error: any) => error?.response?.status === 403 &&
+  (String(error.response.data?.detail ?? '').toLowerCase().includes('suspended') ||
+    error.response.data?.error_code === 'ACCOUNT_SUSPENDED');
 
 async function authenticate(email: string, password: string, signal?: AbortSignal) {
   const { data } = await api.post('/auth/login', new URLSearchParams({ username: email, password }), {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal,
   });
   const accessToken: string = data.access_token;
-  if (!accessToken) throw new ProfileMismatch();
+  if (!accessToken) throw new ProfileMismatch(data.refresh_token);
   // Older campus servers still return only tokens.
   const me = data.user ?? (await api.get('/auth/me', {
     headers: { Authorization: 'Bearer ' + accessToken }, signal,
   })).data;
   if (!me.id || me.email?.toLowerCase() !== email || (me.status && me.status !== 'active') ||
-      !['admin', 'educator', 'student'].includes(me.role)) throw new ProfileMismatch();
+      !['admin', 'educator', 'student'].includes(me.role)) throw new ProfileMismatch(data.refresh_token);
   const profile: IndexedDBUser = {
     id: me.id, email: me.email, fullName: me.full_name || email.split('@')[0],
     role: me.role, preferredLanguage: me.preferred_language || 'en', status: me.status || 'active',
@@ -62,10 +71,15 @@ async function authenticate(email: string, password: string, signal?: AbortSigna
 }
 
 // Keeps the stored session in step with the live tokens so a reload resumes the same session.
-async function persistTokens(accessToken: string, refreshToken?: string | null, profile?: IndexedDBUser) {
+// With `expected`, replace the stored session only while it still holds that token, so a
+// tab never overwrites a newer session that another tab saved.
+async function persistTokens(accessToken: string, refreshToken?: string | null, profile?: IndexedDBUser,
+  expected?: string) {
   const store = account;
   const key = getInMemoryKey();
   if (!key || !store.ownerId) return false;
+  const before = expected ? await db.userSession.get('current_session') : undefined;
+  if (expected && (!before || await decryptText(before.token, key) !== expected)) return false;
   const token = await encryptText(accessToken, key);
   if (!token.startsWith('enc:')) return false;
   const changes: Partial<UserSession> = { token };
@@ -77,10 +91,34 @@ async function persistTokens(accessToken: string, refreshToken?: string | null, 
   if (profile) changes.user = profile;
   return db.transaction('rw', db.userSession, async () => {
     const saved = await db.userSession.get('current_session');
-    if (store !== account || key !== getInMemoryKey() || saved?.user.id !== store.ownerId) return false;
+    if (store !== account || key !== getInMemoryKey() || saved?.user.id !== store.ownerId ||
+        (before && saved?.token !== before.token)) return false;
     await db.userSession.update('current_session', changes);
     return true;
   });
+}
+
+// Another tab can rotate the shared session first. Its tokens are saved under the same key.
+async function newerSavedSession(failed: string) {
+  const store = account;
+  const key = getInMemoryKey();
+  const saved = await db.userSession.get('current_session');
+  if (!key || !store.ownerId || saved?.user.id !== store.ownerId || !saved.refreshToken?.startsWith('enc:')) return null;
+  const access = await decryptText(saved.token, key);
+  const refresh = await decryptText(saved.refreshToken, key);
+  if (store !== account || !isPlainSecret(access) || !isPlainSecret(refresh) ||
+      access === failed || access.startsWith('offline-token-')) return null;
+  return { access, refresh };
+}
+
+// True only when the candidate key opens the saved session exactly as the in-memory key does,
+// meaning both derive from the password that protects this account's unsent work.
+async function opensWorkspace(candidate: CryptoKey, ownerId: string) {
+  const key = getInMemoryKey();
+  const saved = await db.userSession.get('current_session');
+  if (!key || saved?.user.id !== ownerId || !saved.token.startsWith('enc:')) return false;
+  const opened = await decryptText(saved.token, candidate);
+  return isPlainSecret(opened) && opened === await decryptText(saved.token, key);
 }
 
 function purgeAllSessionStorage(): void {
@@ -178,16 +216,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     restoreSession();
 
     // Listen to custom 401 session-expired event dispatched by Axios interceptor
-    const handleExpiredEvent = () => {
-      // A rejected refresh needs server credentials. A local PIN cannot renew it.
-      setTabLocked(true);
-      setReAuthReason('session_expired');
-      setIsReAuthModalOpen(true);
-      const local = 'offline-token-' + Date.now();
-      setAuthToken(local, null);
-      setToken(local);
-      setIsOfflineSession(true);
-      void persistTokens(local, null).catch(() => undefined);
+    let expiring = false;
+    const handleExpiredEvent = async (event: Event) => {
+      if (expiring) return;
+      expiring = true;
+      try {
+        const failed = (event as CustomEvent<{ token?: string | null } | null>).detail?.token ?? undefined;
+        // Adopt a session another tab already rotated. Queued work retries with it.
+        const newer = failed ? await newerSavedSession(failed).catch(() => null) : null;
+        if (newer) {
+          setAuthToken(newer.access, newer.refresh);
+          setToken(newer.access);
+          return;
+        }
+        // A rejected refresh needs server credentials. A local PIN cannot renew it.
+        setTabLocked(true);
+        setReAuthReason('session_expired');
+        setIsReAuthModalOpen(true);
+        const local = 'offline-token-' + Date.now();
+        setAuthToken(local, null);
+        setToken(local);
+        setIsOfflineSession(true);
+        await persistTokens(local, null, undefined, failed).catch(() => false);
+      } finally {
+        expiring = false;
+      }
     };
     const handleRotated = (event: Event) => {
       const { accessToken, refreshToken } = (event as CustomEvent<{ accessToken: string; refreshToken: string | null }>).detail;
@@ -262,11 +315,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             return { success: true, role: profile.role };
           } catch (apiErr: any) {
             if (apiErr instanceof ProfileMismatch) {
+              revokeRefresh(apiErr.refresh);
               zeroKey();
               return { success: false, error: 'OFFLINE_LOCKED' };
             }
             // Intercept 403 ACCOUNT_SUSPENDED error from backend
-            if (apiErr?.response?.status === 403) {
+            if (isSuspended(apiErr)) {
               return { success: false, error: 'ACCOUNT_SUSPENDED' };
             }
             // Return invalid credentials error immediately for 401/400 online auth responses
@@ -350,31 +404,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   // Upgrade the open account in place. Never replace the key protecting unsent work.
-  const reconnect = useCallback<AuthContextType['reconnect']>(async password => {
+  // `verifiedKey` is the key an unlock already derived from this password.
+  const reconnect = useCallback<AuthContextType['reconnect']>(async (password, verifiedKey) => {
     const store = account;
     if (!user || !isOfflineSession || store.ownerId !== user.id || !navigator.onLine || isTabLocked()) return 'unavailable';
+    // Any server session that is not adopted below is revoked in `finally`.
+    let unused: string | undefined;
     try {
       const email = user.email.toLowerCase();
       const clean = password.replace(/[\u200B-\u200D\uFEFF\u200E\u200F\u202A-\u202E]/g, '').trim();
       const { accessToken, refreshToken, profile } = await authenticate(email, clean, store.abort.signal);
+      unused = refreshToken;
       if (profile.id !== user.id || profile.role !== user.role) return 'mismatch';
-      // A reset password must never grant the old offline key a fresh server session.
-      const saved = await db.userSession.get('current_session');
-      if (!saved?.token.startsWith('enc:') ||
-          await decryptText(saved.token, await deriveKeyFromPassword(clean, undefined, email)) !== token) return 'mismatch';
+      // The server accepted the password, but unsent work stays under the key of the password
+      // that created it. After a reset it is not uploaded with new credentials (G-15).
+      const key = verifiedKey ?? await deriveKeyFromPassword(clean, undefined, email);
+      if (!await opensWorkspace(key, user.id)) return 'password_changed';
+      const kept: IndexedDBUser = { ...profile, offlineVerifier: user.offlineVerifier };
       if (store !== account || isTabLocked() ||
-          !await persistTokens(accessToken, refreshToken ?? null, profile) || store !== account) return 'unavailable';
+          !await persistTokens(accessToken, refreshToken ?? null, kept) || store !== account) return 'unavailable';
+      unused = undefined;
+      // Keep the offline profile current. The verifier and role stay as checked.
+      await db.users.update(user.id, {
+        fullName: profile.fullName, preferredLanguage: profile.preferredLanguage, status: profile.status,
+      }).catch(() => undefined);
       setAuthToken(accessToken, refreshToken ?? null);
       setToken(accessToken);
-      setUser(profile);
+      setUser(kept);
       setIsOfflineSession(false);
       return 'ok';
     } catch (error: any) {
-      if (error instanceof ProfileMismatch) return 'mismatch';
-      const status = error.response?.status;
-      return status === 401 || status === 400 ? 'invalid' : status === 403 ? 'suspended' : 'unavailable';
+      if (error instanceof ProfileMismatch) {
+        unused = error.refresh;
+        return 'mismatch';
+      }
+      const status = error?.response?.status;
+      return status === 401 || status === 400 ? 'invalid' : isSuspended(error) ? 'suspended' : 'unavailable';
+    } finally {
+      revokeRefresh(unused);
     }
-  }, [user, token, isOfflineSession]);
+  }, [user, isOfflineSession]);
 
   const logout = useCallback(async () => {
     endAuthSession();
@@ -399,6 +468,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const inputClean = pinOrPassword.trim();
         let isValid = false;
         let decryptedToken = '';
+        let passwordKey: CryptoKey | undefined;
 
         // 1. If a 4-digit PIN is configured on activeSession, verify PIN first
         if (activeSession.pinCode && inputClean === activeSession.pinCode.trim()) {
@@ -422,6 +492,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (testToken && !testToken.startsWith('[') && !testToken.startsWith('enc:')) {
               isValid = true;
               decryptedToken = testToken;
+              passwordKey = candidateKey;
             } else {
               if (previousKey) setInMemoryKey(previousKey);
             }
@@ -442,9 +513,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setTabLocked(false);
         setIsReAuthModalOpen(false);
         updateLastActive();
-        // A PIN only unlocks the device. A verified password can also restore uploads.
-        if (isOfflineSession && navigator.onLine && inputClean !== activeSession.pinCode) {
-          void reconnect(inputClean);
+        // A PIN only unlocks the device. A verified password can also restore uploads,
+        // reusing the key derived above instead of running PBKDF2 again.
+        if (passwordKey && isOfflineSession && navigator.onLine) {
+          void reconnect(inputClean, passwordKey);
         }
         showToast('Session Renewed', 'success', 'Saved drafts and notes preserved.');
         return true;

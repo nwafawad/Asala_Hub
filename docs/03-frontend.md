@@ -239,14 +239,14 @@ flowchart TD
 
 A saved session can contain an expired access token. [Refresh and retry](06-sync-engine.md#reconnecting-with-queued-work) happen on a protected request. An offline-only marker cannot authorize an upload.
 
-`frontend/src/components/shell/SyncIndicator.tsx` routes the header action to the sync sign-in dialog when needed. `frontend/src/components/auth/SyncSignIn.tsx` shows the current email and clears the password field on submit. Recovery uses the active store’s abort signal. It checks identity and the local key before replacing encrypted credentials. The current page, drafts and pending transaction IDs stay in place.
+`frontend/src/components/shell/SyncIndicator.tsx` routes the header action to the sync sign-in dialog when needed. `frontend/src/components/auth/SyncSignIn.tsx` shows the current email and clears the password field on submit. Recovery uses the active store’s abort signal. It checks identity and confirms that the entered password derives the same key as the open workspace before replacing encrypted credentials. A server session that is not adopted, for example after a mismatch or a changed password, is revoked at once. The current page, drafts and pending transaction IDs stay in place.
 
 ## Window events used as an app bus
 
 | Event | Fired by | Consumed by |
 | :--- | :--- | :--- |
 | `asala:storage-updated` | `notifyStorageUpdated()` after Dexie writes | `useStorageUpdateListener` consumers |
-| `asala:session-expired` | `api.ts` when a 401 has no refresh token or refresh returns 401 | `AuthContext` |
+| `asala:session-expired` | `api.ts` when a 401 has no refresh token or refresh returns 401. `detail.token` names the rejected access token. | `AuthContext` adopts a newer session another tab saved, or else locks the tab and records a local session only if the stored session is still the rejected one |
 | `asala:tokens-rotated` | `api.ts` after a successful refresh | `AuthContext` (re-encrypts the stored tokens) |
 | `asala:permission-denied` | `api.ts` on 403 | Toasts |
 | `asala:version-conflict` | `lib/sync.ts` after saving the encrypted server copy | Matching assignment workspace |
