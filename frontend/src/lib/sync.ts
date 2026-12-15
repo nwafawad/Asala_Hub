@@ -187,6 +187,9 @@ async function sendPage(store: AsalaHubDatabase): Promise<SyncFailure | undefine
     // HTTP failures and missing acknowledgements share the same durable backoff.
     failure ??= classifyFailure(error);
   }
+  // Report an outdated server for the whole attempt so the drawer can explain the wait.
+  const outdated = rows.some(item => serverIsBehind(item) && results.some(r =>
+    r?.transaction_id === item.offlineId && r.status === 'unsupported_schema_version'));
   for (const item of rows) {
     if (signal.aborted) return undefined;
     const matches = results.filter(r => r?.transaction_id === item.offlineId);
@@ -195,7 +198,15 @@ async function sendPage(store: AsalaHubDatabase): Promise<SyncFailure | undefine
   const cutoff = new Date(Date.now() - 7 * 86400000).toISOString();
   await store.transactionLogs.where('status').equals('synced').filter(i => i.timestamp < cutoff).delete();
   if (store === db) notifyStorageUpdated();
-  return failure;
+  return failure ?? (outdated ? 'server_outdated' : undefined);
+}
+
+/** A manual "Sync now" sends waiting changes at once instead of waiting out their backoff. */
+export async function makeDue(store: AsalaHubDatabase) {
+  assertActive(store);
+  const now = new Date().toISOString();
+  await store.transactionLogs.where('[status+nextRetryAt]').between(['pending', now], ['pending', '\uffff'], false, true)
+    .filter(log => log.ownerId === store.ownerId).modify({ nextRetryAt: now });
 }
 
 const runs = new WeakMap<AsalaHubDatabase, Promise<SyncFailure | undefined>>();

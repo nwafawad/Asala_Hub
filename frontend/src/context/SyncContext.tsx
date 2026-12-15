@@ -6,7 +6,7 @@ import { SyncSignIn } from '@/components/auth/SyncSignIn';
 import { useAuth } from './AuthContext';
 import { notifyStorageUpdated } from '@/lib/events';
 import { QUEUE_CHANGED } from '@/lib/offline';
-import { nextDue, syncPage } from '@/lib/sync';
+import { makeDue, nextDue, syncPage } from '@/lib/sync';
 import type { SyncFailure } from '@/lib/syncErrors';
 import { rehydrateStorage } from '@/lib/rehydrate';
 import { useSystemMessage } from '@/hooks/useSystemMessage';
@@ -22,8 +22,8 @@ interface SyncContextType {
   pendingSubmissionsCount: number;
   /** Why the last sync attempt failed, while changes are still waiting. */
   lastFailure?: SyncFailure;
-  /** Resolves with the reason the attempt failed, if it did. */
-  syncNow: () => Promise<SyncFailure | undefined>;
+  /** Resolves with the reason the attempt failed, if it did. `manual` skips the retry delay. */
+  syncNow: (manual?: boolean) => Promise<SyncFailure | undefined>;
   clearSyncedLogs: () => Promise<void>;
   refreshLogs: () => Promise<void>;
 }
@@ -85,7 +85,7 @@ function AccountSync({ enabled, children }: { enabled: boolean; children: React.
     }
   }, [store]);
 
-  const syncNow = useCallback(async (): Promise<SyncFailure | undefined> => {
+  const syncNow = useCallback(async (manual = false): Promise<SyncFailure | undefined> => {
     if (running.current || store !== db || !store.ownerId) return undefined;
     if (!navigator.onLine) return 'offline';
     if (!enabled) {
@@ -96,6 +96,7 @@ function AccountSync({ enabled, children }: { enabled: boolean; children: React.
     setSyncState('syncing');
     let failure: SyncFailure | undefined;
     try {
+      if (manual) await makeDue(store);
       failure = await syncPage(store);
       if (store === db) setLastFailure(failure);
     } catch {

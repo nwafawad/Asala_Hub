@@ -60,7 +60,7 @@ export const SyncQueueView: React.FC = () => {
   const handleManualSync = async () => {
     setIsActionLoading(true);
     try {
-      const failure = await syncNow();
+      const failure = await syncNow(true);
       if (failure) showToast(t.syncErrors.toastTitle, 'error', failureText(t, failure));
     } catch (err) {
       showToast('Sync Error', 'error', 'Failed to execute manual sync.');

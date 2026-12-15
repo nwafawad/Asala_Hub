@@ -5,7 +5,7 @@ import Dexie from 'dexie';
 import { activateAccount, AsalaHubDatabase, db, identities, type CachedSubmission, type TransactionLogItem } from '@/lib/db';
 import { setInMemoryKey, zeroKey } from '@/lib/crypto';
 import { canPrintReceipt, enqueue, openSubmissionForEditing, queueSubmission, readSubmissions, saveDraft, submissionId, unseal } from '@/lib/offline';
-import { nextDue, retryItem, syncPage } from '@/lib/sync';
+import { makeDue, nextDue, retryItem, syncPage } from '@/lib/sync';
 import { classifyFailure, syncErrorText } from '@/lib/syncErrors';
 import { rehydrateStorage } from '@/lib/rehydrate';
 import { dictionary } from '@/lib/dictionary';
@@ -108,7 +108,7 @@ it('keeps missing, duplicate and malformed results retryable and surfaces an out
     { ...receipt(t[1]), status: 'rejected' }, receipt(t[2]), receipt(t[2]),
     { ...receipt(t[3]), server_sequence: null }, receipt(t[4]),
   ] } }));
-  await syncPage(db);
+  expect(await syncPage(db)).toBe('server_outdated');
   const logs = await db.transactionLogs.toArray();
   expect(logs.map(l => l.status)).toEqual(['pending', 'failed', 'pending', 'pending', 'synced', 'pending']);
   // The newest schema was refused, so the server is behind: wait for it instead of failing the work.
@@ -577,4 +577,15 @@ it('explains every server rejection code and failure kind in English and Arabic'
     }
   }
   expect(syncErrorText(dictionary.ar, { errorMessage: 'something_new' })).toBe(ar.unknown);
+});
+
+it('sends waiting changes at once on a manual sync instead of waiting out the backoff', async () => {
+  await enqueue(db, item());
+  vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 503 } as Response);
+  expect(await syncPage(db)).toBe('waking');
+  expect(await syncPage(db)).toBeUndefined();
+  expect(post).not.toHaveBeenCalled();
+  await makeDue(db);
+  expect(await syncPage(db)).toBeUndefined();
+  expect((await db.transactionLogs.toArray())[0].status).toBe('synced');
 });

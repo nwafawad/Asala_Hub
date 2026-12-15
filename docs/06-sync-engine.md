@@ -94,7 +94,7 @@ On expiry, a PIN restores local access. Unlocking with the account password whil
 
 ### Failure reasons shown to users
 
-`frontend/src/lib/syncErrors.ts` classifies each failed attempt and stores the kind in `errorMessage`, next to the server's per-change `code`. `syncErrorText()` turns either into an English or Arabic sentence from the `syncErrors` section of `dictionary.ts`. The sync drawer, the transaction queue and the assignment page show it, and a manual sync shows a toast.
+`frontend/src/lib/syncErrors.ts` classifies each failed attempt and stores the kind in `errorMessage`, next to the server's per-change `code`. `syncErrorText()` turns either into an English or Arabic sentence from the `syncErrors` section of `dictionary.ts`. The sync drawer, the transaction queue and the assignment page show it. A manual "Sync now" (`syncNow(true)`) skips the retry delay for waiting changes and shows the result as a toast.
 
 | Kind | Cause |
 | --- | --- |

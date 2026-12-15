@@ -36,7 +36,7 @@ export const SyncIndicator: React.FC = () => {
   const handleSyncClick = async () => {
     if (needsLogin) setIsDrawerOpen(false);
     else showToast(t.syncStatus.syncing, 'info');
-    const failure = await syncNow();
+    const failure = await syncNow(true);
     if (failure && !needsLogin) showToast(t.syncErrors.toastTitle, 'error', failureText(t, failure));
   };
 

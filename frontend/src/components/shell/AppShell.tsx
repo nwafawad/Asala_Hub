@@ -166,7 +166,7 @@ export const AppShell: React.FC<AppShellProps> = ({ currentTab, children, onTabC
 
             <button
               autoFocus
-              onClick={() => syncNow()}
+              onClick={() => syncNow(true)}
               disabled={!isOnline}
               className="inline-flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
             >
