@@ -59,21 +59,21 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-6 antialiased relative">
+    <div className="min-h-screen bg-background text-foreground flex items-center justify-center px-4 pt-20 pb-6 sm:px-6 antialiased relative">
       {/* Top Header Actions: Language Switcher & Theme Toggle */}
-      <div className="absolute top-6 right-6 rtl:right-auto rtl:left-6 flex items-center gap-2">
+      <div className="absolute top-4 end-4 sm:end-6 flex items-center gap-2">
         <button
           onClick={toggleLanguage}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer shadow-xs"
+          className="inline-flex h-11 items-center justify-center gap-1.5 px-3 rounded-lg border border-border bg-card text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer shadow-xs"
           title={t.actions.switchLanguage}
         >
-          <Languages className="w-3.5 h-3.5 text-primary" />
+          <Languages className="size-4 text-primary" />
           <span>{t.actions.switchLanguage}</span>
         </button>
 
         <button
           onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-          className="p-2 rounded-lg border border-border bg-card text-foreground hover:bg-muted transition-colors cursor-pointer shadow-xs"
+          className="inline-flex size-11 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-muted transition-colors cursor-pointer shadow-xs"
           title={t.actions.toggleTheme}
         >
           {theme === 'dark' ? (
@@ -84,7 +84,7 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
         </button>
       </div>
 
-      <div className="w-full max-w-md bg-card border border-border rounded-2xl shadow-xl p-8 flex flex-col gap-6 animate-in fade-in-0 zoom-in-95 duration-200">
+      <div className="w-full max-w-md bg-card border border-border rounded-2xl shadow-xl p-5 sm:p-8 flex flex-col gap-6 animate-in fade-in-0 zoom-in-95 duration-200">
         {/* Brand Header */}
         <div className="flex flex-col items-center text-center gap-2">
           <BrandMark className="h-16" />
@@ -151,7 +151,7 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
               role="checkbox"
               aria-checked={hasAcceptedConsent}
               onClick={() => setHasAcceptedConsent(!hasAcceptedConsent)}
-              className="flex items-start gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer text-left"
+              className="flex items-start gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer text-start"
             >
               {hasAcceptedConsent ? (
                 <CheckSquare className="w-4 h-4 text-primary shrink-0 mt-0.5" />
@@ -168,7 +168,7 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
             role="checkbox"
             aria-checked={rememberMe}
             onClick={() => setRememberMe(!rememberMe)}
-            className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer self-start"
+            className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer text-start self-start"
           >
             {rememberMe ? (
               <CheckSquare className="w-4 h-4 text-primary shrink-0" />
@@ -182,7 +182,7 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
           <button
             type="submit"
             disabled={isSubmitting || !hasAcceptedConsent}
-            className="w-full h-10 mt-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+            className="w-full min-h-11 mt-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer shadow-sm"
           >
             <LogIn className="w-4 h-4 rtl:rotate-180" />
             <span>{isSubmitting ? t.auth.signingIn : t.auth.signInButton}</span>

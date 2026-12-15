@@ -217,7 +217,7 @@ export function GuestEntry({ children }: { children: React.ReactNode }) {
   }, [login]);
 
   if (login) return <main id="sign-in" tabIndex={-1}>
-    <a href="#home" className="absolute start-4 top-6 z-10 inline-flex items-center gap-1 p-2 text-sm font-medium">
+    <a href="#home" className="absolute start-4 sm:start-6 top-4 z-10 inline-flex h-11 items-center gap-1 p-2 text-sm font-medium">
       <ArrowLeft className="rtl:rotate-180" size={18} />{t.landing.back}
     </a>
     {children}

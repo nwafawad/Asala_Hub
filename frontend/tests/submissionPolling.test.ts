@@ -15,6 +15,7 @@ import type { SubmissionReadDTO } from '@/types/api';
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('@/lib/api', () => ({ api: { get, post } }));
 vi.mock('@/lib/compress', () => ({ compressGzipStream: async () => null }));
+vi.mock('@/components/ui/InfoTooltip', () => ({ InfoTooltip: () => null }));
 
 vi.mock('@/context/I18nContext', () => ({ useI18n: () => ({ t: dictionary.en }) }));
 vi.mock('@/context/OverlayContext', () => ({ useOverlay: () => ({ showToast: vi.fn() }) }));

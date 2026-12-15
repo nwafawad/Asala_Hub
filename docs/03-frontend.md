@@ -44,6 +44,12 @@ On initial entry, `HomeContent.tsx` uses `?tab=` if supplied, otherwise it resto
 
 > **Role detection (S-5).** Online login uses the role from `/auth/me`. Offline login uses the verified local profile. `frontend/src/lib/utils.ts` and `frontend/src/components/auth/LoginForm.tsx` route users by role.
 
+### Mobile controls
+
+The menu, language, theme and profile buttons in `frontend/src/components/shell/Header.tsx` use 44 px square targets on phones. `frontend/src/components/ui/InfoTooltip.tsx` opens help outside the scrolling page and keeps it within the viewport.
+
+In `frontend/src/components/educator/CourseBuilder.tsx`, the three creation buttons stack when the banner has less than 32 rem of available width. The module and assignment editors give the preview tabs and save actions separate rows on phones. The grade book, student register and sync queue place row actions below the details on narrow screens. See the [mobile smoke checks](10-testing.md#frontend-smoke-checks).
+
 ## Assignments and grading
 
 - In `frontend/src/components/student/AssignmentWorkspace.tsx`, Arabic layouts prefer `assignmentSchema.instructionsAr`. The fallback order is the default instructions, module content and a translated empty state.

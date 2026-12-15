@@ -183,35 +183,35 @@ export const SettingsView: React.FC = () => {
       </div>
 
       {/* Tab Switcher */}
-      <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-muted border border-border self-start">
+      <div className="grid grid-cols-2 lg:flex lg:self-start gap-2 p-1.5 rounded-2xl bg-muted border border-border">
         <button
           onClick={() => setActiveTab('profile')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+          className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 max-lg:min-h-11 px-2 sm:px-4 py-2 rounded-xl text-xs font-bold text-balance transition-all cursor-pointer ${
             activeTab === 'profile'
               ? 'bg-card text-foreground shadow-xs'
               : 'text-muted-foreground hover:text-foreground'
           }`}
         >
-          <User className="w-4 h-4 text-primary" />
+          <User className="w-4 h-4 shrink-0 text-primary" />
           <span>Profile & Passcode Security</span>
         </button>
 
         <button
           onClick={() => setActiveTab('storage')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+          className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 max-lg:min-h-11 px-2 sm:px-4 py-2 rounded-xl text-xs font-bold text-balance transition-all cursor-pointer ${
             activeTab === 'storage'
               ? 'bg-card text-foreground shadow-xs'
               : 'text-muted-foreground hover:text-foreground'
           }`}
         >
-          <HardDrive className="w-4 h-4 text-emerald-500" />
+          <HardDrive className="w-4 h-4 shrink-0 text-emerald-500" />
           <span>Device Storage & Privacy</span>
         </button>
       </div>
 
       {activeTab === 'profile' ? (
         /* Tab 1: Profile & Passcode Security */
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* User Profile Card */}
           <div className="p-6 rounded-2xl bg-card border border-border shadow-xs flex flex-col justify-between gap-6">
             <div className="flex flex-col gap-4">
@@ -234,17 +234,17 @@ export const SettingsView: React.FC = () => {
               </div>
 
               <div className="flex flex-col gap-3.5 pt-2">
-                <div className="flex items-center justify-between text-xs border-b border-border pb-2.5">
+                <div className="flex items-center justify-between gap-2 text-xs border-b border-border pb-2.5">
                   <span className="text-muted-foreground">Full Name:</span>
-                  <span className="font-semibold text-foreground">{user?.fullName || 'User'}</span>
+                  <span className="text-end wrap-anywhere font-semibold text-foreground">{user?.fullName || 'User'}</span>
                 </div>
 
-                <div className="flex items-center justify-between text-xs border-b border-border pb-2.5">
+                <div className="flex items-center justify-between gap-2 text-xs border-b border-border pb-2.5">
                   <span className="text-muted-foreground">Email Address:</span>
-                  <span className="font-mono text-foreground">{user?.email || '—'}</span>
+                  <span className="text-end wrap-anywhere font-mono text-foreground">{user?.email || '—'}</span>
                 </div>
 
-                <div className="flex items-center justify-between text-xs border-b border-border pb-2.5">
+                <div className="flex items-center justify-between gap-2 text-xs border-b border-border pb-2.5">
                   <span className="text-muted-foreground">System Role:</span>
                   <span className="font-semibold text-primary capitalize">{user?.role || 'Student'}</span>
                 </div>
@@ -333,7 +333,7 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="submit"
                     disabled={!pin || pin.length < 4 || pin !== confirmPin}
-                    className="flex-1 h-10 w-full rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                    className="sm:flex-1 min-h-11 lg:min-h-10 w-full rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity flex items-center justify-center gap-2 cursor-pointer shadow-xs"
                   >
                     {isSaved ? (
                       <>
@@ -352,7 +352,7 @@ export const SettingsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleRemovePin}
-                      className="h-10 px-4 rounded-xl border border-border bg-muted/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-semibold transition-colors cursor-pointer"
+                      className="min-h-11 lg:min-h-10 w-full sm:w-auto px-4 rounded-xl border border-border bg-muted/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-semibold transition-colors cursor-pointer"
                     >
                       Remove
                     </button>
@@ -372,7 +372,7 @@ export const SettingsView: React.FC = () => {
         <div className="flex flex-col gap-6">
           {/* Storage Quota Card */}
           <div className="p-6 rounded-2xl bg-card border border-border shadow-xs flex flex-col gap-5">
-            <div className="flex items-center justify-between border-b border-border pb-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
               <div className="flex items-center gap-2">
                 <HardDrive className="w-5 h-5 text-primary" />
                 <h3 className="text-base font-bold font-heading text-foreground">
@@ -381,7 +381,7 @@ export const SettingsView: React.FC = () => {
               </div>
               <button
                 onClick={loadStorageInfo}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-semibold transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center shrink-0 max-lg:min-h-11 gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-semibold transition-colors cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5 text-primary" />
                 <span>Refresh Usage</span>
@@ -389,7 +389,7 @@ export const SettingsView: React.FC = () => {
             </div>
 
             <div className="flex flex-col gap-2 p-4 rounded-xl bg-background border border-border">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-foreground flex items-center gap-1.5">
                   <HardDrive className="w-4 h-4 text-primary" />
                   Local Storage Space Used
@@ -414,7 +414,7 @@ export const SettingsView: React.FC = () => {
           </div>
 
           {/* Data Export & Clear Storage Section */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Export Data Card */}
             <div className="p-5 rounded-2xl border border-border bg-card shadow-xs flex flex-col justify-between gap-4">
               <div className="flex flex-col gap-1.5">
@@ -428,7 +428,7 @@ export const SettingsView: React.FC = () => {
               </div>
               <button
                 onClick={handleExportData}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs self-start"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs max-lg:min-h-11 lg:self-start"
               >
                 <Download className="w-4 h-4" />
                 <span>Export My Data</span>
@@ -448,7 +448,7 @@ export const SettingsView: React.FC = () => {
               </div>
               <button
                 onClick={openClearConfirm}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-destructive text-destructive-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs self-start"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-destructive text-destructive-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs max-lg:min-h-11 lg:self-start"
               >
                 <Trash2 className="w-4 h-4" />
                 <span>Clear Local Data</span>
@@ -478,7 +478,7 @@ export const SettingsView: React.FC = () => {
             aria-labelledby="clear-data-title"
             aria-describedby="clear-data-body"
             onKeyDown={e => { if (e.key === 'Escape') setIsConfirmDeleteOpen(false); }}
-            className="max-w-md w-full p-6 rounded-2xl bg-card border border-border shadow-2xl flex flex-col gap-4"
+            className="max-w-md w-full max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 rounded-2xl bg-card border border-border shadow-2xl flex flex-col gap-4"
           >
             <h3 id="clear-data-title" className="text-lg font-bold font-heading text-foreground">
               {t.ui.clearData.title}
@@ -491,11 +491,11 @@ export const SettingsView: React.FC = () => {
                 {t.ui.clearData.pendingWarning.replace('{count}', String(unsyncedCount))}
               </p>
             )}
-            <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-end gap-3 pt-2">
               <button
                 autoFocus
                 onClick={() => setIsConfirmDeleteOpen(false)}
-                className="px-4 py-2 rounded-xl border border-border bg-muted text-xs font-semibold text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
+                className="max-lg:min-h-11 px-4 py-2 rounded-xl border border-border bg-muted text-xs font-semibold text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
               >
                 {t.ui.clearData.cancel}
               </button>
@@ -504,7 +504,7 @@ export const SettingsView: React.FC = () => {
                   setIsConfirmDeleteOpen(false);
                   await handleDeleteLocalData();
                 }}
-                className="px-4 py-2 rounded-xl bg-destructive text-destructive-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+                className="max-lg:min-h-11 px-4 py-2 rounded-xl bg-destructive text-destructive-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
               >
                 {unsyncedCount > 0 ? t.ui.clearData.confirmPending : t.ui.clearData.confirm}
               </button>

@@ -109,6 +109,8 @@ Use disposable accounts and local test data. These are manual checks for the [fr
 | Area | Steps and expected result |
 | :--- | :--- |
 | Sign-in | Sign in with email remembering disabled. Reload the same tab and check that the session resumes. Reload with an idle lock and check it stays locked. In a fresh tab without the tab key, verify that the password is required. Check access to cached work after an offline sign-in. |
+| Mobile controls | At 320, 375, 768 and 1024 CSS px, check English and Arabic. On a short screen, Home, language and theme should clear the sign-in card. After sign-in, check that the header controls line up and opening or dismissing help leaves `#main-content` without horizontal scrolling. |
+| Educator actions | Check Curriculum with and without a course. Open both editors and switch to preview. Check that the save and cancel actions fit. With sample submissions, roster records and failed transactions, reach grading, enrollment and retry actions without panning. Check both Sync Queue views, Settings tabs and the clear-data dialog. Cancel without saving or clearing anything. |
 | Admin failures | Block dashboard, user list and user detail requests one at a time. Check for an error with Retry and dashes for failed counts. Restore the request and retry. A failed account change must never show success. |
 | Admin navigation | In English and Arabic at phone width, open the drawer. Try Escape, the backdrop and tab selection separately. Check the skip link and Alt+1 / Alt+2 with a keyboard. |
 | Student submission | Check Arabic instructions and their fallback. Try whitespace alone, then an attachment without text. Wait for file reading to finish. Submit offline and check for a queued state until the server receipt arrives. |

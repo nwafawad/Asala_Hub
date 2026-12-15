@@ -75,8 +75,8 @@ export const QuizBuilder: React.FC<QuizBuilderProps> = ({
   };
 
   return (
-    <div className="p-6 rounded-2xl bg-card border border-border flex flex-col gap-6">
-      <div className="flex items-center justify-between border-b border-border pb-4">
+    <div className="p-3 sm:p-6 rounded-2xl bg-card border border-border flex flex-col gap-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
         <h3 className="text-sm font-bold font-heading flex items-center gap-2">
           <HelpCircle className="w-4 h-4 text-primary" />
           <span>Interactive Quiz Builder ({quizQuestions.length} Questions)</span>
@@ -84,7 +84,7 @@ export const QuizBuilder: React.FC<QuizBuilderProps> = ({
         <button
           type="button"
           onClick={addQuizQuestion}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-colors cursor-pointer"
+          className="inline-flex items-center justify-center max-lg:min-h-11 sm:shrink-0 gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-colors cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>Add Question</span>
@@ -120,7 +120,7 @@ export const QuizBuilder: React.FC<QuizBuilderProps> = ({
       {/* Questions List */}
       <div className="flex flex-col gap-5">
         {quizQuestions.map((q, qIndex) => (
-          <div key={q.id} className="p-5 rounded-xl border border-border bg-background flex flex-col gap-4">
+          <div key={q.id} className="p-3 sm:p-5 rounded-xl border border-border bg-background flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-primary uppercase tracking-wider">
                 Question #{qIndex + 1}
@@ -128,7 +128,7 @@ export const QuizBuilder: React.FC<QuizBuilderProps> = ({
               <button
                 type="button"
                 onClick={() => removeQuizQuestion(q.id)}
-                className="p-1 rounded-lg text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center max-lg:size-11 shrink-0 p-1 rounded-lg text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -144,7 +144,7 @@ export const QuizBuilder: React.FC<QuizBuilderProps> = ({
                   setQuizQuestions(quizQuestions.map(item => (item.id === q.id ? { ...item, prompt: val } : item)));
                 }}
                 placeholder="Question prompt in English..."
-                className="px-3.5 py-2 rounded-xl border border-input bg-background text-xs font-semibold"
+                className="min-w-0 px-3.5 py-2 rounded-xl border border-input bg-background text-xs font-semibold"
               />
               <input
                 type="text"
@@ -155,12 +155,12 @@ export const QuizBuilder: React.FC<QuizBuilderProps> = ({
                   setQuizQuestions(quizQuestions.map(item => (item.id === q.id ? { ...item, promptAr: val } : item)));
                 }}
                 placeholder="السؤال بالعربية..."
-                className="px-3.5 py-2 rounded-xl border border-input bg-background text-xs font-semibold font-arabic"
+                className="min-w-0 px-3.5 py-2 rounded-xl border border-input bg-background text-xs font-semibold font-arabic"
               />
             </div>
 
             {/* Options List */}
-            <div className="flex flex-col gap-2 pl-2">
+            <div className="flex flex-col gap-2 sm:ps-2">
               <label className="text-[11px] font-bold text-muted-foreground">
                 Options (Select radio for correct answer)
               </label>
@@ -171,7 +171,7 @@ export const QuizBuilder: React.FC<QuizBuilderProps> = ({
                     name={`correct-${q.id}`}
                     checked={opt.isCorrect}
                     onChange={() => setCorrectOption(q.id, opt.id)}
-                    className="w-4 h-4 text-primary cursor-pointer"
+                    className="w-4 h-4 shrink-0 text-primary cursor-pointer"
                   />
                   <input
                     type="text"
@@ -189,14 +189,14 @@ export const QuizBuilder: React.FC<QuizBuilderProps> = ({
                       );
                     }}
                     placeholder="Option text EN"
-                    className="flex-1 px-3 py-1.5 rounded-lg border border-input bg-background text-xs"
+                    className="min-w-0 flex-1 px-3 py-1.5 rounded-lg border border-input bg-background text-xs"
                   />
                 </div>
               ))}
               <button
                 type="button"
                 onClick={() => addQuizOption(q.id)}
-                className="self-start text-[11px] font-bold text-primary hover:underline cursor-pointer pt-1"
+                className="max-lg:min-h-11 sm:self-start text-[11px] font-bold text-primary hover:underline cursor-pointer pt-1"
               >
                 Add Choice Option
               </button>

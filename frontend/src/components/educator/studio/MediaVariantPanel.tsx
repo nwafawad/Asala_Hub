@@ -31,7 +31,7 @@ export const MediaVariantPanel: React.FC<MediaVariantPanelProps> = ({
   formatSecs,
 }) => {
   return (
-    <div className="p-6 rounded-2xl bg-card border border-border flex flex-col gap-5">
+    <div className="p-4 sm:p-6 rounded-2xl bg-card border border-border flex flex-col gap-5">
       <h3 className="text-sm font-bold font-heading flex items-center gap-2">
         <Mic className="w-4 h-4 text-primary" />
         <span>Audio Lecture & Voice Recorder</span>
@@ -48,12 +48,12 @@ export const MediaVariantPanel: React.FC<MediaVariantPanelProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="grid w-full gap-2 sm:w-auto sm:flex sm:gap-3">
           {!isRecording ? (
             <button
               type="button"
               onClick={startRecording}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-colors cursor-pointer"
+              className="inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-colors cursor-pointer"
             >
               <Mic className="w-4 h-4" />
               <span>Start Recording</span>
@@ -62,7 +62,7 @@ export const MediaVariantPanel: React.FC<MediaVariantPanelProps> = ({
             <button
               type="button"
               onClick={stopRecording}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 transition-colors cursor-pointer animate-pulse"
+              className="inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 transition-colors cursor-pointer animate-pulse"
             >
               <Pause className="w-4 h-4" />
               <span>Stop Recording</span>
@@ -73,7 +73,7 @@ export const MediaVariantPanel: React.FC<MediaVariantPanelProps> = ({
             <button
               type="button"
               onClick={toggleAudioPlayback}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-border bg-card text-foreground text-xs font-bold hover:bg-muted transition-colors cursor-pointer"
+              className="inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-border bg-card text-foreground text-xs font-bold hover:bg-muted transition-colors cursor-pointer"
             >
               {isPlayingAudio ? (
                 <Pause className="w-4 h-4 text-primary" />
@@ -93,7 +93,7 @@ export const MediaVariantPanel: React.FC<MediaVariantPanelProps> = ({
           type="file"
           accept="audio/*"
           onChange={handleAudioFileUpload}
-          className="block w-full text-xs text-muted-foreground file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer"
+          className="block w-full text-xs text-muted-foreground file:me-4 file:min-h-11 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer"
         />
       </div>
 

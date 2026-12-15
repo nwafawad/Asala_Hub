@@ -355,21 +355,21 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-background text-foreground flex flex-col overflow-hidden animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 bg-background text-foreground flex flex-col overflow-y-auto animate-in fade-in duration-200">
       {/* Studio Header Bar */}
-      <header className="h-16 px-6 border-b border-border bg-card/80 backdrop-blur-md flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-3">
+      <header className="grid gap-3 px-4 py-3 sm:grid-cols-2 sm:items-center sm:px-6 lg:flex lg:min-h-16 lg:py-2 lg:justify-between border-b border-border bg-card/80 backdrop-blur-md shrink-0">
+        <div className="flex items-center gap-3 min-w-0 sm:col-span-2">
           <div className="p-2 rounded-xl bg-primary/10 text-primary">
             <Sparkles className="w-5 h-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <h2 className="text-base font-bold font-heading">
                 {initialModule ? 'Edit Module Studio' : 'Create Module Studio'}
               </h2>
               {courseTitle && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-primary/10 text-primary text-[11px] font-bold border border-primary/20">
-                  <BookOpen className="w-3 h-3 text-primary" />
+                <span className="inline-flex items-center wrap-anywhere gap-1 px-2.5 py-0.5 rounded-lg bg-primary/10 text-primary text-[11px] font-bold border border-primary/20">
+                  <BookOpen className="w-3 h-3 shrink-0 text-primary" />
                   <span>Target: {courseCode ? `[${courseCode}] ` : ''}{courseTitle}</span>
                 </span>
               )}
@@ -381,11 +381,11 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
         </div>
 
         {/* Tab Switcher: Edit vs Live Preview */}
-        <div className="flex items-center bg-muted/50 p-1 rounded-xl border border-border">
+        <div className="grid grid-cols-2 lg:flex lg:items-center shrink-0 bg-muted/50 p-1 rounded-xl border border-border">
           <button
             type="button"
             onClick={() => setActiveStudioTab('edit')}
-            className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+            className={`inline-flex items-center justify-center max-lg:min-h-11 gap-2 px-2 sm:px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
               activeStudioTab === 'edit'
                 ? 'bg-card text-primary shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'
@@ -397,7 +397,7 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
           <button
             type="button"
             onClick={() => setActiveStudioTab('preview')}
-            className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+            className={`inline-flex items-center justify-center max-lg:min-h-11 gap-2 px-2 sm:px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
               activeStudioTab === 'preview'
                 ? 'bg-card text-primary shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'
@@ -409,11 +409,11 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
         </div>
 
         {/* Save & Exit Actions */}
-        <div className="flex items-center gap-2">
+        <div className="grid grid-cols-2 lg:flex lg:items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-2 rounded-xl border border-border text-xs font-semibold hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            className="max-lg:min-h-11 px-3.5 py-2 rounded-xl border border-border text-xs font-semibold hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
           >
             Cancel
           </button>
@@ -421,7 +421,7 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
             type="button"
             onClick={handleSubmit}
             disabled={isSaving}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs disabled:opacity-50"
+            className="inline-flex items-center justify-center max-lg:min-h-11 gap-2 px-2 sm:px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs disabled:opacity-50"
           >
             <Save className="w-4 h-4" />
             <span>{isSaving ? 'Saving...' : 'Save & Publish'}</span>
@@ -430,23 +430,23 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
       </header>
 
       {/* Main Studio Body */}
-      <div className="flex-1 overflow-y-auto p-6 max-w-6xl w-full mx-auto">
+      <div className="flex-1 min-h-40 overflow-y-auto p-4 sm:p-6 max-w-6xl w-full mx-auto">
         {activeStudioTab === 'edit' ? (
           <form onSubmit={handleSubmit} className="flex flex-col gap-6">
             {/* Top Bar: Language Selector & Basic Info */}
-            <div className="p-6 rounded-2xl bg-card border border-border flex flex-col gap-5 shadow-xs">
-              <div className="flex items-center justify-between border-b border-border pb-4">
+            <div className="p-4 sm:p-6 rounded-2xl bg-card border border-border flex flex-col gap-5 shadow-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between border-b border-border pb-4">
                 <div className="flex items-center gap-2">
                   <BookOpen className="w-4 h-4 text-primary" />
                   <h3 className="text-sm font-bold font-heading">Module Metadata</h3>
                 </div>
 
                 {/* Bilingual EN / AR Selector */}
-                <div className="flex items-center bg-muted/40 p-1 rounded-xl border border-border">
+                <div className="grid grid-cols-2 sm:flex sm:items-center bg-muted/40 p-1 rounded-xl border border-border">
                   <button
                     type="button"
                     onClick={() => setActiveLangTab('en')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    className={`inline-flex items-center justify-center max-lg:min-h-11 gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                       activeLangTab === 'en'
                         ? 'bg-card text-foreground shadow-xs'
                         : 'text-muted-foreground hover:text-foreground'
@@ -458,7 +458,7 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveLangTab('ar')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    className={`inline-flex items-center justify-center max-lg:min-h-11 gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                       activeLangTab === 'ar'
                         ? 'bg-card text-foreground shadow-xs'
                         : 'text-muted-foreground hover:text-foreground'
@@ -505,7 +505,7 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
               {/* Type Selector Grid */}
               <div className="flex flex-col gap-2">
                 <label className="text-xs font-semibold text-foreground">Module Content Type</label>
-                <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
                   {[
                     { id: 'reading', label: 'Reading', icon: FileText, color: 'emerald' },
                     { id: 'audio', label: 'Audio Lecture', icon: Mic, color: 'primary' },
@@ -521,7 +521,7 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => setType(item.id as CachedModule['type'])}
-                        className={`p-3 rounded-xl border text-xs font-semibold flex flex-col items-center gap-2 transition-all cursor-pointer ${
+                        className={`p-3 rounded-xl max-sm:px-1 border text-xs font-semibold flex flex-col items-center gap-2 transition-all cursor-pointer ${
                           isSelected
                             ? 'bg-primary/10 border-primary text-primary shadow-xs'
                             : 'bg-muted/20 border-border text-muted-foreground hover:bg-muted'
@@ -776,9 +776,9 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
           </form>
         ) : (
           /* LIVE PREVIEW TAB */
-          <div className="p-8 rounded-3xl bg-card border border-border flex flex-col gap-6 shadow-xl animate-in fade-in duration-150">
-            <div className="flex items-center justify-between border-b border-border pb-4">
-              <div className="flex items-center gap-3">
+          <div className="p-4 sm:p-8 rounded-3xl wrap-anywhere bg-card border border-border flex flex-col gap-6 shadow-xl animate-in fade-in duration-150">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border pb-4">
+              <div className="flex flex-wrap items-center gap-3">
                 <span className="px-3 py-1 rounded-lg bg-primary/10 text-primary text-xs font-bold uppercase tracking-wider">
                   {type} Module
                 </span>
@@ -810,7 +810,7 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
 
             {type === 'audio' && (
               <div className="p-6 rounded-2xl bg-primary/10 border border-primary/20 flex flex-col gap-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <span className="text-xs font-bold text-primary flex items-center gap-2">
                     <Mic className="w-4 h-4" />
                     <span>Audio Lecture</span>
@@ -818,7 +818,7 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
                   {audioUrl && (
                     <button
                       onClick={toggleAudioPlayback}
-                      className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold flex items-center gap-2 cursor-pointer"
+                      className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center max-lg:min-h-11 gap-2 cursor-pointer"
                     >
                       {isPlayingAudio ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                       <span>{isPlayingAudio ? 'Pause Audio' : 'Play Audio'}</span>

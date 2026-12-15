@@ -109,7 +109,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ activeTab, setActiv
           {onClose && (
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted md:hidden cursor-pointer"
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted md:hidden cursor-pointer"
               aria-label="Close navigation drawer"
             >
               <X className="w-5 h-5" />
@@ -126,7 +126,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ activeTab, setActiv
                 key={item.id}
                 onClick={() => handleTabClick(item.id)}
                 className={cn(
-                  'flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs transition-all cursor-pointer whitespace-nowrap overflow-hidden',
+                  'flex min-h-11 md:min-h-0 items-center gap-3 px-3 py-2.5 rounded-xl text-xs transition-all cursor-pointer whitespace-nowrap overflow-hidden',
                   isActive
                     ? 'bg-primary/10 text-primary font-semibold'
                     : 'text-muted-foreground font-medium hover:bg-muted hover:text-foreground'

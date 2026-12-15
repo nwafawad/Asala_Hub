@@ -38,24 +38,21 @@ export const Header: React.FC<HeaderProps> = ({ onMenuToggle, menuOpen }) => {
 
   return (
     <>
-      <header className="h-16 border-b border-border bg-card/80 backdrop-blur-md px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 transition-colors gap-2">
-        <div className="flex items-center gap-2 sm:gap-3 flex-1 max-w-xs sm:max-w-md">
-          {onMenuToggle && (
-            <button
-              onClick={onMenuToggle}
-              className="p-2 rounded-lg border border-border bg-background text-foreground hover:bg-muted md:hidden cursor-pointer shrink-0"
-              aria-label={menuOpen ? t.ui.closeMenu : t.ui.openMenu}
-              aria-expanded={menuOpen ?? false}
-            >
-              <Menu className="w-4 h-4" />
-            </button>
-          )}
-          {/* The global search box was removed: it had no search behind it (F-15). */}
-        </div>
+      <header className="min-h-16 py-1 border-b border-border bg-card/80 backdrop-blur-md px-4 sm:px-6 flex items-center justify-end sticky top-0 z-30 transition-colors gap-2">
+        {onMenuToggle && (
+          <button
+            onClick={onMenuToggle}
+            className="me-auto inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-muted md:hidden cursor-pointer"
+            aria-label={menuOpen ? t.ui.closeMenu : t.ui.openMenu}
+            aria-expanded={menuOpen ?? false}
+          >
+            <Menu className="size-4" />
+          </button>
+        )}
 
-        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           {isOfflineSession && (
-            <div className="hidden sm:block">
+            <div className="hidden sm:block min-w-0">
               <StatusPill label={t.auth.signedInOffline} variant="warning" />
             </div>
           )}
@@ -64,18 +61,18 @@ export const Header: React.FC<HeaderProps> = ({ onMenuToggle, menuOpen }) => {
 
           <button
             onClick={handleToggleLanguage}
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-border bg-background text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer focus:ring-2 focus:ring-primary/20"
-            aria-label="Switch interface language"
-            title="Switch Language"
+            className="inline-flex size-11 shrink-0 items-center justify-center gap-1.5 sm:w-auto sm:px-3 rounded-lg border border-border bg-background text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer focus:ring-2 focus:ring-primary/20"
+            aria-label={t.actions.switchLanguage}
+            title={t.actions.switchLanguage}
           >
-            <Languages className="w-3.5 h-3.5 text-primary" />
+            <Languages className="size-4 text-primary" />
             <span className="hidden sm:inline">{t.actions.switchLanguage}</span>
           </button>
 
           <button
             onClick={handleToggleTheme}
-            className="p-2 rounded-lg border border-border bg-background text-foreground hover:bg-muted transition-colors cursor-pointer focus:ring-2 focus:ring-primary/20"
-            aria-label="Toggle light and dark color theme"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-muted transition-colors cursor-pointer focus:ring-2 focus:ring-primary/20"
+            aria-label={t.actions.toggleTheme}
             title={t.actions.toggleTheme}
           >
             {theme === 'dark' ? (
@@ -91,19 +88,19 @@ export const Header: React.FC<HeaderProps> = ({ onMenuToggle, menuOpen }) => {
               <DropdownMenu.Trigger asChild>
                 <button
                   aria-label="Open user profile menu"
-                  className="flex items-center gap-2 p-1.5 rounded-lg border border-border bg-background hover:bg-muted transition-colors cursor-pointer focus:ring-2 focus:ring-primary/20"
+                  className="inline-flex size-11 shrink-0 items-center justify-center gap-2 sm:w-auto sm:px-2 rounded-lg border border-border bg-background hover:bg-muted transition-colors cursor-pointer focus:ring-2 focus:ring-primary/20"
                 >
                   <div className="w-7 h-7 rounded-full bg-primary/20 text-primary flex items-center justify-center text-xs font-bold">
                     {getInitials(user.fullName)}
                   </div>
-                  <span className="text-xs font-semibold text-foreground hidden sm:inline">
+                  <span className={`max-w-32 truncate text-xs font-semibold text-foreground hidden lg:max-w-52 ${isOfflineSession ? 'lg:inline' : 'sm:inline'}`}>
                     {user.fullName}
                   </span>
                 </button>
               </DropdownMenu.Trigger>
 
               <DropdownMenu.Portal>
-                <DropdownMenu.Content align="end" className="z-50 min-w-[200px] bg-card border border-border p-2 rounded-xl shadow-lg animate-in fade-in-0 zoom-in-95">
+                <DropdownMenu.Content align="end" collisionPadding={12} className="z-50 min-w-[200px] max-w-[calc(100vw-1.5rem)] wrap-anywhere bg-card border border-border p-2 rounded-xl shadow-lg animate-in fade-in-0 zoom-in-95">
                   <div className="px-3 py-2 border-b border-border mb-1">
                     <p className="text-xs font-bold text-foreground">{user.fullName}</p>
                     <p className="text-[10px] text-muted-foreground">{user.email} ({isEducator ? 'Educator' : 'Student'})</p>

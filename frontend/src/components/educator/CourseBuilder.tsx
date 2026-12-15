@@ -34,6 +34,7 @@ import { InfoTooltip } from '@/components/ui/InfoTooltip';
 
 export const CourseBuilder: React.FC = () => {
   const { t, language } = useI18n();
+  const curriculum = t.educator.curriculum;
   const { showToast } = useOverlay();
 
   const [courses, setCourses] = useState<CachedCourse[]>([]);
@@ -240,11 +241,11 @@ export const CourseBuilder: React.FC = () => {
   return (
     <div className="flex flex-col gap-8 max-w-7xl mx-auto animate-in fade-in duration-200">
       {/* Header Banner */}
-      <div className="p-6 rounded-2xl bg-card border border-border shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex flex-col gap-1.5">
+      <div className="@container p-5 sm:p-6 rounded-2xl bg-card border border-border shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex items-center gap-2">
             <h2 className="text-2xl font-bold font-heading text-foreground">
-              {t.educator?.curriculum?.title || 'Curriculum & Lesson Authoring'}
+              {curriculum.title}
             </h2>
             <InfoTooltip
               title="Offline Authoring Mode"
@@ -257,84 +258,84 @@ export const CourseBuilder: React.FC = () => {
 
           {/* Course Selection Awareness Badge */}
           {activeCourse ? (
-            <div className="flex items-center gap-2 mt-1">
-              <span className="text-xs font-bold text-foreground">Active Target Course:</span>
-              <span className="text-xs font-bold text-primary bg-primary/10 border border-primary/20 px-2.5 py-0.5 rounded-lg flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2 mt-1">
+              <span className="text-xs font-bold text-foreground">{curriculum.activeCourse}</span>
+              <span className="text-xs font-bold text-primary bg-primary/10 border border-primary/20 px-2.5 py-0.5 rounded-lg flex items-center gap-1.5 wrap-anywhere [&>svg]:shrink-0">
                 <BookOpen className="w-3.5 h-3.5 text-primary" />
                 <span>[{activeCourse.code}] {language === 'ar' && activeCourse.titleAr ? activeCourse.titleAr : activeCourse.title}</span>
               </span>
             </div>
           ) : (
-            <div className="flex items-center gap-2 mt-1">
-              <span className="text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 rounded-lg flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2 mt-1">
+              <span className="text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 rounded-lg flex items-center gap-1.5 wrap-anywhere [&>svg]:shrink-0">
                 <AlertCircle className="w-3.5 h-3.5" />
-                <span>No Course Selected — Select an assigned course on the left to start authoring</span>
+                <span>{curriculum.chooseCourse}</span>
               </span>
             </div>
           )}
         </div>
 
-        <div className="flex items-center gap-2 self-start md:self-center shrink-0">
+        <div className="grid auto-rows-fr gap-2 @lg:grid-cols-3 xl:flex xl:shrink-0">
           <button
             onClick={() => setIsCreatingCourse(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-primary/30 bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-colors cursor-pointer"
+            className="inline-flex min-h-11 items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border border-primary/30 bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-colors cursor-pointer"
           >
-            <BookOpen className="w-4 h-4" />
-            <span>New Course</span>
+            <BookOpen className="size-4 shrink-0" />
+            <span>{curriculum.newCourse}</span>
           </button>
           
           <button
             disabled={!activeCourse}
             onClick={() => {
               if (!activeCourse) {
-                showToast('No Course Selected', 'error', 'Please select or create a course before adding modules.');
+                showToast(curriculum.noCourse, 'error', curriculum.chooseCourse);
                 return;
               }
               setActiveEditorState({ mode: 'module', module: 'new' });
             }}
-            title={!activeCourse ? 'Select or create a course first' : 'Add Learning Module'}
-            className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold shadow-xs transition-all cursor-pointer ${
+            title={!activeCourse ? curriculum.chooseCourse : curriculum.addLearningModule}
+            className={`inline-flex min-h-11 items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold shadow-xs transition-all cursor-pointer ${
               !activeCourse ? 'opacity-40 cursor-not-allowed' : 'hover:opacity-90'
             }`}
           >
-            <Plus className="w-4 h-4" />
-            <span>Add Learning Module</span>
+            <Plus className="size-4 shrink-0" />
+            <span>{curriculum.addLearningModule}</span>
           </button>
 
           <button
             disabled={!activeCourse}
             onClick={() => {
               if (!activeCourse) {
-                showToast('No Course Selected', 'error', 'Please select or create a course before adding assignments.');
+                showToast(curriculum.noCourse, 'error', curriculum.chooseCourse);
                 return;
               }
               setActiveEditorState({ mode: 'assignment', module: 'new' });
             }}
-            title={!activeCourse ? 'Select or create a course first' : 'Add Assignment'}
-            className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-500 text-white text-xs font-semibold shadow-xs transition-all cursor-pointer ${
+            title={!activeCourse ? curriculum.chooseCourse : curriculum.addAssignment}
+            className={`inline-flex min-h-11 items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-500 text-white text-xs font-semibold shadow-xs transition-all cursor-pointer ${
               !activeCourse ? 'opacity-40 cursor-not-allowed' : 'hover:bg-amber-600'
             }`}
           >
-            <Plus className="w-4 h-4" />
-            <span>Add Assignment</span>
+            <Plus className="size-4 shrink-0" />
+            <span>{curriculum.addAssignment}</span>
           </button>
         </div>
       </div>
 
       {/* Main Grid: Left Course Selector, Right Module List */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Course Selection Column */}
         <div className="p-5 rounded-2xl bg-card border border-border flex flex-col gap-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold font-heading text-foreground flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-primary" />
-              <span>Assigned Courses</span>
+              <BookOpen className="size-4 shrink-0 text-primary" />
+              <span>{curriculum.assignedCourses}</span>
             </h3>
             <button
               onClick={() => setIsCreatingCourse(true)}
-              className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
+              className="inline-flex min-h-11 min-w-11 shrink-0 lg:min-h-0 items-center justify-center gap-1 text-[11px] font-bold text-primary hover:underline cursor-pointer"
             >
-              Course
+              <Plus className="size-3.5 shrink-0" /> {curriculum.newCourse}
             </button>
           </div>
 
@@ -352,8 +353,8 @@ export const CourseBuilder: React.FC = () => {
                       : 'bg-muted/30 border-transparent hover:bg-muted text-muted-foreground'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-background text-primary font-mono border border-border">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded wrap-anywhere bg-background text-primary font-mono border border-border">
                       {course.code}
                     </span>
                     <span className="text-[10px] text-muted-foreground flex items-center gap-1">
@@ -369,51 +370,51 @@ export const CourseBuilder: React.FC = () => {
         </div>
 
         {/* Modules Hierarchy Column */}
-        <div className="md:col-span-2 p-5 rounded-2xl bg-card border border-border flex flex-col gap-4">
-          <div className="flex items-center justify-between">
+        <div className="lg:col-span-2 p-5 rounded-2xl bg-card border border-border flex flex-col gap-4">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h3 className="text-sm font-bold font-heading text-foreground">
-                {activeCourse ? activeCourse.title : 'Curriculum Sequence'}
+              <h3 className="text-sm font-bold font-heading text-foreground wrap-anywhere">
+                {activeCourse ? activeCourse.title : curriculum.sequence}
               </h3>
               <p className="text-xs text-muted-foreground">
                 Manage learning materials and graded assignment tasks in chronological sequence.
               </p>
             </div>
-            <span className="text-xs text-muted-foreground font-mono">
+            <span className="text-xs text-muted-foreground font-mono shrink-0">
               {modules.length} {t.coursesPage?.modules || 'Items'}
             </span>
           </div>
 
           {!activeCourse ? (
-            <div className="p-8 rounded-xl border border-amber-500/30 bg-amber-500/5 text-center flex flex-col items-center justify-center gap-3">
+            <div className="p-4 sm:p-8 rounded-xl border border-amber-500/30 bg-amber-500/5 text-center flex flex-col items-center justify-center gap-3">
               <AlertCircle className="w-8 h-8 text-amber-500" />
-              <h4 className="text-sm font-bold text-foreground">No Active Course Selected</h4>
+              <h4 className="text-sm font-bold text-foreground">{curriculum.noCourse}</h4>
               <p className="text-xs text-muted-foreground max-w-sm">
-                Select an assigned course from the list on the left or create a new course to start authoring learning modules and assignments.
+                {curriculum.chooseCourse}
               </p>
               <button
                 onClick={() => setIsCreatingCourse(true)}
-                className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 transition-opacity"
+                className="max-sm:w-full min-h-11 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 transition-opacity"
               >
-                Create New Course
+                {curriculum.newCourse}
               </button>
             </div>
           ) : modules.length === 0 ? (
-            <div className="p-8 rounded-xl border border-dashed border-border text-center flex flex-col items-center justify-center gap-4">
+            <div className="p-4 sm:p-8 rounded-xl border border-dashed border-border text-center flex flex-col items-center justify-center gap-4">
               <FileText className="w-8 h-8 text-muted-foreground/50" />
               <p className="text-xs text-muted-foreground">No content items added yet for this course.</p>
-              <div className="flex items-center gap-2">
+              <div className="grid w-full gap-2 sm:grid-cols-2 sm:w-auto">
                 <button
                   onClick={() => setActiveEditorState({ mode: 'module', module: 'new' })}
-                  className="px-3.5 py-2 rounded-lg bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-colors"
+                  className="min-h-11 px-3.5 py-2 rounded-lg bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-colors"
                 >
-                  Add Learning Module
+                  {curriculum.addLearningModule}
                 </button>
                 <button
                   onClick={() => setActiveEditorState({ mode: 'assignment', module: 'new' })}
-                  className="px-3.5 py-2 rounded-lg bg-amber-500/10 text-amber-600 text-xs font-semibold hover:bg-amber-500/20 transition-colors"
+                  className="min-h-11 px-3.5 py-2 rounded-lg bg-amber-500/10 text-amber-600 text-xs font-semibold hover:bg-amber-500/20 transition-colors"
                 >
-                  Add Assignment
+                  {curriculum.addAssignment}
                 </button>
               </div>
             </div>
@@ -426,13 +427,13 @@ export const CourseBuilder: React.FC = () => {
                 return (
                   <div
                     key={mod.id}
-                    className={`p-4 rounded-xl border flex items-center justify-between gap-4 transition-all ${
+                    className={`p-3 sm:p-4 rounded-xl border flex items-center justify-between gap-2 sm:gap-4 transition-all ${
                       isAssign
                         ? 'bg-amber-500/5 border-amber-500/20 hover:border-amber-500/40'
                         : 'bg-muted/20 border-border hover:border-primary/20'
                     }`}
                   >
-                    <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="flex items-start gap-2 sm:gap-3.5 min-w-0">
                       <div
                         className={`w-8 h-8 rounded-lg border flex items-center justify-center font-mono text-xs font-bold shrink-0 ${
                           isAssign
@@ -443,16 +444,18 @@ export const CourseBuilder: React.FC = () => {
                         {idx + 1}
                       </div>
                       <div className="flex flex-col min-w-0 gap-1">
-                        <div className="flex items-center gap-2">
-                          {getModuleIcon(mod)}
-                          <span className="text-xs font-bold text-foreground truncate">{titleToShow}</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-2 text-xs font-bold text-foreground wrap-anywhere [&>svg]:shrink-0">
+                            {getModuleIcon(mod)}
+                            {titleToShow}
+                          </span>
                           {isAssign && (
-                            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+                            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
                               Graded Assignment
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
                           <span className="capitalize">{isAssign ? 'Assignment' : mod.type}</span>
                           {!isAssign && mod.durationMinutes && (
                             <span className="flex items-center gap-1">
@@ -484,7 +487,7 @@ export const CourseBuilder: React.FC = () => {
                             module: mod,
                           })
                         }
-                        className="p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                        className="inline-flex size-11 items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                         title={isAssign ? 'Edit Assignment' : 'Edit Module'}
                       >
                         <Edit className="w-4 h-4" />
@@ -539,6 +542,7 @@ interface CreateCourseModalProps {
 }
 
 const CreateCourseModal: React.FC<CreateCourseModalProps> = ({ onSave, onClose }) => {
+  const { t } = useI18n();
   const [title, setTitle] = useState('');
   const [titleAr, setTitleAr] = useState('');
   const [code, setCode] = useState('');
@@ -554,10 +558,10 @@ const CreateCourseModal: React.FC<CreateCourseModalProps> = ({ onSave, onClose }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="max-w-md w-full p-6 rounded-2xl bg-card border border-border shadow-2xl flex flex-col gap-5">
+      <div className="max-w-md w-full max-h-full overflow-y-auto p-5 sm:p-6 rounded-2xl bg-card border border-border shadow-2xl flex flex-col gap-5">
         <div className="flex items-center justify-between border-b border-border pb-3">
           <h3 className="text-base font-bold font-heading text-foreground">Author New Course</h3>
-          <button onClick={onClose} className="p-1 rounded hover:bg-muted text-muted-foreground cursor-pointer">
+          <button onClick={onClose} aria-label={t.ui.close} className="size-11 shrink-0 rounded hover:bg-muted text-muted-foreground cursor-pointer">
             ✕
           </button>
         </div>
@@ -599,18 +603,18 @@ const CreateCourseModal: React.FC<CreateCourseModalProps> = ({ onSave, onClose }
             />
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-border">
+          <div className="grid gap-2 sm:flex sm:justify-end sm:gap-3 pt-3 border-t border-border">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:bg-muted cursor-pointer"
+              className="min-h-11 px-4 py-2 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:bg-muted cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSaving}
-              className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer"
+              className="min-h-11 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer"
             >
               {isSaving ? 'Creating...' : 'Create Course Offline'}
             </button>

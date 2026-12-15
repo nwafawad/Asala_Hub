@@ -92,11 +92,11 @@ export const SyncQueueView: React.FC = () => {
   return (
     <div className="flex flex-col gap-8 max-w-7xl mx-auto animate-in fade-in duration-200">
       {/* Header Banner */}
-      <div className="p-6 rounded-2xl bg-card border border-border shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <div className="p-6 rounded-2xl bg-card border border-border shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-xl font-bold font-heading text-foreground flex items-center gap-2">
-              <Database className="w-5 h-5 text-primary" />
+              <Database className="w-5 h-5 shrink-0 text-primary" />
               {t.syncStatus.queueDrawerTitle || 'Offline Transaction Queue'}
             </h2>
             <StatusPill
@@ -111,7 +111,7 @@ export const SyncQueueView: React.FC = () => {
         </div>
 
         {/* Action Controls */}
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex flex-col sm:flex-row sm:items-center shrink-0 gap-2">
           <button
             onClick={handleManualSync}
             disabled={isActionLoading || syncState === 'syncing' || pendingCount === 0}
@@ -136,7 +136,7 @@ export const SyncQueueView: React.FC = () => {
       </div>
 
       {/* Metric Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
         <StatCard
           title="Total Queue Items"
           value={pendingLogs.length}
@@ -169,17 +169,17 @@ export const SyncQueueView: React.FC = () => {
       {/* Queue Inspector Table / List Section */}
       <div className="p-6 rounded-2xl border border-border bg-card shadow-xs flex flex-col gap-4">
         {/* Table Toolbar / Filter & View Switcher */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
-          <div className="flex items-center gap-4 flex-wrap">
-            <div className="flex items-center gap-2">
+        <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center justify-between gap-4 border-b border-border pb-4">
+          <div className="flex flex-col lg:flex-row lg:items-center gap-4">
+            <div className="flex flex-wrap items-center gap-2">
               <Filter className="w-4 h-4 text-muted-foreground" />
               <span className="text-xs font-semibold text-foreground">Filter:</span>
-              <div className="flex items-center gap-1 bg-muted p-1 rounded-xl">
+              <div className="grid grid-cols-2 min-[360px]:grid-cols-4 w-full lg:w-auto lg:flex gap-1 bg-muted p-1 rounded-xl">
                 {(['all', 'pending', 'synced', 'failed'] as const).map(st => (
                   <button
                     key={st}
                     onClick={() => setFilterStatus(st)}
-                    className={`px-3 py-1 rounded-lg text-xs font-medium capitalize transition-colors cursor-pointer ${
+                    className={`max-lg:min-h-11 px-1 lg:px-3 py-1 rounded-lg text-xs font-medium capitalize transition-colors cursor-pointer ${
                       filterStatus === st
                         ? 'bg-background text-foreground shadow-xs font-bold'
                         : 'text-muted-foreground hover:text-foreground'
@@ -192,10 +192,10 @@ export const SyncQueueView: React.FC = () => {
             </div>
 
             {/* FR 3.2 (Delta Payload Transmission) View Mode Switcher */}
-            <div className="flex items-center gap-1 bg-muted p-1 rounded-xl">
+            <div className="grid grid-cols-2 lg:flex gap-1 bg-muted p-1 rounded-xl">
               <button
                 onClick={() => setViewMode('table')}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                className={`flex items-center justify-center max-lg:min-h-11 gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                   viewMode === 'table'
                     ? 'bg-background text-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground'
@@ -207,7 +207,7 @@ export const SyncQueueView: React.FC = () => {
               </button>
               <button
                 onClick={() => setViewMode('card')}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                className={`flex items-center justify-center max-lg:min-h-11 gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                   viewMode === 'card'
                     ? 'bg-background text-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground'
@@ -241,17 +241,17 @@ export const SyncQueueView: React.FC = () => {
         ) : viewMode === 'table' ? (
           /* FR 3.2 (Delta Payload Transmission) HTML Table View Structure */
           <div className="overflow-x-auto border border-border rounded-xl">
-            <table className="w-full text-left border-collapse">
-              <thead>
+            <table className="w-full text-start border-collapse max-xl:block">
+              <thead className="max-xl:sr-only">
                 <tr className="bg-muted/50 border-b border-border text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                   <th className="py-3 px-4">Action Type</th>
                   <th className="py-3 px-4">Target Item</th>
                   <th className="py-3 px-4">Queued At</th>
                   <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                  <th className="py-3 px-4 text-end">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border text-xs">
+              <tbody className="divide-y divide-border text-xs max-xl:block">
                 {filteredLogs.map(log => {
                   const logKey = log.id ?? log.offlineId ?? log.timestamp;
                   const isExpanded = expandedLogId === logKey;
@@ -259,8 +259,8 @@ export const SyncQueueView: React.FC = () => {
 
                   return (
                     <React.Fragment key={logKey}>
-                      <tr className="hover:bg-muted/30 transition-colors">
-                        <td className="py-3.5 px-4 font-mono font-bold text-foreground">
+                      <tr className="hover:bg-muted/30 transition-colors max-xl:grid max-xl:grid-cols-[minmax(0,1fr)_auto] max-xl:items-center max-xl:gap-2 max-xl:p-3 max-xl:wrap-anywhere">
+                        <td className="col-span-2 xl:py-3.5 xl:px-4 font-mono font-bold text-foreground">
                           <div className="flex items-center gap-2">
                             <span className="p-1 rounded bg-primary/10 text-primary">
                               <Database className="w-3.5 h-3.5" />
@@ -268,15 +268,15 @@ export const SyncQueueView: React.FC = () => {
                             <span>{log.action}</span>
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 text-muted-foreground font-mono">
+                        <td className="col-span-2 xl:py-3.5 xl:px-4 text-muted-foreground font-mono">
                           <span className="px-2 py-0.5 rounded bg-muted text-foreground font-medium">
                             {log.entityType}: {log.entityId.slice(0, 14)}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 font-mono text-muted-foreground text-[11px]">
+                        <td className="xl:py-3.5 xl:px-4 font-mono text-muted-foreground text-[11px]">
                           {new Date(log.timestamp).toLocaleString()}
                         </td>
-                        <td className="py-3.5 px-4">
+                        <td className="xl:py-3.5 xl:px-4">
                           <StatusPill
                             label={log.status}
                             variant={
@@ -288,12 +288,12 @@ export const SyncQueueView: React.FC = () => {
                             }
                           />
                         </td>
-                        <td className="py-3.5 px-4 text-right">
-                          <div className="flex items-center justify-end gap-2">
+                        <td className="col-span-2 xl:py-3.5 xl:px-4 text-end">
+                          <div className="grid grid-flow-col auto-cols-fr sm:flex sm:justify-end gap-2">
                             {isPendingOrFailed && (
                               <button
                                 onClick={() => handleRetryItem(log)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
+                                className="inline-flex items-center justify-center max-xl:min-h-11 gap-1 px-1 sm:px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
                                 title="Force Retry Transaction"
                               >
                                 <RefreshCw className="w-3 h-3" />
@@ -303,7 +303,7 @@ export const SyncQueueView: React.FC = () => {
 
                             <button
                               onClick={() => setExpandedLogId(isExpanded ? null : logKey)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-background text-muted-foreground hover:text-foreground text-[11px] font-medium transition-colors cursor-pointer"
+                              className="inline-flex items-center justify-center max-xl:min-h-11 gap-1 px-1 sm:px-2.5 py-1 rounded-lg border border-border bg-background text-muted-foreground hover:text-foreground text-[11px] font-medium transition-colors cursor-pointer"
                             >
                               <span>{isExpanded ? 'Hide Payload' : 'Inspect'}</span>
                               {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -313,10 +313,10 @@ export const SyncQueueView: React.FC = () => {
                       </tr>
 
                       {isExpanded && (
-                        <tr className="bg-muted/20 border-b border-border">
-                          <td colSpan={5} className="p-4">
+                        <tr className="bg-muted/20 border-b border-border max-xl:block">
+                          <td colSpan={5} className="p-4 max-xl:block wrap-anywhere">
                             <div className="flex flex-col gap-2 font-mono text-xs">
-                              <div className="flex items-center justify-between text-[11px]">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                                 <span className="font-bold text-foreground">
                                   Payload Inspection (Offline UUID: {log.offlineId || 'N/A'})
                                 </span>
@@ -326,7 +326,7 @@ export const SyncQueueView: React.FC = () => {
                                   </span>
                                 )}
                               </div>
-                              <pre className="p-3 rounded-lg bg-card border border-border text-[11px] font-mono text-foreground overflow-x-auto leading-relaxed">
+                              <pre className="p-3 rounded-lg bg-card border border-border text-[11px] font-mono text-foreground whitespace-pre-wrap overflow-x-auto leading-relaxed">
                                 {log.errorMessage === 'upgrade' ? t.syncStatus.upgrade : log.errorMessage === 'locked' ? t.syncStatus.locked : t.syncStatus.protected}
                               </pre>
                             </div>
@@ -356,12 +356,12 @@ export const SyncQueueView: React.FC = () => {
                       : 'border-border bg-background hover:bg-muted/30'
                   }`}
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-start sm:items-center gap-3">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-start lg:items-center gap-3">
                       <div className="p-2 rounded-lg bg-primary/10 text-primary shrink-0 mt-0.5 sm:mt-0">
                         <Database className="w-4 h-4" />
                       </div>
-                      <div className="flex flex-col gap-1">
+                      <div className="flex flex-col min-w-0 wrap-anywhere gap-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-xs font-mono font-bold text-foreground">
                             {log.action}
@@ -397,11 +397,11 @@ export const SyncQueueView: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                    <div className="grid sm:flex gap-2 shrink-0 sm:self-end lg:self-center">
                       {(log.status === 'failed' || log.status === 'pending') && (
                         <button
                           onClick={() => handleRetryItem(log)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-muted text-foreground text-[11px] font-medium hover:bg-muted/80 transition-colors cursor-pointer"
+                          className="inline-flex items-center justify-center max-lg:min-h-11 gap-1 px-2.5 py-1 rounded-lg bg-muted text-foreground text-[11px] font-medium hover:bg-muted/80 transition-colors cursor-pointer"
                           title="Force Retry Transaction"
                         >
                           <RefreshCw className="w-3 h-3" />
@@ -411,7 +411,7 @@ export const SyncQueueView: React.FC = () => {
 
                       <button
                         onClick={() => setExpandedLogId(isExpanded ? null : logKey)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-muted/60 text-muted-foreground text-[11px] font-medium hover:text-foreground transition-colors cursor-pointer"
+                        className="inline-flex items-center justify-center max-lg:min-h-11 gap-1 px-2.5 py-1 rounded-lg bg-muted/60 text-muted-foreground text-[11px] font-medium hover:text-foreground transition-colors cursor-pointer"
                       >
                         <span>{isExpanded ? 'Hide Payload' : 'Inspect Payload'}</span>
                         {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -434,7 +434,7 @@ export const SyncQueueView: React.FC = () => {
                           {log.nextRetryAt ? `Next Retry At: ${new Date(log.nextRetryAt).toLocaleTimeString()}` : ''}
                         </span>
                       </span>
-                      <pre className="p-3.5 rounded-xl bg-muted/60 border border-border text-[11px] font-mono text-foreground overflow-x-auto max-h-60">
+                      <pre className="p-3.5 rounded-xl bg-muted/60 border border-border text-[11px] font-mono text-foreground whitespace-pre-wrap wrap-anywhere overflow-x-auto max-h-60">
                         {log.errorMessage === 'upgrade' ? t.syncStatus.upgrade : log.errorMessage === 'locked' ? t.syncStatus.locked : t.syncStatus.protected}
                       </pre>
                     </div>

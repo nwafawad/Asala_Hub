@@ -7,6 +7,7 @@ import { dictionary } from '@/lib/dictionary';
 import { enqueue } from '@/lib/offline';
 
 const toast = vi.hoisted(() => vi.fn());
+vi.mock('@/components/ui/InfoTooltip', () => ({ InfoTooltip: () => null }));
 vi.mock('@/context/I18nContext', () => ({ useI18n: () => ({ t: dictionary.en, language: 'en' }) }));
 vi.mock('@/context/OverlayContext', () => ({ useOverlay: () => ({ showToast: toast }) }));
 vi.mock('@/lib/rehydrate', () => ({ rehydrateStorage: vi.fn() }));

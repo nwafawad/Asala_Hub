@@ -176,15 +176,15 @@ export const CohortRoster: React.FC = () => {
       </div>
 
       {/* Cohort Selector & Search Header */}
-      <div className="p-5 rounded-2xl bg-card border border-border flex flex-col md:flex-row items-center justify-between gap-4">
-        <div className="flex items-center gap-3 w-full md:w-auto">
+      <div className="p-5 rounded-2xl bg-card border border-border flex flex-col lg:flex-row items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0 w-full lg:w-auto">
           <label className="text-xs font-bold text-foreground shrink-0">
             {t.educator?.roster?.cohortLabel || 'Select Cohort'}:
           </label>
           <select
             value={selectedCohortId || ''}
             onChange={e => handleSelectCohort(e.target.value)}
-            className="px-3.5 py-2 rounded-xl bg-background border border-border text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 cursor-pointer w-full md:w-72"
+            className="px-3.5 py-2 rounded-xl bg-background border border-border text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 cursor-pointer max-lg:min-h-11 min-w-0 w-full lg:w-72"
           >
             {cohorts.map(c => (
               <option key={c.id} value={c.id}>
@@ -194,14 +194,14 @@ export const CohortRoster: React.FC = () => {
           </select>
         </div>
 
-        <div className="relative w-full md:w-72">
+        <div className="relative w-full lg:w-72">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground rtl:left-auto rtl:right-3.5" />
           <input
             type="text"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             placeholder="Search student name or email..."
-            className="w-full pl-9 pr-4 rtl:pl-4 rtl:pr-9 py-2 rounded-xl bg-background border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/50 text-foreground"
+            className="w-full max-lg:min-h-11 ps-9 pe-4 py-2 rounded-xl bg-background border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/50 text-foreground"
           />
         </div>
       </div>
@@ -215,26 +215,26 @@ export const CohortRoster: React.FC = () => {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-start border-collapse">
-              <thead>
+            <table className="w-full text-xs text-start border-collapse max-lg:block">
+              <thead className="max-lg:sr-only">
                 <tr className="border-b border-border text-muted-foreground font-semibold">
                   <th className="py-3 px-4 text-start">Student Details</th>
                   <th className="py-3 px-4 text-center">Status</th>
                   <th className="py-3 px-4 text-start">Administrative Flags</th>
-                  <th className="py-3 px-4 text-center">Grade Average</th>
+                  <th className="py-3 px-4 text-center">{t.educator.roster.gradeAverage}</th>
                   <th className="py-3 px-4 text-end">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="divide-y divide-border max-lg:block">
                 {filteredEnrollments.map(student => (
-                  <tr key={student.id} className="hover:bg-muted/30 transition-colors">
-                    <td className="py-3.5 px-4">
+                  <tr key={student.id} className="hover:bg-muted/30 transition-colors max-lg:grid max-lg:grid-cols-2 max-lg:items-center max-lg:gap-2 max-lg:wrap-anywhere max-lg:py-4 max-lg:first:pt-0 max-lg:last:pb-0">
+                    <td className="col-span-2 lg:py-3.5 lg:px-4">
                       <div className="flex flex-col">
                         <span className="font-bold text-foreground">{student.studentName}</span>
                         <span className="text-[11px] text-muted-foreground font-mono">{student.studentEmail}</span>
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 text-center">
+                    <td className="lg:py-3.5 lg:px-4 lg:text-center">
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                           student.status === 'active'
@@ -247,7 +247,7 @@ export const CohortRoster: React.FC = () => {
                         {student.status}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td className="col-span-2 lg:py-3.5 lg:px-4">
                       <div className="flex flex-wrap gap-1.5">
                         {student.adminFlags.map((flag, idx) => (
                           <span
@@ -260,13 +260,14 @@ export const CohortRoster: React.FC = () => {
                         ))}
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 text-center font-bold text-foreground font-mono">
+                    <td className="col-start-2 row-start-2 lg:py-3.5 lg:px-4 text-end lg:text-center font-bold text-foreground font-mono">
+                      <span className="lg:hidden block font-sans text-muted-foreground font-medium">{t.educator.roster.gradeAverage}</span>
                       {student.gradeAverage ? `${student.gradeAverage}%` : 'N/A'}
                     </td>
-                    <td className="py-3.5 px-4 text-end">
+                    <td className="col-span-2 lg:py-3.5 lg:px-4 text-end">
                       <button
                         onClick={() => setEditingStudent(student)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-muted hover:bg-muted/80 text-foreground text-xs font-semibold transition-colors cursor-pointer"
+                        className="inline-flex items-center justify-center max-lg:w-full max-lg:min-h-11 gap-1 px-2.5 py-1.5 rounded-lg bg-muted hover:bg-muted/80 text-foreground text-xs font-semibold transition-colors cursor-pointer"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                         <span>Update</span>
@@ -299,6 +300,7 @@ interface EditStudentModalProps {
 }
 
 const EditStudentModal: React.FC<EditStudentModalProps> = ({ student, onSave, onClose }) => {
+  const { t } = useI18n();
   const [status, setStatus] = useState<CohortEnrollment['status']>(student.status);
   const [flagText, setFlagText] = useState(student.adminFlags.join(', '));
   const [isSaving, setIsSaving] = useState(false);
@@ -317,12 +319,12 @@ const EditStudentModal: React.FC<EditStudentModalProps> = ({ student, onSave, on
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="max-w-md w-full p-6 rounded-2xl bg-card border border-border shadow-2xl flex flex-col gap-5">
+      <div className="max-w-md w-full max-h-full overflow-y-auto p-5 sm:p-6 rounded-2xl bg-card border border-border shadow-2xl flex flex-col gap-5">
         <div className="flex items-center justify-between border-b border-border pb-3">
           <h3 className="text-sm font-bold font-heading text-foreground">
             Update Student Enrollment Record
           </h3>
-          <button onClick={onClose} className="p-1 rounded hover:bg-muted text-muted-foreground">
+          <button onClick={onClose} aria-label={t.ui.close} className="size-11 shrink-0 rounded hover:bg-muted text-muted-foreground">
             ✕
           </button>
         </div>
@@ -330,7 +332,7 @@ const EditStudentModal: React.FC<EditStudentModalProps> = ({ student, onSave, on
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div>
             <span className="text-xs font-bold text-foreground block">{student.studentName}</span>
-            <span className="text-[11px] text-muted-foreground font-mono block">{student.studentEmail}</span>
+            <span className="text-[11px] text-muted-foreground font-mono block wrap-anywhere">{student.studentEmail}</span>
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -360,18 +362,18 @@ const EditStudentModal: React.FC<EditStudentModalProps> = ({ student, onSave, on
             />
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-border">
+          <div className="grid gap-2 sm:flex sm:justify-end sm:gap-3 pt-3 border-t border-border">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border text-xs font-semibold text-muted-foreground hover:bg-muted"
+              className="min-h-11 px-4 py-2 rounded-xl border text-xs font-semibold text-muted-foreground hover:bg-muted"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSaving}
-              className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+              className="min-h-11 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 disabled:opacity-50"
             >
               {isSaving ? 'Saving...' : 'Save Register Record'}
             </button>

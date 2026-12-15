@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import * as Tooltip from '@radix-ui/react-tooltip';
 import { HelpCircle } from 'lucide-react';
 
 interface InfoTooltipProps {
@@ -18,47 +19,33 @@ export const InfoTooltip: React.FC<InfoTooltipProps> = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
 
-  const positionClasses = {
-    top: 'bottom-full mb-2 left-1/2 -translate-x-1/2',
-    bottom: 'top-full mt-2 left-1/2 -translate-x-1/2',
-    left: 'right-full mr-2 top-1/2 -translate-y-1/2',
-    right: 'left-full ml-2 top-1/2 -translate-y-1/2',
-  };
-
   return (
-    <div
-      className={`relative inline-flex items-center group ${className}`}
-      onMouseEnter={() => setIsOpen(true)}
-      onMouseLeave={() => setIsOpen(false)}
-      onFocus={() => setIsOpen(true)}
-      onBlur={() => setIsOpen(false)}
-    >
-      <button
-        type="button"
-        aria-label={title || 'More information'}
-        className="p-1 rounded-full text-muted-foreground/70 hover:text-primary hover:bg-primary/10 transition-colors focus:outline-hidden cursor-pointer"
-      >
-        <HelpCircle className="w-4 h-4 shrink-0" />
-      </button>
-
-      {/* Tooltip Card */}
-      <div
-        role="tooltip"
-        className={`absolute ${positionClasses[position]} z-50 min-w-64 max-w-xs p-3 rounded-xl bg-popover text-popover-foreground border border-border shadow-xl backdrop-blur-md transition-all duration-200 pointer-events-none ${
-          isOpen
-            ? 'opacity-100 visible scale-100'
-            : 'opacity-0 invisible scale-95'
-        }`}
-      >
-        {title && (
-          <div className="font-bold text-xs text-foreground mb-1 flex items-center gap-1.5">
-            <span>{title}</span>
-          </div>
-        )}
-        <p className="text-[11px] text-muted-foreground leading-relaxed">
-          {content}
-        </p>
-      </div>
-    </div>
+    <Tooltip.Provider delayDuration={0}>
+      <Tooltip.Root open={isOpen} onOpenChange={setIsOpen}>
+        <Tooltip.Trigger
+          type="button"
+          aria-label={title || 'More information'}
+          className={`inline-flex shrink-0 items-center justify-center rounded-full p-1 max-sm:size-11 max-sm:-me-2.5 text-muted-foreground/70 hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer ${className}`}
+          onClick={event => {
+            // A tap has no hover. Keep the hint open until focus moves or the user taps outside.
+            event.preventDefault();
+            setIsOpen(true);
+          }}
+        >
+          <HelpCircle className="size-4" />
+        </Tooltip.Trigger>
+        <Tooltip.Portal>
+          <Tooltip.Content
+            side={position}
+            sideOffset={8}
+            collisionPadding={12}
+            className="z-50 w-64 max-w-[var(--radix-tooltip-content-available-width)] p-3 rounded-xl bg-popover text-popover-foreground border border-border shadow-xl"
+          >
+            {title && <div className="font-bold text-xs text-foreground mb-1">{title}</div>}
+            <p className="text-[11px] text-muted-foreground leading-relaxed">{content}</p>
+          </Tooltip.Content>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+    </Tooltip.Provider>
   );
 };

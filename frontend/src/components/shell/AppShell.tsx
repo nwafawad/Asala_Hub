@@ -118,7 +118,7 @@ export const AppShell: React.FC<AppShellProps> = ({ currentTab, children, onTabC
             </div>
             <button
               onClick={() => handleSetActiveTab('syncQueue')}
-              className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-900 dark:text-amber-200 text-[11px] font-bold shrink-0 transition-colors cursor-pointer self-start sm:self-auto"
+              className="inline-flex items-center justify-center max-sm:min-h-11 gap-1 px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-900 dark:text-amber-200 text-[11px] font-bold shrink-0 transition-colors cursor-pointer"
             >
               <span>{t.ui.inspectQueue}</span>
             </button>

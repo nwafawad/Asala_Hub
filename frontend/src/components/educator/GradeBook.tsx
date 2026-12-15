@@ -208,28 +208,28 @@ export const GradeBook: React.FC = () => {
       </div>
 
       {/* Sub-tab Navigation Bar */}
-      <div className="flex items-center gap-3 p-1.5 rounded-2xl bg-muted border border-border self-start">
+      <div className="grid grid-cols-2 lg:flex lg:self-start gap-2 p-1.5 rounded-2xl bg-muted border border-border">
         <button
           onClick={() => setActiveTab('assignments')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+          className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 max-lg:min-h-11 px-2 sm:px-4 py-2 rounded-xl text-xs font-bold text-balance transition-all cursor-pointer ${
             activeTab === 'assignments'
               ? 'bg-card text-foreground shadow-xs'
               : 'text-muted-foreground hover:text-foreground'
           }`}
         >
-          <FileCheck className="w-4 h-4 text-amber-500" />
+          <FileCheck className="size-4 shrink-0 text-amber-500" />
           <span>Assignments & Graded Work</span>
         </button>
 
         <button
           onClick={() => setActiveTab('modules')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+          className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 max-lg:min-h-11 px-2 sm:px-4 py-2 rounded-xl text-xs font-bold text-balance transition-all cursor-pointer ${
             activeTab === 'modules'
               ? 'bg-card text-foreground shadow-xs'
               : 'text-muted-foreground hover:text-foreground'
           }`}
         >
-          <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+          <CheckCircle2 className="size-4 shrink-0 text-emerald-500" />
           <span>Module Completion & Reading Progress</span>
         </button>
       </div>
@@ -245,7 +245,7 @@ export const GradeBook: React.FC = () => {
           </div>
 
           {/* Stats Summary Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div className="p-5 rounded-2xl bg-card border border-border flex items-center justify-between">
               <div className="flex flex-col gap-1">
                 <span className="text-xs text-muted-foreground">Total Submissions</span>
@@ -284,7 +284,7 @@ export const GradeBook: React.FC = () => {
       ) : (
         /* Module Completion & Reading Progress Sub-view */
         <div className="p-6 rounded-2xl bg-card border border-border flex flex-col gap-6">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col gap-3 items-start sm:flex-row sm:items-center justify-between">
             <div>
               <h3 className="text-base font-bold text-foreground">Learning Content Reading & Consumption Progress</h3>
               <p className="text-xs text-muted-foreground">
@@ -321,22 +321,22 @@ export const GradeBook: React.FC = () => {
       )}
 
       {/* Filter & Search Bar */}
-      <div className="p-4 rounded-2xl bg-card border border-border flex flex-col md:flex-row items-center justify-between gap-4">
-        <div className="relative w-full md:w-80">
+      <div className="p-4 rounded-2xl bg-card border border-border flex flex-col lg:flex-row items-center justify-between gap-4">
+        <div className="relative w-full lg:w-80">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground rtl:left-auto rtl:right-3.5" />
           <input
             type="text"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             placeholder="Search by student or assignment..."
-            className="w-full pl-9 pr-4 rtl:pl-4 rtl:pr-9 py-2 rounded-xl bg-background border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/50 text-foreground"
+            className="w-full max-lg:min-h-11 ps-9 pe-4 py-2 rounded-xl bg-background border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/50 text-foreground"
           />
         </div>
 
-        <div className="flex items-center gap-2 self-end md:self-auto">
+        <div className="grid grid-cols-3 w-full gap-1 sm:gap-2 lg:flex lg:w-auto lg:shrink-0">
           <button
             onClick={() => setStatusFilter('all')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+            className={`max-lg:min-h-11 px-1 sm:px-3.5 py-1.5 rounded-xl text-xs font-semibold text-balance transition-colors cursor-pointer ${
               statusFilter === 'all'
                 ? 'bg-primary text-primary-foreground'
                 : 'bg-muted/50 text-muted-foreground hover:bg-muted'
@@ -346,7 +346,7 @@ export const GradeBook: React.FC = () => {
           </button>
           <button
             onClick={() => setStatusFilter('pending')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+            className={`max-lg:min-h-11 px-1 sm:px-3.5 py-1.5 rounded-xl text-xs font-semibold text-balance transition-colors cursor-pointer ${
               statusFilter === 'pending'
                 ? 'bg-amber-500 text-white'
                 : 'bg-muted/50 text-muted-foreground hover:bg-muted'
@@ -356,7 +356,7 @@ export const GradeBook: React.FC = () => {
           </button>
           <button
             onClick={() => setStatusFilter('graded')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+            className={`max-lg:min-h-11 px-1 sm:px-3.5 py-1.5 rounded-xl text-xs font-semibold text-balance transition-colors cursor-pointer ${
               statusFilter === 'graded'
                 ? 'bg-emerald-600 text-white'
                 : 'bg-muted/50 text-muted-foreground hover:bg-muted'
@@ -376,8 +376,8 @@ export const GradeBook: React.FC = () => {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-start border-collapse">
-              <thead>
+            <table className="w-full text-xs text-start border-collapse max-xl:block">
+              <thead className="max-xl:sr-only">
                 <tr className="border-b border-border text-muted-foreground font-semibold">
                   <th className="py-3 px-4 text-start">{t.educator?.gradeBook?.studentName || 'Student Name'}</th>
                   <th className="py-3 px-4 text-start">{t.educator?.gradeBook?.assignment || 'Assignment'}</th>
@@ -388,7 +388,7 @@ export const GradeBook: React.FC = () => {
                   <th className="py-3 px-4 text-end">{t.educator?.gradeBook?.actions || 'Actions'}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="divide-y divide-border max-xl:block">
                 {filteredSubmissions.map(sub => {
                   const isGraded = hasConfirmedGrade(sub);
                   const status = sub.syncStatus === 'pending' ? t.educator?.gradeBook?.awaitingSync :
@@ -398,26 +398,29 @@ export const GradeBook: React.FC = () => {
                   const hasAttachments = sub.attachments && sub.attachments.length > 0;
 
                   return (
-                    <tr key={sub.id} className="hover:bg-muted/30 transition-colors">
-                      <td className="py-3.5 px-4 font-bold text-foreground flex items-center gap-2">
-                        <User className="w-4 h-4 text-primary" />
-                        <span>{sub.studentName}</span>
+                    <tr key={sub.id} className="hover:bg-muted/30 transition-colors max-xl:grid max-xl:grid-cols-2 max-xl:items-center max-xl:gap-2 max-xl:wrap-anywhere max-xl:py-4 max-xl:first:pt-0 max-xl:last:pb-0">
+                      <td className="col-span-2 xl:py-3.5 xl:px-4 font-bold text-foreground">
+                        <span className="inline-flex items-center gap-2">
+                          <User className="size-4 shrink-0 text-primary" />
+                          {sub.studentName}
+                        </span>
                       </td>
-                      <td className="py-3.5 px-4 font-medium text-foreground">{sub.assignmentTitle}</td>
-                      <td className="py-3.5 px-4 text-muted-foreground font-mono text-[11px]">
+                      <td className="col-span-2 xl:py-3.5 xl:px-4 font-medium text-foreground">{sub.assignmentTitle}</td>
+                      <td className="xl:py-3.5 xl:px-4 text-muted-foreground font-mono text-[11px]">
                         {new Date(sub.submittedAt).toLocaleDateString()}
                       </td>
-                      <td className="py-3.5 px-4 text-center font-mono">
+                      <td className="xl:py-3.5 xl:px-4 text-end xl:text-center font-mono">
                         {hasAttachments ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-primary/10 text-primary text-[10px] font-bold">
                             <Paperclip className="w-3 h-3" />
                             {sub.attachments?.length} files
                           </span>
                         ) : (
-                          <span className="text-muted-foreground/60">—</span>
+                          <span className="hidden xl:inline text-muted-foreground/60">—</span>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-center font-bold text-foreground">
+                      <td className="xl:py-3.5 xl:px-4 xl:text-center font-bold text-foreground">
+                        <span className="xl:hidden me-1 font-medium text-muted-foreground">{t.educator.gradeBook.score}</span>
                         {isGraded ? (
                           <span className="text-emerald-600 dark:text-emerald-400 font-mono text-sm">
                             {sub.score} / {sub.maxScore || 100}
@@ -426,7 +429,7 @@ export const GradeBook: React.FC = () => {
                           <span className="text-muted-foreground font-normal">—</span>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-center">
+                      <td className="xl:py-3.5 xl:px-4 text-end xl:text-center [&>span]:inline-block">
                         {isGraded && sub.gradeStatus === 'needs_revision' ? (
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400">
                             {t.educator?.gradeBook?.needsRevision}
@@ -441,11 +444,11 @@ export const GradeBook: React.FC = () => {
                           </span>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-end">
+                      <td className="col-span-2 xl:py-3.5 xl:px-4 text-end">
                         <button
                           disabled={sub.syncStatus === 'pending' || (sub.syncStatus === 'failed' && !sub.pendingId)}
                           onClick={() => setActiveGraderSubmission(sub)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                          className="inline-flex items-center justify-center max-xl:w-full max-xl:min-h-11 gap-1.5 px-3 py-1.5 rounded-xl bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <Eye className="w-3.5 h-3.5" />
                           <span>{t.educator?.gradeBook?.gradeAction || 'Inspect & Grade'}</span>
