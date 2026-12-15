@@ -116,7 +116,7 @@ flowchart TB
 | `OverlayContext` | Global toast and overlay stack | `useOverlay()` → `showToast(...)` |
 | `AuthContext` | Account activation, online and verified offline login, encrypted session, PIN quick re-auth and idle timeout | `useAuth()` |
 | `StorageContext` | Storage estimate, budget and pending queue thresholds described in [Storage warnings and local data](#storage-warnings-and-local-data) | `useStorage()` |
-| `SyncContext` | Online/offline detection, pending log counts, `syncNow()`, backoff retries, SW message listener, 30 s grade poll | `useSync()` → `isOnline`, `syncState`, `pendingCount`, `syncNow`, ... |
+| `SyncContext` | Online/offline detection, pending log counts, `syncNow()`, backoff retries, SW message listener, 30 s grade poll | `useSync()` → `isOnline`, `syncState`, `pendingCount`, `lastFailure`, `syncNow` (resolves with the failure kind), ... |
 
 ## Component map
 

@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { retryItem } from '@/lib/sync';
+import { failureText, syncErrorText } from '@/lib/syncErrors';
 import { useSync } from '@/context/SyncContext';
 import { useI18n } from '@/context/I18nContext';
 import { useOverlay } from '@/context/OverlayContext';
@@ -59,8 +60,8 @@ export const SyncQueueView: React.FC = () => {
   const handleManualSync = async () => {
     setIsActionLoading(true);
     try {
-      await syncNow();
-
+      const failure = await syncNow();
+      if (failure) showToast(t.syncErrors.toastTitle, 'error', failureText(t, failure));
     } catch (err) {
       showToast('Sync Error', 'error', 'Failed to execute manual sync.');
     } finally {
@@ -287,6 +288,11 @@ export const SyncQueueView: React.FC = () => {
                                 : 'warning'
                             }
                           />
+                          {log.errorMessage && (
+                            <p className={`mt-1 max-w-xs text-[11px] ${log.status === 'failed' ? 'text-destructive' : 'text-amber-700 dark:text-amber-400'}`}>
+                              {syncErrorText(t, log)}
+                            </p>
+                          )}
                         </td>
                         <td className="col-span-2 xl:py-3.5 xl:px-4 text-end">
                           <div className="grid grid-flow-col auto-cols-fr sm:flex sm:justify-end gap-2">
@@ -327,7 +333,7 @@ export const SyncQueueView: React.FC = () => {
                                 )}
                               </div>
                               <pre className="p-3 rounded-lg bg-card border border-border text-[11px] font-mono text-foreground whitespace-pre-wrap overflow-x-auto leading-relaxed">
-                                {log.errorMessage === 'upgrade' ? t.syncStatus.upgrade : log.errorMessage === 'locked' ? t.syncStatus.locked : t.syncStatus.protected}
+                                {log.errorMessage ? syncErrorText(t, log) : t.syncStatus.protected}
                               </pre>
                             </div>
                           </td>
@@ -422,7 +428,7 @@ export const SyncQueueView: React.FC = () => {
                   {log.errorMessage && (
                     <div className="mt-3 p-2.5 rounded-lg bg-destructive/10 border border-destructive/20 text-xs text-destructive flex items-center gap-2">
                       <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>{log.errorMessage === 'upgrade' ? t.syncStatus.upgrade : log.errorMessage === 'locked' ? t.syncStatus.locked : t.syncStatus.failed}</span>
+                      <span>{syncErrorText(t, log)}</span>
                     </div>
                   )}
 
@@ -435,7 +441,7 @@ export const SyncQueueView: React.FC = () => {
                         </span>
                       </span>
                       <pre className="p-3.5 rounded-xl bg-muted/60 border border-border text-[11px] font-mono text-foreground whitespace-pre-wrap wrap-anywhere overflow-x-auto max-h-60">
-                        {log.errorMessage === 'upgrade' ? t.syncStatus.upgrade : log.errorMessage === 'locked' ? t.syncStatus.locked : t.syncStatus.protected}
+                        {log.errorMessage ? syncErrorText(t, log) : t.syncStatus.protected}
                       </pre>
                     </div>
                   )}

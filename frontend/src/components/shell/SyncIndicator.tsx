@@ -6,7 +6,8 @@ import { useSync, type SyncState } from '@/context/SyncContext';
 import { useI18n } from '@/context/I18nContext';
 import { useOverlay } from '@/context/OverlayContext';
 import { StatusPill, type StatusVariant } from '@/components/ui/StatusPill';
-import { RefreshCw, Database, Trash2 } from 'lucide-react';
+import { RefreshCw, Database, Trash2, AlertCircle } from 'lucide-react';
+import { failureText, syncErrorText } from '@/lib/syncErrors';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 
@@ -20,7 +21,7 @@ const syncVariantMap: Record<SyncState, { variant: StatusVariant; key: string; a
 
 export const SyncIndicator: React.FC = () => {
   const { isOfflineSession } = useAuth();
-  const { isOnline, syncState, pendingCount, pendingLogs, syncNow, clearSyncedLogs } = useSync();
+  const { isOnline, syncState, pendingCount, pendingLogs, lastFailure, syncNow, clearSyncedLogs } = useSync();
   const { t } = useI18n();
   const { showToast } = useOverlay();
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
@@ -28,11 +29,15 @@ export const SyncIndicator: React.FC = () => {
   const { variant, key, animate } = syncVariantMap[syncState];
   const needsLogin = isOnline && isOfflineSession;
   const labelText = needsLogin ? t.syncStatus.signIn : syncState === 'pending' ? `${t.syncStatus.pending} (${pendingCount})` : t.syncStatus[key as keyof typeof t.syncStatus];
+  // Explain why queued work is still waiting: offline, server asleep, sign-in expired and so on.
+  const reason = needsLogin ? undefined : !isOnline && pendingCount ? failureText(t, 'offline')
+    : lastFailure && pendingCount ? failureText(t, lastFailure) : undefined;
 
   const handleSyncClick = async () => {
     if (needsLogin) setIsDrawerOpen(false);
     else showToast(t.syncStatus.syncing, 'info');
-    await syncNow();
+    const failure = await syncNow();
+    if (failure && !needsLogin) showToast(t.syncErrors.toastTitle, 'error', failureText(t, failure));
   };
 
   return (
@@ -40,7 +45,7 @@ export const SyncIndicator: React.FC = () => {
       <button
         onClick={() => needsLogin ? void syncNow() : setIsDrawerOpen(true)}
         className="inline-flex items-center justify-center min-w-0 sm:shrink-0 max-lg:min-h-11 cursor-pointer hover:opacity-80 transition-opacity"
-        title={t.syncStatus.statusTitle}
+        title={reason ?? t.syncStatus.statusTitle}
       >
         <StatusPill
           label={labelText}
@@ -88,6 +93,13 @@ export const SyncIndicator: React.FC = () => {
               </button>
             </div>
 
+            {reason && (
+              <div role="status" className="flex items-start gap-2 p-3 rounded-xl border border-destructive/20 bg-destructive/10 text-xs text-destructive">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{reason}</span>
+              </div>
+            )}
+
             <div className="flex sm:justify-end max-sm:px-3">
               <button
                 onClick={async () => {
@@ -122,8 +134,9 @@ export const SyncIndicator: React.FC = () => {
                         variant={log.status === 'synced' ? 'success' : 'warning'}
                       />
                     </div>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {log.errorMessage === 'upgrade' ? t.syncStatus.upgrade : t.syncStatus.protected}
+                    <p className={`text-xs ${!log.errorMessage ? 'text-muted-foreground truncate'
+                      : log.status === 'failed' ? 'text-destructive' : 'text-amber-700 dark:text-amber-400'}`}>
+                      {log.errorMessage ? syncErrorText(t, log) : t.syncStatus.protected}
                     </p>
                     <span className="text-[10px] text-muted-foreground/70">
                       {new Date(log.timestamp).toLocaleTimeString()}

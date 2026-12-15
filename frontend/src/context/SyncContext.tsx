@@ -7,6 +7,7 @@ import { useAuth } from './AuthContext';
 import { notifyStorageUpdated } from '@/lib/events';
 import { QUEUE_CHANGED } from '@/lib/offline';
 import { nextDue, syncPage } from '@/lib/sync';
+import type { SyncFailure } from '@/lib/syncErrors';
 import { rehydrateStorage } from '@/lib/rehydrate';
 import { useSystemMessage } from '@/hooks/useSystemMessage';
 import { SystemModal } from '@/components/ui/SystemModal';
@@ -19,7 +20,10 @@ interface SyncContextType {
   pendingLogs: TransactionLogItem[];
   pendingCount: number;
   pendingSubmissionsCount: number;
-  syncNow: () => Promise<void>;
+  /** Why the last sync attempt failed, while changes are still waiting. */
+  lastFailure?: SyncFailure;
+  /** Resolves with the reason the attempt failed, if it did. */
+  syncNow: () => Promise<SyncFailure | undefined>;
   clearSyncedLogs: () => Promise<void>;
   refreshLogs: () => Promise<void>;
 }
@@ -46,6 +50,7 @@ function AccountSync({ enabled, children }: { enabled: boolean; children: React.
   const [pendingCount, setCount] = useState(0);
   const [pendingSubmissionsCount, setSubCount] = useState(0);
   const [due, setDue] = useState<number>();
+  const [lastFailure, setLastFailure] = useState<SyncFailure>();
   const running = useRef(false);
   const epoch = useRef(0);
   const { showSystemMessage, blockingMessage, closeBlockingMessage } = useSystemMessage();
@@ -72,6 +77,7 @@ function AccountSync({ enabled, children }: { enabled: boolean; children: React.
       setCount(count);
       setSubCount(subs);
       setDue(retry ? Date.parse(retry) : undefined);
+      if (!count && !subs) setLastFailure(undefined);
       setSyncState(running.current ? 'syncing' : failed ? 'error' : !navigator.onLine ? 'offline' :
         count || subs ? (retry && Date.parse(retry) > Date.now() ? 'error' : 'pending') : 'synced');
     } catch {
@@ -79,22 +85,26 @@ function AccountSync({ enabled, children }: { enabled: boolean; children: React.
     }
   }, [store]);
 
-  const syncNow = useCallback(async () => {
-    if (running.current || store !== db || !store.ownerId || !navigator.onLine) return;
+  const syncNow = useCallback(async (): Promise<SyncFailure | undefined> => {
+    if (running.current || store !== db || !store.ownerId) return undefined;
+    if (!navigator.onLine) return 'offline';
     if (!enabled) {
       if (isOfflineSession && !isReAuthModalOpen) setPrompt(true);
-      return;
+      return undefined;
     }
     running.current = true;
     setSyncState('syncing');
+    let failure: SyncFailure | undefined;
     try {
-      await syncPage(store);
+      failure = await syncPage(store);
+      if (store === db) setLastFailure(failure);
     } catch {
       if (store === db) showSystemMessage('SYNC_FAILED');
     } finally {
       running.current = false;
       await refreshLogs();
     }
+    return failure;
   }, [enabled, store, showSystemMessage, refreshLogs, isOfflineSession, isReAuthModalOpen]);
 
   useEffect(() => {
@@ -138,8 +148,8 @@ function AccountSync({ enabled, children }: { enabled: boolean; children: React.
   }, [refreshLogs, store]);
 
   const value = useMemo(() => ({ isOnline, syncState, pendingLogs, pendingCount,
-    pendingSubmissionsCount, syncNow, clearSyncedLogs, refreshLogs }),
-  [isOnline, syncState, pendingLogs, pendingCount, pendingSubmissionsCount, syncNow, clearSyncedLogs, refreshLogs]);
+    pendingSubmissionsCount, lastFailure, syncNow, clearSyncedLogs, refreshLogs }),
+  [isOnline, syncState, pendingLogs, pendingCount, pendingSubmissionsCount, lastFailure, syncNow, clearSyncedLogs, refreshLogs]);
 
   return <SyncContext.Provider value={value}>
     {children}
