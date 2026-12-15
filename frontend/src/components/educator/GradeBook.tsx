@@ -427,7 +427,11 @@ export const GradeBook: React.FC = () => {
                         )}
                       </td>
                       <td className="py-3.5 px-4 text-center">
-                        {isGraded ? (
+                        {isGraded && sub.gradeStatus === 'needs_revision' ? (
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                            {t.educator?.gradeBook?.needsRevision}
+                          </span>
+                        ) : isGraded ? (
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
                             {t.educator?.gradeBook?.confirmed}
                           </span>

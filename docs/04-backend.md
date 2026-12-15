@@ -122,7 +122,15 @@ The [sync service](06-sync-engine.md) checks schema versions and durable receipt
 
 ### Curriculum and submissions
 
-`backend/app/services/curriculum_service.py` maintains assignment mirrors and protects existing work from deletion. `backend/app/services/submission_service.py` handles student writes, stale text merges and educator grading. REST and sync use the same grade checks. Submission writes lock the course and assignment before the submission. `backend/app/crud/submission_reads.py` applies the same visibility rules to metadata, batch and full reads.
+`backend/app/services/curriculum_service.py` maintains assignment mirrors and protects existing work from deletion. `backend/app/services/submission_service.py` handles student writes, stale text merges and educator grading. REST and sync use the same grade checks. The following rules apply.
+
+- A graded quiz always stores `is_graded_assignment: true` while its assignment row exists.
+- A legacy v1–v3 UPDATE for a missing item that carries a course, title, type and order is treated as a CREATE (older clients answer a rejected first create this way). A sparser UPDATE still returns retryable `missing_parent`.
+- A legacy full-replacement assignment UPDATE that omits `instructionsAr` clears it. Sparse patches keep omitted fields, and an explicit `null` always clears.
+- Activity for a permanently deleted module returns non-retryable `deleted_parent`.
+- Ungraded conversions retire the current target by advancing `module.assessment_generation`. New answers for a replacement assessment must carry that generation in v4. Older queues default to zero, regardless of device time. Mismatches return `stale_assessment`. Check previously reused IDs before rollout, since old data lacks this history.
+
+Submission writes lock the course and assignment before the submission. `backend/app/crud/submission_reads.py` applies the same visibility rules to metadata, batch and full reads.
 
 ### `services/media_service.py`
 `save_uploaded_file_chunked` (1 MB copy chunks) → `process_media_transcoding` (FastAPI `BackgroundTasks`): runs `ffmpeg -vn -acodec libmp3lame -ab 64k -ar 22050 -ac 1` with a 60 s timeout, writes `uploads/modules/{id}/audio.mp3`, generates a **placeholder** text summary string, stores `{"original", "audio", "summary"}` in `Module.media_variants`. If FFmpeg is missing or fails, it writes the bytes `AUDIO_TRACK_PLACEHOLDER` as the MP3 and still reports success. The backend Dockerfile does **not** install FFmpeg. Status: prototype (FR 4.1/4.2 partial).
@@ -167,10 +175,13 @@ Linear Alembic history in `backend/alembic/versions/`:
 | 16 | `m3d94ef67890` | Persist campus quarantine and retry times |
 | 17 | `n4ea50f78901` | Align course and assignment indexes and remove redundant identity indexes |
 | 18 | `o5fb61a89012` | Check legacy session uniqueness before rotation |
+| 19 | `p60c72b90123` | Track retired module assessments by generation |
+| 20 | `q71d83c01234` | Identify the current answer and preserve the educator’s verdict |
+| 21 | `r82e94d12345` | Store the campus answer digest with its delivery record |
 
 Revision `m1b72cd4567e` rejects legacy session tables if the token hash cannot hold 64 characters, timestamps are timezone-aware or extra required columns prevent inserts. Inspect and back up affected installations first. Widen short columns, convert timestamps to naive UTC while preserving their instants and review required columns before retrying the upgrade. A downgrade drops the receipt table, including any pending import results.
 
-Upgrade receiving APIs before campus relays and v3 clients. Revision `l0a61bc3456d` refuses to downgrade a populated conflict history. Keep a verified pre-upgrade backup.
+Upgrade receiving APIs before campus relays and v4 clients. Revision `l0a61bc3456d` refuses to downgrade a populated conflict history. Keep a verified pre-upgrade backup.
 
 After a model change, run `alembic revision --autogenerate -m "..."`, review it and exercise the upgrade with the [PostgreSQL tests](10-testing.md). Check sequences and enum changes manually.
 

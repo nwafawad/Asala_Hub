@@ -374,3 +374,13 @@ it('shows grade delivery status and reads only changed details while GradeBook i
     await act(async () => { root.unmount(); });
   }
 });
+
+it('queues a replacement assessment with the generation the student opened', async () => {
+  const fresh = mapSubmissionReadToCached({ ...submission(), assessment_generation: 2 });
+  await queueSubmission(db, { ...fresh, version: 0 });
+  const [log] = await db.transactionLogs.toArray();
+  expect(log.schemaVersion).toBe(4);
+  expect(await unseal(log.payload.sealed)).toMatchObject({ assessment_generation: 2, version: 0 });
+  const cached = await db.cachedSubmissions.get(fresh.id);
+  expect(cached?.assessmentGeneration).toBe(2);
+});

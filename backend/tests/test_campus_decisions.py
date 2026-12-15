@@ -183,3 +183,184 @@ def test_retryable_relay_backoff_survives_worker_switch(campus, pg, actors, cour
             row.relay_retry_at = get_naive_utc_now() - timedelta(minutes=1)
         local.commit()
         assert relay._read_next_batch(local) == batch
+
+
+def drain_pair(pg, cloud, monkeypatch):
+    def send(request):
+        batch = SyncBatchRequest.model_validate_json(request.content)
+        with monkeypatch.context() as context, Session(cloud) as db:
+            context.setattr(settings, "CAMPUS_MODE", False)
+            result = receive_campus_batch(batch, db)
+            if result.synced_count:
+                assert receive_campus_batch(batch, db) == result
+            return httpx.Response(200, json=result.model_dump(mode="json"))
+
+    with httpx.Client(transport=httpx.MockTransport(send)) as http:
+        for _ in range(10):
+            with Session(pg) as db:
+                if not relay.push_campus_batch_to_cloud(db, http):
+                    break
+    with Session(pg) as db:
+        return relay.get_unsynced_transaction_logs(db)
+
+
+def test_rest_grade_and_admin_replacement_keep_sites_in_step(
+    campus, pg, actors, course, cloud, monkeypatch,
+):
+    from app.routers.assignments import grade_submission
+    from app.schemas.assignments import GradeUpdate
+
+    owner, student, reviewer = actors
+    _, aid = course
+    sid = uuid4()
+    assert apply(pg, student, v3(aid, sid, "Original")).synced_count == 1
+    assert not drain_pair(pg, cloud, monkeypatch)
+    with Session(pg) as db:
+        grade_submission(aid, sid, GradeUpdate(grade=50, feedback="Recheck", grade_status="needs_revision"),
+                         db.get(User, owner), db)
+    assert not drain_pair(pg, cloud, monkeypatch)
+    with Session(cloud) as db:
+        sub = db.get(Submission, sid)
+        assert (sub.grade, sub.grade_status, sub.feedback) == (50, "needs_revision", "Recheck")
+    alternative = v3(aid, sid, "New", 2)
+    assert apply(pg, student, alternative).results[0].code == "graded"
+    with Session(pg) as db:
+        admin.resolve_submission_conflict(
+            db, admin.get_submission_for_resolution(db, sid),
+            ConflictResolutionRequest(strategy="accept_client",
+                                      conflict_transaction_id=UUID(alternative["transaction_id"])),
+            db.get(User, reviewer),
+        )
+    assert not drain_pair(pg, cloud, monkeypatch)
+    for engine in (pg, cloud):
+        with Session(engine) as db:
+            sub = db.get(Submission, sid)
+            assert (sub.content, sub.answer_sequence, sub.grade, sub.grade_status, sub.feedback) == (
+                "New", 0, None, None, None,
+            )
+
+
+def test_divergent_answer_cannot_receive_campus_grade(campus, pg, actors, course, cloud, monkeypatch):
+    owner, student, _ = actors
+    _, aid = course
+    sid = uuid4()
+    assert apply(pg, student, v3(aid, sid, "Campus")).synced_count == 1
+    assert not drain_pair(pg, cloud, monkeypatch)
+    # Two independent edits with the same base lead to the same revision and different text.
+    assert apply(pg, student, v3(aid, sid, "Reviewed", 1)).synced_count == 1
+    with monkeypatch.context() as context:
+        context.setattr(settings, "CAMPUS_MODE", False)
+        assert apply(cloud, student, v3(aid, sid, "Different", 1)).synced_count == 1
+    # A legacy operator already marked the edit as sent. The grade must still be checked.
+    with Session(pg) as db:
+        edit, = relay.get_unsynced_transaction_logs(db)
+        relay.mark_logs_as_synced(db, [edit.id])
+    grade = tx("submission", sid, "GRADE_ASSIGNMENT", grade=80, version=2)
+    assert apply(pg, owner, grade).synced_count == 1
+    blocked, = drain_pair(pg, cloud, monkeypatch)
+    assert blocked.relay_blocked_at is not None
+    with Session(cloud) as db:
+        sub = db.get(Submission, sid)
+        assert (sub.content, sub.version, sub.grade) == ("Different", 2, None)
+    with Session(pg) as db:
+        assert [entry.id for entry in relay.list_blocked_logs(db)] == [blocked.id]
+        assert relay.release_blocked_logs(db, [blocked.id]) == 1
+    blocked_again, = drain_pair(pg, cloud, monkeypatch)
+    assert blocked_again.id == blocked.id and blocked_again.relay_blocked_at is not None
+
+
+def test_failed_rest_grade_commit_leaves_no_outbound_record(campus, pg, actors, course, monkeypatch):
+    from app.routers.assignments import grade_submission
+    from app.schemas.assignments import GradeUpdate
+
+    owner, student, _ = actors
+    _, aid = course
+    sid = uuid4()
+    assert apply(pg, student, v3(aid, sid, "Answer")).synced_count == 1
+
+    def fail():
+        raise RuntimeError("simulated commit failure")
+
+    with Session(pg) as db:
+        monkeypatch.setattr(db, "commit", fail)
+        with pytest.raises(RuntimeError, match="simulated commit failure"):
+            grade_submission(aid, sid, GradeUpdate(grade=72), db.get(User, owner), db)
+    with Session(pg) as db:
+        assert db.get(Submission, sid).grade is None
+        assert all(row.action != "GRADE_ASSIGNMENT" for row in relay.get_unsynced_transaction_logs(db))
+
+
+def test_delayed_decision_must_precede_a_different_actors_grade(
+    campus, pg, actors, course, cloud, monkeypatch,
+):
+    from datetime import timedelta
+    from app.models import get_naive_utc_now
+
+    owner, student, reviewer = actors
+    _, aid = course
+    sid = uuid4()
+    assert apply(pg, student, v3(aid, sid, "A")).synced_count == 1
+    assert not drain_pair(pg, cloud, monkeypatch)
+    activity = tx("module_progress", aid, "COMPLETE_MODULE", isCompleted=True)
+    assert apply(pg, student, activity).synced_count == 1
+    event_id = UUID(activity["transaction_id"])
+    with Session(pg) as db:
+        db.get(TransactionLog, event_id).relay_retry_at = get_naive_utc_now() + timedelta(minutes=1)
+        db.commit()
+    alternative = v3(aid, sid, "B")
+    assert apply(pg, student, alternative).results[0].code == "version_conflict"
+    with Session(pg) as db:
+        admin.resolve_submission_conflict(
+            db, admin.get_submission_for_resolution(db, sid),
+            ConflictResolutionRequest(strategy="accept_client",
+                                      conflict_transaction_id=UUID(alternative["transaction_id"])),
+            db.get(User, reviewer),
+        )
+    grade = tx("submission", sid, "GRADE_ASSIGNMENT", grade=87, version=2)
+    assert apply(pg, owner, grade).synced_count == 1
+    with Session(pg) as db:
+        assert relay._read_next_batch(db) is None
+        db.get(TransactionLog, event_id).relay_retry_at = None
+        db.commit()
+    assert not drain_pair(pg, cloud, monkeypatch)
+    with Session(cloud) as db:
+        row = db.get(Submission, sid)
+        assert (row.content, row.version, row.grade) == ("B", 3, 87)
+
+
+def test_relay_prefers_committed_revision_over_reserved_sequence(
+    campus, pg, actors, course, cloud, monkeypatch,
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    owner, student, _ = actors
+    _, aid = course
+    sid = uuid4()
+    assert apply(pg, student, v3(aid, sid, "Draft")).synced_count == 1
+    allocated, resume = Event(), Event()
+
+    @sa.event.listens_for(pg, "after_cursor_execute")
+    def pause_first_writer(conn, cursor, statement, params, context, many):
+        if "nextval('tx_log_server_seq')" in statement and not allocated.is_set():
+            allocated.set()
+            assert resume.wait(15)
+
+    with ThreadPoolExecutor(2) as pool:
+        early = pool.submit(apply, pg, student, v3(aid, sid, "Blue\nRed", 1))
+        try:
+            assert allocated.wait(5)
+            later = pool.submit(apply, pg, student, v3(aid, sid, "Red\nBlue", 1))
+            second = later.result(timeout=8).results[0]
+        finally:
+            resume.set()
+        first = early.result(timeout=8).results[0]
+    assert first.server_sequence < second.server_sequence
+    assert (second.submission_version, first.submission_version) == (2, 3)
+    grade = tx("submission", sid, "GRADE_ASSIGNMENT", grade=87, version=3)
+    assert apply(pg, owner, grade).synced_count == 1
+    assert not drain_pair(pg, cloud, monkeypatch)
+    for engine in (pg, cloud):
+        with Session(engine) as db:
+            sub = db.get(Submission, sid)
+            assert (sub.content.splitlines(), sub.version, sub.grade) == (["Red", "Blue"], 4, 87)

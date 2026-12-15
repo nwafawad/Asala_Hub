@@ -1,6 +1,6 @@
 import { UserRoleType, AccountStatusType } from './admin';
 
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 export const MIN_SUPPORTED_SCHEMA_VERSION = 1;
 
 // User & Auth DTOs
@@ -62,6 +62,7 @@ export interface CourseUpdateDTO {
 export type ContentTypeDTO = 'reading' | 'audio' | 'video' | 'quiz' | 'assignment' | 'pdf' | 'syllabus';
 
 export interface ModuleReadDTO {
+  assessment_generation?: number;
   id: string;
   course_id: string;
   title: string;
@@ -129,11 +130,13 @@ export interface AssignmentCreateDTO {
 
 export interface GradeUpdateDTO {
   grade: number;
+  grade_status?: 'graded' | 'needs_revision';
   version?: number;
   feedback?: string | null;
 }
 
 export interface SubmissionReadDTO {
+  assessment_generation?: number;
   id: string;
   assignment_id: string;
   student_id: string;
@@ -142,6 +145,10 @@ export interface SubmissionReadDTO {
   sync_status: 'synced' | 'pending' | 'failed' | 'conflict';
   grade?: number | null;
   feedback?: string | null;
+  /** Educator's verdict. Scored work stays locked whichever value it has (BR-4). */
+  grade_status?: 'pending' | 'graded' | 'needs_revision' | null;
+  /** Sequence of the accepted transaction behind this answer. A receipt for another sequence is not this answer's. */
+  answer_sequence?: number | null;
   student_name?: string;
   assignment_title?: string;
   attachments?: SubmissionFileDTO[] | null;
@@ -161,15 +168,19 @@ export interface SubmissionFileDTO {
 }
 
 export interface SubmissionContentPayloadDTO {
+  assessment_generation?: number;
   attachments?: SubmissionFileDTO[];
   assignment_id: string;
   content?: string;
   /** Schema v3 uses 0 for first drafts and a positive reviewed version for edits. */
   version: number;
+  /** Transaction whose text this edit builds on while that transaction's server merge is unfetched. */
+  derived_from?: string;
 }
 
 export interface GradePayloadDTO {
   grade: number;
+  grade_status?: 'graded' | 'needs_revision';
   feedback?: string | null;
   version?: number | null;
 }

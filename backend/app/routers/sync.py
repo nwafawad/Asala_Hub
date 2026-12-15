@@ -33,7 +33,7 @@ def sync_batch(
     Processes entity mutations idempotently and updates sync records.
 
     **Schema Versioning**:
-    - **Current Schema Version**: `3`
+    - **Current Schema Version**: `4`
     - **Minimum Supported Schema Version**: `1`
     - **Default Version**: `1` (if omitted by legacy callers)
 
@@ -76,4 +76,4 @@ def receive_campus_batch(batch: SyncBatchRequest, db: Session = Depends(get_sess
         if len(batch.transactions) != 1:
             raise PermissionDeniedError()
         return campus_decisions.receive(db, actor, batch.transactions[0])
-    return sync_service.process_sync_batch(db, actor.id, batch)
+    return sync_service.process_sync_batch(db, actor.id, batch, from_campus=True)

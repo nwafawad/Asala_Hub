@@ -19,7 +19,9 @@ from app.core.config import settings
 from app.core.exceptions import DomainException, PermissionDeniedError, MutationRejected as Rejection
 from app.services import curriculum_service
 from app.schemas.courses import CourseCreate, CourseUpdate
-from app.services.submission_service import apply_submission, lock_student_pairs, merge_submission_content
+from app.services.submission_service import (
+    answer_digest, apply_submission, lock_student_pairs, merge_submission_content,
+)
 from app.models.base import get_naive_utc_now
 from app.models.user import User, UserRole, AccountStatus
 from app.models import Assignment, Course, Module, Submission
@@ -62,9 +64,13 @@ class ServerSequenceGenerator:
 def normalize_payload(payload: dict, schema_version: int, entity_type: str) -> dict:
     data = dict(payload)
     if entity_type == "submission":
-        for old, new in (("score", "grade"), ("body", "content"), ("ver", "version")):
+        for old, new in (("score", "grade"), ("body", "content"), ("ver", "version"),
+                         ("gradeStatus", "grade_status"), ("derivedFrom", "derived_from")):
             if old in data and new not in data:
                 data[new] = data.pop(old)
+        if schema_version < 4:
+            # Original targets are generation zero. Keep their stored payloads stable.
+            data.pop("assessment_generation", None)
         if schema_version == 1 and "assignment_id" in data:
             data["assignment_id"] = str(data["assignment_id"]).removeprefix("assign-")
         # Older clients use version 1 both for first writes and for reviewed edits.
@@ -85,6 +91,19 @@ def _course(session: Session, actor: User, course_id: uuid.UUID) -> Course:
     return course
 
 
+def _complete_draft(data: dict) -> bool:
+    """True when an UPDATE carries every field a CREATE needs.
+
+    Older clients answer a rejected first create with a full-state update under
+    the same local ID. Only a self-sufficient payload may create the item; a
+    sparse update still waits for its parent (retryable missing_parent).
+    """
+    return all(any(k in data for k in names) for names in (
+        ("course_id", "courseId"), ("title",), ("type", "content_type", "contentType"),
+        ("sequenceOrder", "order_index", "orderIndex"),
+    ))
+
+
 def _author(session: Session, actor: User, tx: SyncTransactionIn, data: dict) -> None:
     if actor.role not in (UserRole.educator, UserRole.admin):
         raise Rejection("Unauthorized: Only educators can create or edit courses and modules", "forbidden")
@@ -102,7 +121,7 @@ def _author(session: Session, actor: User, tx: SyncTransactionIn, data: dict) ->
     if not module:
         if session.get(CurriculumDeletion, tx.entity_id):
             raise Rejection("Curriculum item was deleted", "deleted_parent")
-        if tx.action.startswith("UPDATE"):
+        if tx.action.startswith("UPDATE") and (tx.schema_version >= 4 or not _complete_draft(data)):
             raise Rejection("Missing curriculum item", "missing_parent", True)
     elif tx.action.startswith("CREATE"):
         raise Rejection("Curriculum item already exists", "identity")
@@ -111,7 +130,8 @@ def _author(session: Session, actor: User, tx: SyncTransactionIn, data: dict) ->
     if not course_id or (module and module.course_id != course_id):
         raise Rejection("Invalid module course")
     _course(session, actor, course_id)
-    curriculum_service.sync_module(session, module, tx.entity_id, course_id, tx.entity_type, data)
+    curriculum_service.sync_module(session, module, tx.entity_id, course_id, tx.entity_type, data,
+                                   legacy=tx.schema_version < 4)
 
 
 def _accepted(log: TransactionLog) -> SyncTransactionResult:
@@ -119,6 +139,7 @@ def _accepted(log: TransactionLog) -> SyncTransactionResult:
     return SyncTransactionResult(
         transaction_id=log.id, status="accepted", server_sequence=log.server_sequence,
         synced_at=log.server_received_at, submission_version=log.applied_version,
+        reviewed_answer=log.reviewed_answer,
         attachment_refs=[f["sha256"] for f in files or [] if isinstance(f, dict) and "sha256" in f],
     )
 
@@ -212,11 +233,16 @@ def _activity_modules(session: Session, actor: User, transactions: list[SyncTran
 
 def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
            existing: TransactionLog | SubmissionConflict | None,
-           active_modules: dict[uuid.UUID, bool] | None = None) -> SyncTransactionResult:
+           active_modules: dict[uuid.UUID, bool] | None = None, *, from_campus: bool = False) -> SyncTransactionResult:
     if not MIN_SUPPORTED_SCHEMA_VERSION <= tx.schema_version <= CURRENT_SCHEMA_VERSION:
         return SyncTransactionResult(transaction_id=tx.transaction_id, status="unsupported_schema_version",
                                      code="upgrade", error="Unsupported schema version")
     data = normalize_payload(tx.payload, tx.schema_version, tx.entity_type)
+    if tx.reviewed_answer is not None and not from_campus:
+        raise Rejection("Only a paired site can supply a relay digest", "forbidden")
+    if (from_campus and tx.entity_type == "submission" and actor.role == UserRole.educator
+            and tx.reviewed_answer is None):
+        raise Rejection("Review legacy campus grades before delivery", "unverified_grade")
     if isinstance(existing, SubmissionConflict):
         if (existing.user_id, "submission", existing.submission_id, existing.action,
                 existing.payload) != (actor.id, tx.entity_type, tx.entity_id, tx.action, data):
@@ -227,6 +253,8 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
         if (existing.user_id, existing.entity_type, existing.entity_id, existing.action,
                 previous) != (actor.id, tx.entity_type, tx.entity_id, tx.action, data):
             raise Rejection("Transaction ID reused for a different mutation", "identity")
+        if tx.reviewed_answer is not None and existing.reviewed_answer != tx.reviewed_answer:
+            raise Rejection("Different campus answer for this transaction", "diverged")
         return _accepted(existing)
 
     if tx.entity_type not in _ACTIONS:
@@ -237,8 +265,9 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
     now = get_naive_utc_now()
     client_time = _to_naive_utc(tx.client_timestamp, now)
     version = None
+    reviewed_answer = None
     if tx.entity_type == "submission":
-        sub, conflict = apply_submission(session, actor, tx, data, client_time)
+        sub, conflict = apply_submission(session, actor, tx, data, client_time, sequence)
         if conflict:
             result = SyncTransactionResult(
                 transaction_id=tx.transaction_id, status="rejected", code=conflict,
@@ -255,6 +284,11 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
             session.flush()
             return result
         version = sub.version
+        if settings.CAMPUS_MODE or tx.reviewed_answer is not None:
+            reviewed_answer = answer_digest(sub)
+            if tx.reviewed_answer is not None and tx.reviewed_answer != reviewed_answer:
+                # The savepoint rolls back a different merge before acknowledging it.
+                raise Rejection("Cloud answer differs from the campus answer", "diverged")
     elif _is_activity(tx):
         if actor.role != UserRole.student:
             raise Rejection("Unauthorized student activity", "forbidden")
@@ -263,6 +297,8 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
             module = session.get(Module, tx.entity_id)
             active = bool(module and not module.course.is_deleted)
         if not active:
+            if session.get(CurriculumDeletion, tx.entity_id):
+                raise Rejection("Curriculum item was deleted", "deleted_parent")
             raise Rejection("Missing module", "missing_parent", True)
         if tx.entity_type != "quiz_attempt" and not isinstance(data.get("isCompleted"), bool):
             raise Rejection("Invalid completion")
@@ -276,7 +312,7 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
     log = TransactionLog(
         id=tx.transaction_id, user_id=actor.id, entity_type=tx.entity_type, entity_id=tx.entity_id,
         action=tx.action, payload=data, schema_version=tx.schema_version, server_sequence=sequence,
-        applied_version=version, server_received_at=now, client_timestamp=client_time,
+        applied_version=version, reviewed_answer=reviewed_answer, server_received_at=now, client_timestamp=client_time,
         synced_at=None if settings.CAMPUS_MODE else now,
     )
     session.add(log)
@@ -284,7 +320,8 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
     return _accepted(log)
 
 
-def process_sync_batch(session: Session, user_id: uuid.UUID, batch: SyncBatchRequest) -> SyncBatchResponse:
+def process_sync_batch(session: Session, user_id: uuid.UUID, batch: SyncBatchRequest,
+                       *, from_campus: bool = False) -> SyncBatchResponse:
     """Apply parents first, retaining input order for writes to the same entity."""
     if not batch.transactions:
         return SyncBatchResponse(results=[], synced_count=0, error_count=0)
@@ -319,7 +356,7 @@ def process_sync_batch(session: Session, user_id: uuid.UUID, batch: SyncBatchReq
         try:
             with session.begin_nested():
                 result = _apply(session, actor, tx, sequences.next(), existing.get(tx.transaction_id),
-                                active_modules)
+                                active_modules, from_campus=from_campus)
             if repeats[tx.transaction_id] > 1 and tx.transaction_id not in existing:
                 if result.status == "accepted":
                     existing[tx.transaction_id] = session.get(TransactionLog, tx.transaction_id)

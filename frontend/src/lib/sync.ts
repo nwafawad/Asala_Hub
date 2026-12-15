@@ -62,6 +62,13 @@ async function record(store: AsalaHubDatabase, item: Entry, payload: Payload, re
       nextRetryAt: status === 'pending' ? new Date(Date.now() + delay).toISOString() : undefined,
       retryCount: accepted ? 0 : retries,
     });
+    if (accepted && item.action.startsWith('CREATE_') && ['module', 'assignment'].includes(item.entityType.toLowerCase())) {
+      // A corrected replacement create retires the refused one, which stays visible until then.
+      await store.transactionLogs.where('entityId').equals(item.entityId)
+        .filter(log => log.status === 'failed' && log.errorMessage === 'invalid' &&
+          (log.action === 'CREATE_MODULE' || log.action === 'CREATE_ASSIGNMENT') && (log.id ?? 0) < item.id)
+        .modify({ status: 'superseded' });
+    }
     if (item.entityType.toLowerCase() !== 'submission') return;
     const sub = await store.cachedSubmissions.get(item.entityId);
     if (sub?.pendingId !== item.offlineId) return;
