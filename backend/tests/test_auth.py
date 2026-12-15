@@ -61,6 +61,11 @@ def test_login_success(client: TestClient, test_educator):
     assert data["token_type"] == "bearer"
     assert "access_token" in response.cookies
     assert "refresh_token" in response.cookies
+    me = client.get("/auth/me", headers={"Authorization": f"Bearer {data['access_token']}"})
+    assert me.status_code == 200
+    assert data["user"] == me.json()
+    assert data["user"]["id"] == str(test_educator.id)
+    assert "password_hash" not in data["user"]
 
 
 def test_login_invalid_password(client: TestClient, test_educator):

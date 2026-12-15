@@ -15,11 +15,13 @@ export PYTHONPATH=.:tests
 python -m pytest -q -rs tests/test_sync_resilience.py
 ASALA_SYNC_LOAD=1 python -m pytest -q -rs -s tests/test_sync_resilience.py
 cd ../frontend
-npm test -- tests/syncReconnect.test.tsx
+npm test -- tests/syncReconnect.test.tsx tests/sync.test.tsx tests/session.test.ts tests/reload.test.tsx
 ```
 
 ## What to verify
 
+- `frontend/tests/sync.test.tsx` exercises saved, expired and local-only sessions with the real providers. It checks that failed sign-in and a mismatched UUID leave the queue untouched and that recovery sends the pending change once.
+- `frontend/tests/session.test.ts` checks token rotation, missing credentials, rejected refresh, network failure and a late response after an account switch. `frontend/tests/reload.test.tsx` covers the embedded profile, the older server fallback and tab restoration.
 - `backend/tests/test_sync_resilience.py` checks authentication, suspension, mismatched account IDs and empty batches on SQLite. The PostgreSQL case runs when `ASALA_TEST_POSTGRES_URL` is set. It submits one answer per synthetic student through the FastAPI application with signed access tokens. All students use the same assignment.
 - The reconnect case starts 80 concurrent requests. Setting `ASALA_SYNC_LOAD=1` raises that to 500. The HTTPX transport withholds the first completed response for three of every twenty students. The test retries exactly those 12 or 75 requests. It compares each replayed receipt with its withheld response, checks IDs and server sequences against the database, verifies each student has one version-one answer, and checks that the connection pool has no remaining checkouts.
 - The metadata case always starts 80 authenticated requests to `GET /assignments/my-submissions/metadata`. All must return HTTP 200 within ten seconds and return every connection to the pool. The separate [re-audit measurements](backend-hardening.md#re-audit-fixes) also covered loopback TCP and simultaneous uploads.

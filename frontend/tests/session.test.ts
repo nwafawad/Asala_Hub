@@ -26,7 +26,7 @@ it('never serves another account’s work from the service worker during an outa
   };
   const caches = {
     match: vi.fn(() => 'private work'), open: vi.fn(), delete: vi.fn(),
-    keys: async () => ['asala-lms-v1', 'asala-lms-v2', 'asala-lms-v3', 'asala-lms-v4', 'asala-lms-v5', 'asala-audio-v1', 'other'],
+    keys: async () => ['asala-lms-v1', 'asala-lms-v2', 'asala-lms-v3', 'asala-lms-v4', 'asala-lms-v5', 'asala-lms-v6', 'asala-audio-v1', 'other'],
   };
   const fetch = vi.fn().mockRejectedValue(new Error('offline'));
   runInNewContext(readFileSync('public/sw.js', 'utf8'), { self, caches, fetch, URL });
@@ -34,7 +34,7 @@ it('never serves another account’s work from the service worker during an outa
   const receive = (p: Promise<unknown>) => { result = p; };
   handlers.activate({ waitUntil: receive });
   await result;
-  expect(caches.delete.mock.calls).toEqual([['asala-lms-v1'], ['asala-lms-v2'], ['asala-lms-v3'], ['asala-lms-v4']]);
+  expect(caches.delete.mock.calls).toEqual([['asala-lms-v1'], ['asala-lms-v2'], ['asala-lms-v3'], ['asala-lms-v4'], ['asala-lms-v5']]);
   for (const path of ['/auth/me', '/courses/', '/assignments/my-submissions']) {
     const request = new Request('https://school.example' + path);
     handlers.fetch({ request, respondWith: receive });
@@ -93,4 +93,33 @@ it.each([true, false])('clears local access immediately on logout when online is
   endAuthSession();
   expect(api.defaults.headers.common.Authorization).toBeUndefined();
   expect(requests).toEqual(online ? [['/auth/logout', { refresh_token: 'current-refresh' }]] : []);
+});
+
+it.each(['valid', 'expired', 'missing', 'unreachable'])('handles a %s refresh on the first sync after reconnect', async mode => {
+  vi.stubGlobal('navigator', { onLine: true });
+  vi.stubGlobal('window', new EventTarget());
+  const expired = vi.fn();
+  window.addEventListener('asala:session-expired', expired);
+  setAuthToken('old', mode === 'missing' ? null : 'saved');
+  const paths: string[] = [];
+  api.defaults.adapter = async config => {
+    paths.push(config.url!);
+    if (config.url === '/auth/refresh') {
+      expect(JSON.parse(config.data)).toEqual({ refresh_token: 'saved' });
+      if (mode === 'unreachable') throw new Error('offline');
+      if (mode === 'expired') throw { config, response: { status: 401 } };
+    } else if (config.headers.Authorization !== 'Bearer fresh') {
+      throw { config, response: { status: 401 } };
+    }
+    return { config, data: { access_token: 'fresh', refresh_token: 'rotated' }, status: 200, statusText: 'OK', headers: {} };
+  };
+  const request = api.post('/sync', {});
+  if (mode === 'valid') {
+    await expect(request).resolves.toMatchObject({ status: 200 });
+    expect(paths).toEqual(['/sync', '/auth/refresh', '/sync']);
+  } else {
+    await expect(request).rejects.toBeDefined();
+    expect(paths).toEqual(mode === 'missing' ? ['/sync'] : ['/sync', '/auth/refresh']);
+  }
+  expect(expired).toHaveBeenCalledTimes(mode === 'expired' || mode === 'missing' ? 1 : 0);
 });

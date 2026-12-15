@@ -106,15 +106,6 @@ export const MSG = {
     type: 'warning',
     blocking: false,
   },
-  UNAUTHORIZED_OFFLINE_SESSION: {
-    id: 'MSG_AUTH_02',
-    title: "Online sync requires server authentication.",
-    titleAr: "تتطلب المزامنة عبر الإنترنت تسجيل الدخول بالحساب الرسمي.",
-    body: "You are currently signed in with a local offline session. Please log in with a registered server account to sync changes.",
-    bodyAr: "أنت مسجل الدخول حالياً بجلسة محليّة. يرجى تسجيل الدخول بحساب الخادم المسجّل للمزامنة.",
-    type: 'warning',
-    blocking: true,
-  },
 } as const;
 
 export type MessageKey = keyof typeof MSG;

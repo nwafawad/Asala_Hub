@@ -79,7 +79,8 @@ Running `npx tsc` rewrites `frontend/tsconfig.tsbuildinfo`, which is tracked; do
 - Student completion, quiz attempts and roster changes are log-only on the server.
 - Campus forwarding requires a paired service secret and a cloud `/sync/campus` endpoint.
 - SQLite fixtures use `create_all`. The PostgreSQL suites exercise migrations and PostgreSQL locking.
-- Use the account role for routing, including during offline login.
+- Use the account role for routing, including during offline login. Prefer `LoginResponse.user` and keep `GET /auth/me` as the fallback for older campus servers.
+- Preserve the active account store and encryption key during [sync sign-in](docs/06-sync-engine.md#reconnecting-with-queued-work). A PIN only unlocks local work. Test expiry, reconnect and account changes before changing credentials or queue scheduling.
 - The seed script creates only the admin, with password `AdminPassword123!`.
 - FFmpeg is not in the backend image; media "transcoding" writes a placeholder file and still reports success.
 

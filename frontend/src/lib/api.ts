@@ -56,7 +56,7 @@ export function setAuthToken(token: string | null, refresh?: string | null): voi
   else delete api.defaults.headers.common.Authorization;
 }
 
-function revokeRefresh(token: string | null) {
+export function revokeRefresh(token: string | null | undefined) {
   if (!token || !navigator.onLine) return;
   // Keep logout local-first even on a slow or unavailable campus network.
   void api.post('/auth/logout', { refresh_token: token }).catch(() => undefined);
@@ -75,8 +75,12 @@ api.interceptors.response.use(
     const original = error.config;
     const token = inMemoryToken;
     if (error.response?.status === 401 && original && !original._retry &&
-        !original.url?.startsWith('/auth/') && token && refreshToken &&
+        !original.url?.startsWith('/auth/') && token && !token.startsWith('offline-token-') &&
         original.headers.Authorization === 'Bearer ' + token && navigator.onLine) {
+      if (!refreshToken) {
+        window.dispatchEvent(new CustomEvent('asala:session-expired', { detail: { token } }));
+        return Promise.reject(error);
+      }
       original._retry = true;
       const generation = sessionGeneration;
       if (!rotation) {
@@ -95,7 +99,7 @@ api.interceptors.response.use(
             return data.access_token;
           }).catch(err => {
             if (generation === sessionGeneration && err.response?.status === 401) {
-              window.dispatchEvent(new CustomEvent('asala:session-expired'));
+              window.dispatchEvent(new CustomEvent('asala:session-expired', { detail: { token } }));
             }
             throw err;
           }).finally(() => {

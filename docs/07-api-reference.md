@@ -25,19 +25,39 @@ The generated schema at `GET /openapi.json` includes `CourseReadWithModules.modu
 | Method | Path | Who | Body | Response |
 | :--- | :--- | :--- | :--- | :--- |
 | POST | `/auth/register` | public | `UserRegister {full_name, email, password, role=student, preferred_language="en", requires_guardian_consent=false, guardian_email?}` | 201 token pair and cookies. Non-student roles or passwords over 72 UTF-8 bytes return 422. |
-| POST | `/auth/login` | public | form-urlencoded `username` (email), `password` | `TokenResponse` + cookies. 401 bad credentials, 403 suspended |
+| POST | `/auth/login` | public | form-urlencoded `username` (email), `password` | `LoginResponse` (token fields plus `user: UserRead`) + cookies. 401 bad credentials, 403 suspended |
 | POST | `/auth/refresh` | public | optional `{refresh_token}`; else `refresh_token` cookie | New token pair; old refresh token revoked. 401 if missing/expired/revoked |
 | POST | `/auth/logout` | public | optional `{refresh_token}` | Revokes the refresh token, clears cookies |
 | GET | `/auth/me` | any | | `UserRead {id, full_name, email, role, status, must_change_password, preferred_language, requires_guardian_consent, guardian_email, created_at, updated_at}` |
 | POST | `/auth/switch-role` | authenticated | `{role}` | Deprecated. Rejects role changes with 403. |
 
-Example login:
+### Login response compatibility
 
-```bash
-curl -s -X POST http://localhost:8000/auth/login \
-  -H 'Content-Type: application/x-www-form-urlencoded' \
-  -d 'username=admin@asalahub.org&password=AdminPassword123!'
+Submit the email as `username` and the password as `password` using `application/x-www-form-urlencoded`. A successful response has the following shape. This example abbreviates the profile and replaces both secrets.
+
+```json
+{
+  "access_token": "<redacted>",
+  "refresh_token": "<redacted>",
+  "token_type": "bearer",
+  "user": {
+    "id": "4274e131-7bb9-42cc-a98c-b328e448584f",
+    "email": "student@example.org",
+    "full_name": "Example Student",
+    "role": "student",
+    "status": "active",
+    "preferred_language": "ar"
+  }
+}
 ```
+
+| Client and server | Profile source |
+| --- | --- |
+| Updated client and server | Use `user` from the login response. One application request completes sign-in. |
+| Updated client and older server | If `user` is absent, send the new bearer token to `GET /auth/me`. |
+| Older client and updated server | Existing top-level token fields and `GET /auth/me` remain available. |
+
+The profile matches the `UserRead` returned by `GET /auth/me`. Registration and refresh keep their token-only response bodies. Avoid logging passwords, response bodies, cookies or authorization headers. See the [login sequence](09-security.md#online-login-and-token-rotation) and [request-count checks](10-testing.md#login-and-reconnect-checks).
 
 ## Courses (`routers/courses.py`)
 

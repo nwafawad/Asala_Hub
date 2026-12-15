@@ -4,7 +4,19 @@ This folder is the single source of truth for **what Asala Hub is, how it is bui
 
 > **Ground rule used throughout these docs:** the *code* is the current state. Where the code and the SRS v3.0 (Software Requirements Specification, 31 Jul 2026) disagree, the docs describe what the code does and record the difference as a gap in [12-roadmap-and-known-gaps.md](12-roadmap-and-known-gaps.md).
 >
-> Backend and sync documentation reflects [`4410c9b`](https://github.com/nwafawad/Asala_Hub/commit/4410c9b0d844469304243c40ec1e188dbe196df2) on 15 December 2026. Historical sprint and design reports describe earlier builds.
+> These guides describe the checkout, including single-request login and session recovery. The [backend review record](backend-hardening.md) and historical sprint reports describe the revisions they tested. Check the deployed API before assuming the new client and server are live.
+
+## Sign-in and sync diagrams
+
+| Question | Diagram |
+| --- | --- |
+| Did my assignment reach the server? | [From draft to receipt](sign-in-and-sync.md#what-happens-to-my-assignment) |
+| Why does the app sometimes ask for a password? | [Offline sign-in and session reuse](03-frontend.md#choosing-a-session-offline) |
+| How does login avoid a second request? | [Login and token rotation](09-security.md#online-login-and-token-rotation) |
+| How does the backend verify the profile? | [Password check and session issuance](04-backend.md#servicesauth_servicepy) |
+| Which records change when I sign in again? | [Session and queue storage](05-data-model.md#session-and-queue-storage) |
+| How does a pending upload survive an expired token? | [Reconnect decision tree](06-sync-engine.md#reconnecting-with-queued-work) |
+| Is a delay caused by server startup or authentication? | [Timing checks](08-deployment.md#diagnosing-a-slow-sign-in) |
 
 ## Start here
 

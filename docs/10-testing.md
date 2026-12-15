@@ -12,6 +12,8 @@ The [main regression run](https://github.com/nwafawad/Asala_Hub/actions/runs/494
 | Lint | `npm run lint` | Passed. Next.js warns that `next lint` is deprecated. |
 | Production build | `npm run build` | Passed in an isolated copy. |
 
+Local verification after the reconnect and login changes covered all 87 frontend tests and all 179 backend cases across the standard suite and isolated PostgreSQL 16 runs. TypeScript, lint and the production build passed. The login tests check request count and profile identity. Hosted latency still needs measurement after deployment.
+
 [Regression CI](../.github/workflows/regression.yml) runs on pull requests and pushes to main. The backend job supplies PostgreSQL 16 and its local restore tools. The frontend job runs a clean install, Vitest, TypeScript, lint and a production build. See [reconnect and load tests](sync-resilience.md) for the optional 500-request run.
 
 ## Running the suites
@@ -94,9 +96,9 @@ To check lint coverage, run `./node_modules/.bin/eslint --print-config src/compo
 ## Client regressions
 
 - `frontend/tests/landing.test.tsx` covers guest navigation, motion preferences, playback, loading and asset budgets (16 tests).
-- `frontend/tests/sync.test.tsx` contains 20 tests that mount real React providers and the assignment workspace with a mock transport. They verify encrypted drafts, rollback after a failed insert, account switching, incorrect offline passwords, automatic delivery, manual retries below newer successes, a 151-item queue, health failures, receipt validation, file hashes, conflicts, v8 upgrades, receipt preservation and refresh protection.
-- `frontend/tests/session.test.ts` has 6 tests covering role routing, logout, the worker cache policy and late refresh during account switching.
-- `frontend/tests/reload.test.tsx` covers same-tab recovery with rotated tokens, lock preservation, missing tab keys and compatibility with previously encrypted work (3 tests).
+- `frontend/tests/sync.test.tsx` contains 23 tests that mount real React providers and the assignment workspace with a mock transport. They verify encrypted drafts, rollback after a failed insert, account switching, incorrect offline passwords, recovery with saved, expired or missing sessions, automatic delivery, manual retries below newer successes, a 151-item queue, health failures, receipt validation, file hashes, conflicts, v8 upgrades, receipt preservation and refresh protection.
+- `frontend/tests/session.test.ts` has 10 tests covering reconnect refresh outcomes, role routing, logout, the worker cache policy and late refresh during account switching.
+- `frontend/tests/reload.test.tsx` covers same-tab recovery with rotated tokens, lock preservation, missing tab keys compatibility with previously encrypted work, single-request profile verification, adoption of a session rotated by another tab and suspension detection (6 tests).
 - `frontend/tests/assignment-studio.test.tsx` checks that edits retain assignment identity, order and assessment settings (2 tests).
 - `frontend/tests/submissionPolling.test.ts` covers metadata and batch polling, late commits, stale grades, retries, merge receipts, encrypted history, grade display and account isolation (21 tests).
 - `frontend/tests/answerLineage.test.ts` checks receipt identity, grade status and the transaction behind a correction (6 tests).
@@ -117,6 +119,23 @@ Use disposable accounts and local test data. These are manual checks for the [fr
 | Grading | Open an ungraded submission. Check the blank initial score and errors for blank, negative and above-maximum values. Save zero and confirm it survives reopening. Check student feedback after the next online poll. |
 | Storage | Simulate usage above 80% and fewer than 50 MB remaining separately. Compare 149 and 150 pending transactions. At 150 the queue warning takes priority. Check that Sync now is disabled offline. |
 | Local data | With pending and failed transactions, open the clear-data dialog and verify the combined count. Cancel with Escape and confirm the work remains. |
+
+## Login and reconnect checks
+
+Use a disposable test account and an isolated browser profile. Repeat in English and Arabic. Open a course online first. In the network panel, observe routes, response codes and durations without copying credentials. Count application requests separately from browser CORS preflights.
+
+| Scenario | Action and expected result |
+| --- | --- |
+| Updated client and server | Sign in. Expect one `POST /auth/login` for authentication and no immediate profile fetch. Course and grading requests can follow independently. |
+| Older server | Use a test response with token fields only. Verify one authenticated `GET /auth/me` and the correct role dashboard. |
+| Saved server session | Go offline, submit an answer and reconnect with the app unlocked. Expect the same transaction ID to receive one matching receipt when due. |
+| Expired access token | With a usable refresh token, trigger a protected request. Expect one rotation and one replay. Verify the queue drains without entering a password. |
+| Local-only session | Sign out before creating the test work, go offline and sign back in using the cached account. Submit, reconnect, select **Sign in to sync** and cancel. Check that the queue remains. Retry with the password and verify delivery without signing out. |
+| Rejected refresh | Simulate refresh returning 401. Verify the screen locks. Unlocking with a PIN leaves sync sign-in available. A valid account password can recover the same workspace. |
+| Wrong password or mismatched account | Reject the password or return another UUID in a test double. Verify that no upload occurs and the original encrypted queue stays unchanged. |
+| Slow server or lost reply | Delay the health probe beyond three seconds or interrupt the response after commit. Verify backoff and reuse of the original transaction ID. Check that the server has one accepted change. |
+
+These are manual checks for a target deployment. The [automated reconnect tests](sync-resilience.md#what-to-verify) use simulated transport and separate backend fixtures.
 
 ## Landing page checks
 

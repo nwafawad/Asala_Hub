@@ -39,7 +39,39 @@ sequenceDiagram
 
 **Upgrade precaution.** Old shared v7 work has no reliable owner. The upgrade leaves these rows in the original database. They are excluded from all account queues, exports and automatic uploads. Before upgrading shared devices, reconcile existing work with its verified authors. Preserve the old storage until that review is complete.
 
-`frontend/src/lib/offline.ts` seals the queue payload and submission snapshot with the in-memory password-derived key. IDs, status, dates and retry indexes remain queryable. A missing key or failed encryption stops the write. Signing in online establishes a password verifier for future offline login. An unexpired session can resume after a reload with the matching [tab key](09-security.md#offline-login). Without it the user must sign in again. An offline session can save work. Uploads resume with a valid online login.
+`frontend/src/lib/offline.ts` seals the queue payload and submission snapshot with the in-memory password-derived key. IDs, status, dates and retry indexes remain queryable. A missing key or failed encryption stops the write. Signing in online establishes a password verifier for future offline login. An unexpired session can resume after a reload with the matching [tab key](09-security.md#offline-login). Without it the user must sign in again.
+
+## Reconnecting with queued work
+
+`frontend/src/context/SyncContext.tsx` checks for due entries on reconnect. The client must be open, unlocked and finished restoring the session. The current user must own the active database. A local-only session can save changes but cannot upload them.
+
+```mermaid
+flowchart TD
+    Start["Pending work on an unlocked, connected device"] --> Auth{"Server credentials available?"}
+    Auth -->|No| Prompt["Offer Sign in to sync"]
+    Prompt -->|Same account and key verified| Due
+    Prompt -->|Cancel or fail| Hold["Leave work queued"]
+    Auth -->|Yes| Due["Wait until the next retry is due"]
+    Due --> Health{"GET /health succeeds?"}
+    Health -->|No| Retry["Back off with the same transaction ID"]
+    Retry --> Due
+    Health -->|Yes| Send["POST /sync"]
+    Send -->|401| Refresh{"Refresh outcome"}
+    Refresh -->|New tokens| Replay["Replay request once"]
+    Refresh -->|Network failure| Retry
+    Refresh -->|Missing token or refresh 401| Lock["Lock screen and retain work locally"]
+    Lock -->|After local unlock| Auth
+    Send -->|Timeout| Retry
+    Send -->|Batch results| Check["Verify each receipt"]
+    Replay -->|Batch results| Check
+    Check -->|Confirmed| Done["Mark matching work synced"]
+    Check -->|Missing or retryable| Retry
+    Check -->|Permanent rejection| Review["Keep failed item for review"]
+```
+
+`frontend/src/lib/api.ts` shares a single rotation across concurrent 401 responses for the current session. A changed account invalidates the pending rotation. A timeout during refresh leaves work pending. A 403 follows the permission error path and does not start token rotation.
+
+On expiry, a PIN restores local access. Unlocking with the account password while online also attempts server sign-in. The user can retry from the header or **Sync Now**. [Sign-in checks](09-security.md#offline-login) protect the open queue. A successful login enables the scheduler, while only a verified receipt confirms delivery.
 
 ## Client sync state machine
 

@@ -114,8 +114,42 @@ On the single-host Linux deployment, the Uvicorn workers share a nonblocking fil
 
 - The Render blueprint disables seeding and generates a JWT secret. Supply `DATABASE_URL` and `ALLOWED_HOSTS` before deployment. Update existing services separately.
 - `frontend/vercel.json` is a standard Next.js config; set `NEXT_PUBLIC_API_URL` to the Render URL in the Vercel project. List each approved Vercel origin explicitly.
-- Render's free plan sleeps; the first request after idle can take tens of seconds, which the client preflight (3 s) treats as offline.
+- A [free Render web service](https://render.com/docs/free#spinning-down-on-idle) can sleep after 15 minutes without inbound traffic. Starting it again can take about a minute. The browser may report a connection before the API is ready.
 - Render runs without a shared backup volume. `BACKUP_STATUS_SOURCE=database` reads the external runner’s durable receipt. Configure the [encrypted backup runner](disaster-recovery.md#external-backup-runner) on an approved host. Until its first report, `last_backup.status` is `unverified` and `stale` is true. Provider recovery settings are independent.
+
+### Diagnosing a slow sign-in
+
+Compare the first request after an idle period with a repeat sign-in while the same deployment is running. A login response that includes the profile removes one network round trip. Server startup, network latency, password verification and database work still take time.
+
+```mermaid
+flowchart TD
+    Delay["Slow sign-in or pending upload"] --> Route{"Which request stalled?"}
+    Route -->|POST /auth/login| Logs{"Was the app starting?"}
+    Logs -->|Yes| Start["Compare startup logs with a warm sign-in"]
+    Logs -->|No| Time["Compare browser timing with API handling time"]
+    Route -->|GET /auth/me after login| Version["Check client and server versions"]
+    Route -->|GET /health timeout| Probe["Sync probe exceeded 3 seconds"]
+    Probe --> Retry["Leave work queued for the next attempt"]
+    Route -->|POST /auth/refresh| Result{"HTTP 401?"}
+    Result -->|Yes| Auth["Unlock and verify the account password"]
+    Result -->|Network timeout| Retry
+```
+
+| Signal | Interpretation |
+| --- | --- |
+| Long browser wait before the first application log | Check service startup, DNS and connectivity. `backend/entrypoint.sh` checks the database and runs migrations before starting the API. Middleware timing begins only after the application receives the request. |
+| Login request times out | `frontend/src/lib/api.ts` sets 10 seconds per Axios request. A cached account can fall back to [offline sign-in](03-frontend.md#choosing-a-session-offline). A new device needs a successful online login. |
+| Sync health check times out | `frontend/src/lib/sync.ts` allows three seconds for `GET /health`. It leaves due work pending for retry. This probe runs before a sync batch, outside the login flow. |
+| Login succeeds and a profile read follows | A previous client or a server without the embedded profile may still use the [compatibility path](07-api-reference.md#login-response-compatibility). |
+
+### Rolling out login and reconnect recovery
+
+1. Follow the [existing upgrade order](#upgrading-the-sync-engine) for installations with pending migrations. The added login response field itself requires no database migration or sync version change.
+2. Deploy the backend and verify the login response schema in `/openapi.json`. Confirm `LoginResponse.user` references `UserRead`. Keep `GET /auth/me` available to older clients.
+3. Publish the frontend with the intended API origin. Check that the updated worker controls the page and the shell cache is `asala-lms-v6`. Reopen the app normally. Preserve IndexedDB on devices with pending work.
+4. Run the [login and reconnect checks](10-testing.md#login-and-reconnect-checks) in both languages. Record route, status and duration only. Do not collect passwords, tokens, cookies or response bodies.
+
+If only the backend rolls back to a token-only login response, the new client can fetch the profile separately. Rolling back the client also removes its in-place sign-in action. Keep queued work on the original device.
 
 ## Environment variables
 

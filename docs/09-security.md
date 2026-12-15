@@ -30,8 +30,10 @@ sequenceDiagram
     B->>A: POST /auth/login (form)
     A->>DB: user by email, bcrypt check, status check
     A->>DB: insert RefreshToken(sha256)
-    A-->>B: {access, refresh} + Set-Cookie x2
-    B->>A: GET /auth/me (Bearer)
+    A-->>B: {access, refresh, user} + Set-Cookie x2
+    opt Older server omitted user
+        B->>A: GET /auth/me (Bearer)
+    end
     B->>B: Encrypt tokens and verifier, seal key material for this tab
     Note over B,A: ...15 minutes later...
     B->>A: GET /courses/ → 401
@@ -72,7 +74,16 @@ Guards: `backend/app/core/dependencies.py`. Ownership helpers in `routers/module
 
 ### Offline login
 
-An online login creates a verifier by encrypting the authenticated UUID under the password-derived key. Offline login must decrypt it to the matching UUID. Accounts without a verifier must first sign in online. Remembering the email is optional. Offline changes can queue until an online login succeeds. Protect unsent work before resetting passwords because the encryption key depends on the password.
+An online login creates a verifier by encrypting the authenticated UUID under the password-derived key. Offline login must decrypt it to the matching UUID. Accounts without a verifier must first sign in online. Remembering the email is optional.
+
+| Check | What it permits |
+| --- | --- |
+| Cached password verifier matches | Open local work. Reuse a saved server session only for the same UUID with a future local expiry and readable encrypted server token. |
+| PIN matches | Unlock the device. A PIN cannot create server credentials. |
+| Protected request outside `/auth/` returns 401 for the current bearer token | Attempt token rotation once for the active session. If another tab of the same account has already saved a rotated session, adopt it. Otherwise a missing refresh token or a 401 from refresh locks the screen and leaves work local, without overwriting a stored session that another tab saved. A network timeout keeps the queue eligible for retry. |
+| Password supplied for sync | Verify the server profile against the open account’s email, UUID and role. Check that the entered password derives the same key as the in-memory key by opening the stored session with both. If the server accepts a password that cannot open local work, report a changed password (G-15). Revoke any issued refresh token that is not adopted. Update credentials only while the same account store is active. An unlock with the password reuses its derived key. |
+
+`frontend/src/context/AuthContext.tsx` uses the existing key to protect replacement credentials. If a password reset changes the key, preserve the original device data and review [G-15](12-roadmap-and-known-gaps.md#sync-and-data-integrity-g) before attempting recovery. A new password alone cannot decrypt work saved under the previous one.
 
 On reload, `restoreSession` in `frontend/src/context/AuthContext.tsx` checks the session expiry. It uses the random key in `sessionStorage` to open `userSession.tabSeal` in IndexedDB and recover the key needed to decrypt the token. A missing or mismatched tab key requires a fresh sign-in. Inactivity and expiry locks survive a reload.
 

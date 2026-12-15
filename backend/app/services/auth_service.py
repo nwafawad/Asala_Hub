@@ -26,7 +26,7 @@ from app.core.security import (
 )
 from app.models import User, RefreshToken, AccountStatus
 from app.models.base import get_naive_utc_now
-from app.schemas.auth import UserRegister, TokenResponse
+from app.schemas.auth import LoginResponse, UserRead, UserRegister, TokenResponse
 from app.crud import user as crud_user
 
 logger = logging.getLogger("asala_hub.auth")
@@ -91,7 +91,7 @@ def authenticate_user(
     email: str,
     password: str,
     response: Response
-) -> TokenResponse:
+) -> LoginResponse:
     """
     Business workflow for user login authentication.
     Verifies user credentials with uniform timing protection, issues access/refresh tokens.
@@ -116,7 +116,10 @@ def authenticate_user(
             status_code=status.HTTP_403_FORBIDDEN
         )
 
-    return _issue_tokens_and_session(session, user, response)
+    # Snapshot the checked row before commit expires it, avoiding a second query.
+    profile = UserRead.model_validate(user)
+    tokens = _issue_tokens_and_session(session, user, response)
+    return LoginResponse(**tokens.model_dump(), user=profile)
 
 
 def refresh_tokens(

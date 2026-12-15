@@ -193,6 +193,23 @@ Dexie version 10 in `frontend/src/lib/db.ts`. `AsalaHubDB` holds identities and 
 | `cachedCohorts` | `id` | `name`, `courseId`, `educatorId` | Educator cohorts (**client only**, no server table) |
 | `cohortEnrollments` | `id` (`cohortId_studentId`) | `cohortId`, `studentId`, `studentName`, `status` | Roster rows (**client only**) |
 
+### Session and queue storage
+
+```mermaid
+flowchart TD
+    Tab["Tab key in sessionStorage"] -->|Opens tabSeal on reload| Key["In-memory encryption key"]
+    Password["Password and account email"] -->|Derive key on sign-in| Key
+    Key -->|Opens verifier and credentials| Identity["AsalaHubDB<br/>users and userSession"]
+    Key -->|Opens encrypted work| Store["AsalaHubDB per account UUID<br/>cachedSubmissions and transactionLogs"]
+    Login["Verified sync sign-in"] -->|Update credentials| Identity
+    Store -->|Due transaction| Sync["Authenticated sync"]
+    Sync -->|Matching receipt| Store
+```
+
+The shared identity database holds one current session. The account database owns the work. A successful reconnect updates the session record in place. A token refresh leaves transaction IDs, submission revisions and attachment hashes alone. Logging out clears the session while retaining the account database. Clearing site data removes both. See `frontend/src/lib/db.ts`, `frontend/src/lib/tabSession.ts` and [client protection](09-security.md#client-side-protection).
+
+This change uses the existing Dexie 10 stores and sync v4 contract. It requires no schema migration.
+
 ### `TransactionLogItem`
 
 ```ts

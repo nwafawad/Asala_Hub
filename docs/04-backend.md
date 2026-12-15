@@ -113,9 +113,29 @@ Endpoint-by-endpoint reference: [07-api-reference.md](07-api-reference.md).
 `POST /admin/users/bulk-import` accepts a multipart `file` and an optional `recovery_key` of 64 lowercase hex characters. Request a new random key for each new upload. `backend/app/services/import_recovery.py` derives the import ID from the key, binds it to the administrator and file digest, and atomically commits the encrypted report, new accounts and audit record. The same key with a different file or administrator returns 409. Expired retries return 410. Legacy clients without a key receive a one-time response. Responses contain `import_id`, also recorded in audit metadata for successful imports.
 
 ### `services/auth_service.py`
-`register_new_user`, `authenticate_user` (constant-time-ish via dummy bcrypt hash; blocks `suspended`), `refresh_tokens` (revokes old refresh token, issues a new pair, logs reuse of revoked tokens), `logout_user`, and the shared `_issue_tokens_and_session` that writes the `RefreshToken` row and sets both cookies.
+The login route returns `LoginResponse` from `backend/app/schemas/auth.py`. The profile comes from the same account row that passed the password and status checks. [Client compatibility](07-api-reference.md#login-response-compatibility) lets older campus deployments upgrade independently.
 
-Registration persists the guardian fields and commits the user with the first session. Login rechecks the password hash and active status after locking the user. Refresh locks the account before its token row, then commits revocation and replacement together before setting cookies.
+```mermaid
+sequenceDiagram
+    participant C as Browser
+    participant A as Auth service
+    participant D as PostgreSQL
+    C->>A: POST /auth/login
+    A->>D: Look up account by email
+    A->>A: Verify password with bcrypt
+    A->>D: Lock and reread account
+    alt Password hash changed or account unavailable
+        A-->>C: 401 or 403
+    else Verified active account
+        A->>A: Copy allowed fields into UserRead
+        A->>D: Insert hashed refresh token and commit
+        A-->>C: Tokens, profile and cookies
+    end
+```
+
+The diagram follows a password that passed the initial check. Invalid credentials return 401 before locking. Unknown emails use a dummy bcrypt hash. Capturing `UserRead` before the commit avoids reloading the expired ORM row and excludes the password hash. The updated client can skip the separate profile request.
+
+Registration commits guardian fields and the first session together. Refresh locks the account before its token row, commits revocation and replacement together, then sets cookies. Registration and refresh still return `TokenResponse`. Logout revokes the supplied refresh token and clears cookies.
 
 ### `services/sync_service.py`
 The [sync service](06-sync-engine.md) checks schema versions and durable receipts, acquires PostgreSQL locks, assigns unique sequence values and commits per-item outcomes in one outer transaction.

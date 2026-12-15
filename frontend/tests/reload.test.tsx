@@ -5,8 +5,10 @@ import { activateAccount, identities } from '@/lib/db';
 import { decryptText, deriveKeyFromPassword, encryptText, zeroKey } from '@/lib/crypto';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 
-const { post, get, setAuthToken } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn(), setAuthToken: vi.fn() }));
-vi.mock('@/lib/api', () => ({ api: { get, post }, endAuthSession: vi.fn(), setAuthToken }));
+const { post, get, setAuthToken, revokeRefresh } = vi.hoisted(() => ({
+  post: vi.fn(), get: vi.fn(), setAuthToken: vi.fn(), revokeRefresh: vi.fn(),
+}));
+vi.mock('@/lib/api', () => ({ api: { get, post }, endAuthSession: vi.fn(), setAuthToken, revokeRefresh }));
 vi.mock('@/context/OverlayContext', () => ({ useOverlay: () => ({ showToast: vi.fn() }) }));
 vi.mock('@/hooks/useIdleTimer', () => ({ useIdleTimer: () => ({ updateLastActive: vi.fn() }) }));
 
@@ -106,4 +108,68 @@ it('derives the same key as before so existing encrypted work still opens', asyn
     base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   const sealed = await encryptText('older draft', legacy);
   expect(await decryptText(sealed, await deriveKeyFromPassword('test-only', undefined, email))).toBe('older draft');
+});
+
+it('uses the server profile in one login request and rejects an unrelated profile', async () => {
+  const root = await reload();
+  try {
+    get.mockClear();
+    const user = { id: 'student-1', email, role: 'student', status: 'active' };
+    post.mockResolvedValueOnce({ data: { access_token: 'new', refresh_token: 'rotated', user } });
+    await act(async () => { expect(await auth.login(email, 'test-only', false)).toEqual({ success: true, role: 'student' }); });
+    expect(get).not.toHaveBeenCalled();
+    expect(auth.user?.id).toBe(user.id);
+    await act(async () => auth.logout());
+    post.mockResolvedValueOnce({ data: { access_token: 'bad', user: { ...user, email: 'other@example.org' } } });
+    await act(async () => { expect((await auth.login(email, 'test-only', false)).success).toBe(false); });
+    expect(auth.user).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it('adopts a session another tab rotated and never overwrites one it cannot adopt', async () => {
+  const root = await reload();
+  try {
+    await act(async () => { expect((await auth.login(email, 'test-only', false)).success).toBe(true); });
+    const save = async (token: string, refresh?: string) => identities.userSession.update('current_session', {
+      token: await encryptText(token), refreshToken: refresh ? await encryptText(refresh) : undefined,
+    });
+    const expire = (token: string) => act(async () => {
+      window.dispatchEvent(new CustomEvent('asala:session-expired', { detail: { token } }));
+      await new Promise(resolve => setTimeout(resolve, 50));
+    });
+    // Another tab rotated the shared refresh token first.
+    await save('access-2', 'refresh-2');
+    setAuthToken.mockClear();
+    await expire('access-1');
+    expect(auth.isReAuthModalOpen).toBe(false);
+    expect(auth.isOfflineSession).toBe(false);
+    expect(auth.token).toBe('access-2');
+    expect(setAuthToken).toHaveBeenCalledWith('access-2', 'refresh-2');
+    // The stored session cannot be adopted. Lock this tab but leave the other tab's record.
+    await save('access-3');
+    await expire('access-2');
+    expect(auth.isReAuthModalOpen).toBe(true);
+    expect(auth.isOfflineSession).toBe(true);
+    expect(await decryptText((await identities.userSession.get('current_session'))!.token)).toBe('access-3');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it('reports suspension only for a suspended account and revokes a rejected profile session', async () => {
+  const root = await reload();
+  try {
+    post.mockRejectedValueOnce({ response: { status: 403, data: { detail: 'Your account has been suspended.' } } });
+    await act(async () => { expect(await auth.login(email, 'test-only', false)).toEqual({ success: false, error: 'ACCOUNT_SUSPENDED' }); });
+    // A proxy or firewall 403 is not a suspension. Fall back to the cached account check.
+    post.mockRejectedValueOnce({ response: { status: 403, data: {} } });
+    await act(async () => { expect(await auth.login(email, 'test-only', false)).not.toEqual({ success: false, error: 'ACCOUNT_SUSPENDED' }); });
+    post.mockResolvedValueOnce({ data: { access_token: 'a', refresh_token: 'issued', user: { id: 'x', email: 'other@example.org', role: 'student' } } });
+    await act(async () => { expect((await auth.login(email, 'test-only', false)).success).toBe(false); });
+    expect(revokeRefresh).toHaveBeenCalledWith('issued');
+  } finally {
+    await act(async () => root.unmount());
+  }
 });
