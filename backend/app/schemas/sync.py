@@ -4,12 +4,13 @@ import uuid
 import base64
 import hashlib
 from datetime import datetime
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 CURRENT_SCHEMA_VERSION = 4
 MIN_SUPPORTED_SCHEMA_VERSION = 1
+GradeStatus = Literal["graded", "needs_revision"]
 
 
 def _coerce_uuid(val: Any) -> uuid.UUID:
@@ -51,6 +52,9 @@ class SubmissionContentPayload(BaseModel):
     content: str = ""
     version: int = Field(ge=0, description="0 creates only, positive versions identify reviewed work")
     attachments: list[SubmissionFile] = Field(default_factory=list, max_length=20)
+    # Transaction whose text this edit builds on when the device has not yet
+    # fetched the server's merge of that transaction.
+    derived_from: Optional[uuid.UUID] = None
 
     @field_validator("attachments")
     @classmethod
@@ -72,6 +76,13 @@ class GradePayload(BaseModel):
     grade: float = Field(..., ge=0.0, le=100.0, description="Grade percentage value (0.0 to 100.0)")
     version: Optional[int] = Field(default=None, ge=1)
     feedback: Optional[str] = Field(default=None, max_length=2000)
+    grade_status: GradeStatus = Field(default="graded", description="Educator's verdict on the scored work")
+
+    @field_validator("grade_status", mode="before")
+    @classmethod
+    def default_status(cls, v: Any) -> Any:
+        # Older clients can send 'pending' or null alongside a score.
+        return "graded" if v in (None, "pending") else v
 
 # Backward-compatibility alias
 SubmissionPayloadSchema = SubmissionContentPayload

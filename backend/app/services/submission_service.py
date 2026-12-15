@@ -10,7 +10,6 @@ from sqlalchemy import text
 from sqlmodel import Session, select
 
 from app.core.exceptions import MutationRejected
-from app.crud.assignments import get_user_submission_for_assignment
 from app.models import Assignment, Course, Module, Submission, SyncStatus, TransactionLog, User, UserRole
 from app.models.module import CurriculumDeletion
 from app.schemas.assignments import GradeUpdate
@@ -49,6 +48,44 @@ def merge_submission_content(server_text: str, client_text: str) -> tuple[bool, 
         return False, ""
     seen = set(server)
     return True, "\n".join(server + [line for line in client if line not in seen]) + "\n"
+
+
+def merge_correction(base_text: str, server_text: str, client_text: str) -> tuple[bool, str]:
+    """Three-way merge for an edit of text the server has since merged with another device's lines.
+
+    The client edited `base_text`. Apply only those line edits to the server
+    text, so lines the client replaced do not return and remote lines stay.
+    Report ambiguity when a replaced line was changed or repeated on the server.
+    """
+    base, server, client = base_text.splitlines(), server_text.splitlines(), client_text.splitlines()
+    if base == client:
+        return True, server_text
+    # Find one replacement interval in linear time. Its base lines must still
+    # occur in order, once each. Never remove an intervening remote line.
+    left = 0
+    while left < min(len(base), len(client)) and base[left] == client[left]:
+        left += 1
+    right = 0
+    while right < min(len(base), len(client)) - left and base[-right-1] == client[-right-1]:
+        right += 1
+    counts = Counter(server)
+    positions = {line: i for i, line in enumerate(server)}
+    if any(counts[line] != 1 for line in base):
+        return False, ""
+    indexes = [positions[line] for line in base]
+    if any(a >= b for a, b in zip(indexes, indexes[1:])):
+        return False, ""
+    replaced = indexes[left:len(base) - right]
+    added = client[left:len(client) - right]
+    if replaced:
+        start, end = replaced[0], replaced[-1] + 1
+        if end - start != len(replaced):
+            return False, ""
+    else:
+        start = end = indexes[left - 1] + 1 if left else 0
+    if set(added) & (set(server) - set(base)):
+        return False, ""
+    return True, "\n".join(server[:start] + added + server[end:]) + ("\n" if server_text.endswith("\n") else "")
 
 
 def _missing_assignment(session: Session, assignment_id: UUID) -> MutationRejected:
@@ -122,9 +159,60 @@ def grade_submission(
         raise MutationRejected("Resolve submission conflict before grading", "unresolved", status_code=409)
     sub.grade = grade.grade
     sub.feedback = grade.feedback
+    # 'needs_revision' is a label on scored work. It does not reopen the answer (BR-4).
+    sub.grade_status = grade.grade_status
     sub.sync_status = SyncStatus.synced
     sub.version += 1
     return sub
+
+
+def replace_answer_by_review(
+    sub: Submission, content: str, attachments: list[dict], *,
+    grade: float | None = None, feedback: str | None = None, grade_status: str = "graded",
+) -> None:
+    """Install an answer a reviewer chose. Callers own the revision and transaction.
+
+    A grade and its feedback assess one answer. Changing the answer drops them
+    unless the reviewer supplies a grade in the same decision. Receipts for
+    earlier transactions stop matching, since the lineage is now the reviewer's.
+    """
+    if content != sub.content or attachments != (sub.attachments or []):
+        sub.grade = sub.feedback = sub.grade_status = None
+        sub.answer_sequence = 0
+    sub.content = content
+    sub.attachments = attachments
+    if grade is not None:
+        sub.grade, sub.grade_status = grade, grade_status
+        if feedback is not None:
+            sub.feedback = feedback
+
+
+def _merge_receipt(session: Session, sub: Submission) -> TransactionLog | None:
+    """The accepted transaction behind the current revision, if the server merged it."""
+    if not sub.merge_transaction_id:
+        return None
+    receipt = session.get(TransactionLog, sub.merge_transaction_id)
+    return receipt if receipt and receipt.applied_version == sub.version else None
+
+
+def _merge_stale(session: Session, sub: Submission, incoming: SubmissionContentPayload,
+                 content: str) -> tuple[bool, str]:
+    receipt = _merge_receipt(session, sub)
+    if incoming.derived_from:
+        # The device edited its own merged-away text before fetching the merge.
+        # If that merge is no longer the latest revision, nothing places the edit.
+        if (not receipt or incoming.derived_from != receipt.id
+                or incoming.version != receipt.payload.get("version")):
+            return False, ""
+        return merge_correction(receipt.payload.get("content", ""), sub.content, content)
+    if receipt:
+        earlier = receipt.payload.get("content", "")
+        # Without proof of derivation, a same-base edit that drops lines of the
+        # merged text may be its correction. Silently adding it would keep both.
+        if (content != earlier and incoming.version == receipt.payload.get("version")
+                and not set(earlier.splitlines()) <= set(content.splitlines())):
+            return False, ""
+    return merge_submission_content(sub.content, content)
 
 
 def _drops_merged_lines(session: Session, sub: Submission, content: str) -> bool:
@@ -133,10 +221,8 @@ def _drops_merged_lines(session: Session, sub: Submission, content: str) -> bool
     Removing server-added lines in the next edit is ambiguous. Require review
     instead of silently restoring those lines or overwriting the other device.
     """
-    if not sub.merge_transaction_id:
-        return False
-    receipt = session.get(TransactionLog, sub.merge_transaction_id)
-    if not receipt or receipt.applied_version != sub.version:
+    receipt = _merge_receipt(session, sub)
+    if not receipt:
         return False
     original = Counter(receipt.payload.get("content", "").splitlines())
     additions = Counter(sub.content.splitlines()) - original
@@ -145,6 +231,7 @@ def _drops_merged_lines(session: Session, sub: Submission, content: str) -> bool
 
 def apply_submission(
     session: Session, actor: User, tx: SyncTransactionIn, data: dict, client_time: datetime,
+    sequence: int | None = None,
 ) -> tuple[Submission, str | None]:
     legacy_grade = tx.schema_version < 3 and tx.action == "UPDATE" and "grade" in data
     if tx.action == "GRADE_ASSIGNMENT" or legacy_grade:
@@ -188,22 +275,51 @@ def apply_submission(
             raise MutationRejected("Cannot delete a graded submission (BR-4)", "graded")
         if sub.sync_status == SyncStatus.conflict:
             raise MutationRejected("Resolve submission conflict before deletion", "unresolved")
+        if sub.is_deleted:
+            raise MutationRejected("Submission was already deleted", "missing_submission")
+        reviewed = data.get("version")
+        if reviewed is None:
+            raise MutationRejected("Missing reviewed submission version", "invalid_version")
+        if type(reviewed) is not int or reviewed != sub.version:
+            # Deleting a revision nobody reviewed could hide newer work.
+            raise MutationRejected("Review the current submission before deleting", "stale_delete",
+                                   status_code=409)
         sub.is_deleted = True
+        sub.version += 1
         return sub, None
 
     files = [f.model_dump() for f in incoming.attachments]
     if not sub:
-        if get_user_submission_for_assignment(session, incoming.assignment_id, actor.id):
+        if session.exec(select(Submission.id).where(
+            Submission.assignment_id == incoming.assignment_id, Submission.student_id == actor.id
+        )).first():
+            # A deleted row still owns the pair. Restore it by its own ID.
             raise MutationRejected("Submission identity changed. Refresh the assignment.", "identity")
         if tx.schema_version >= 3 and incoming.version != 0:
             raise MutationRejected("Missing reviewed submission", "missing_submission", True)
         sub = Submission(id=tx.entity_id, assignment_id=incoming.assignment_id, student_id=actor.id,
                          submitted_at=client_time, content=incoming.content, attachments=files,
-                         sync_status=SyncStatus.synced, version=1)
+                         sync_status=SyncStatus.synced, version=1, answer_sequence=sequence)
         session.add(sub)
         return sub, None
-    if sub.is_deleted or sub.assignment_id != incoming.assignment_id:
+    if sub.assignment_id != incoming.assignment_id:
         raise MutationRejected("Invalid submission target", "identity")
+    if sub.is_deleted:
+        # An independent offline first draft must never undo a deletion.
+        if (tx.schema_version < 3 or incoming.version != sub.version or sub.grade is not None
+                or sub.sync_status == SyncStatus.conflict):
+            raise MutationRejected("Submission was deleted. Review the current state.", "invalid_version",
+                                   status_code=409)
+        sub.is_deleted = False
+        sub.resolution_status = sub.resolved_by = sub.resolved_at = sub.resolution_note = None
+        sub.content, sub.attachments = incoming.content, files
+        sub.grade = sub.feedback = sub.grade_status = None
+        sub.merge_transaction_id = sub.conflict_payload = sub.conflict_transaction_id = None
+        sub.sync_status = SyncStatus.synced
+        sub.answer_sequence = sequence
+        sub.submitted_at = client_time
+        sub.version += 1
+        return sub, None
 
     content = incoming.content
     conflict = None
@@ -221,7 +337,7 @@ def apply_submission(
         # edit. With no proof of review, retain the alternative for an admin.
         conflict = "version_conflict"
     elif incoming.version < sub.version:
-        merged, content = merge_submission_content(sub.content, content)
+        merged, content = _merge_stale(session, sub, incoming, content)
         if not merged or ("attachments" in data and files != (sub.attachments or [])):
             conflict = "version_conflict"
     elif _drops_merged_lines(session, sub, content):
@@ -242,6 +358,7 @@ def apply_submission(
     sub.content = content
     if "attachments" in data:
         sub.attachments = files
+    sub.answer_sequence = sequence
     sub.version += 1
     sub.submitted_at = client_time
     sub.sync_status = SyncStatus.synced

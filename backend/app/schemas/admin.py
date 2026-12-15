@@ -34,6 +34,13 @@ class ConflictResolutionRequest(BaseModel):
         default=None,
         description="Admin resolution notes or rationale"
     )
+    feedback: Optional[str] = Field(
+        default=None, max_length=2000,
+        description="Feedback for an explicit regrade. Ignored without a grade."
+    )
+    grade_status: Literal["graded", "needs_revision"] = Field(
+        default="graded", description="Verdict for an explicit regrade"
+    )
 
 
 class ConflictSubmissionRead(BaseModel):
@@ -47,6 +54,8 @@ class ConflictSubmissionRead(BaseModel):
     submitted_at: datetime
     sync_status: SyncStatus
     grade: Optional[float] = None
+    feedback: Optional[str] = None
+    grade_status: Optional[str] = None
     version: int
     conflict_transaction_id: Optional[uuid.UUID] = None
     conflict_payload: Optional[dict] = None

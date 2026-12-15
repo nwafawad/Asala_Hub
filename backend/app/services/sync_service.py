@@ -62,7 +62,8 @@ class ServerSequenceGenerator:
 def normalize_payload(payload: dict, schema_version: int, entity_type: str) -> dict:
     data = dict(payload)
     if entity_type == "submission":
-        for old, new in (("score", "grade"), ("body", "content"), ("ver", "version")):
+        for old, new in (("score", "grade"), ("body", "content"), ("ver", "version"),
+                         ("gradeStatus", "grade_status"), ("derivedFrom", "derived_from")):
             if old in data and new not in data:
                 data[new] = data.pop(old)
         if schema_version < 4:
@@ -255,7 +256,7 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
     client_time = _to_naive_utc(tx.client_timestamp, now)
     version = None
     if tx.entity_type == "submission":
-        sub, conflict = apply_submission(session, actor, tx, data, client_time)
+        sub, conflict = apply_submission(session, actor, tx, data, client_time, sequence)
         if conflict:
             result = SyncTransactionResult(
                 transaction_id=tx.transaction_id, status="rejected", code=conflict,

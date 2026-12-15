@@ -95,6 +95,8 @@ def resolve_conflict(
         submitted_at=resolved_sub.submitted_at,
         sync_status=resolved_sub.sync_status,
         grade=resolved_sub.grade,
+        feedback=resolved_sub.feedback,
+        grade_status=resolved_sub.grade_status,
         version=resolved_sub.version,
         resolution_status=resolved_sub.resolution_status,
         resolved_by=resolved_sub.resolved_by,

@@ -94,6 +94,8 @@ erDiagram
         json conflict_payload
         uuid conflict_transaction_id
         float grade "0-100"
+        string grade_status "graded | needs_revision, null without a grade"
+        bigint answer_sequence "server_sequence behind the current answer"
         int version
         bool is_deleted
         string resolution_status
@@ -176,7 +178,7 @@ erDiagram
 
 ## Client: IndexedDB (Dexie)
 
-Dexie version 9 in `frontend/src/lib/db.ts`. `AsalaHubDB` holds identities and the current session. `AsalaHubDB:<user UUID>` isolates each account’s working stores. Old unowned work stays in the original database for manual reconciliation.
+Dexie version 10 in `frontend/src/lib/db.ts`. `AsalaHubDB` holds identities and the current session. `AsalaHubDB:<user UUID>` isolates each account’s working stores. Old unowned work stays in the original database for manual reconciliation.
 
 | Table | Primary key | Indexes | Holds |
 | :--- | :--- | :--- | :--- |

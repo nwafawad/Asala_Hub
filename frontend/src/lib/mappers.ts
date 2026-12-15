@@ -104,7 +104,9 @@ export function mapSubmissionReadToCached(
     submittedAt: dto.submitted_at,
     syncStatus: dto.sync_status === 'conflict' ? 'failed' : (dto.sync_status as 'synced' | 'pending' | 'failed'),
     score: dto.grade ?? undefined,
-    gradeStatus: dto.grade !== null && dto.grade !== undefined ? 'graded' : 'pending',
+    // An older server sends no status. A score then means 'graded'.
+    gradeStatus: dto.grade === null || dto.grade === undefined ? 'pending'
+      : dto.grade_status === 'needs_revision' ? 'needs_revision' : 'graded',
     version: dto.version,
   };
 }

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, Field, ConfigDict
 from app.models.assignment import SyncStatus
 
@@ -47,6 +47,7 @@ class GradeUpdate(BaseModel):
     grade: float = Field(..., ge=0.0, le=100.0, description="Grade percentage value (0.0 to 100.0)")
     version: int = Field(default=1, ge=1, description="Reviewed submission version")
     feedback: Optional[str] = Field(default=None, max_length=2000, description="Optional educator feedback")
+    grade_status: Literal["graded", "needs_revision"] = Field(default="graded", description="Educator's verdict")
 
 
 class SubmissionMetadata(BaseModel):
@@ -72,6 +73,11 @@ class SubmissionRead(BaseModel):
     sync_status: SyncStatus
     grade: Optional[float] = None
     feedback: Optional[str] = None
+    # 'pending' (no grade), 'graded' or 'needs_revision'. Scored work stays locked (BR-4).
+    grade_status: Optional[str] = None
+    # Sequence of the accepted transaction behind the current answer. Receipts
+    # for any other sequence do not describe this answer. Null: unknown.
+    answer_sequence: Optional[int] = None
     attachments: Optional[list[dict]] = None
     student_name: Optional[str] = None
     assignment_title: Optional[str] = None

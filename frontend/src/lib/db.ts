@@ -136,6 +136,8 @@ export interface CachedSubmission {
   syncStatus: 'draft' | 'synced' | 'pending' | 'failed';
   pendingId?: string;
   version?: number;
+  /** Set while the text is an unmerged edit of a transaction the server has since merged. */
+  derivedFrom?: string;
   encryptedConflict?: string;
   conflictStatus?: 'none' | 'resolved_lww';
   draftHistory?: DraftSnapshot[];

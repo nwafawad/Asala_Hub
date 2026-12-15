@@ -8,16 +8,28 @@ import { notifyStorageUpdated } from './events';
 const requests = new WeakMap<AsalaHubDatabase, Promise<void>>();
 const lastRefresh = new WeakMap<AsalaHubDatabase, number>();
 
-// A grade can advance the revision without replacing the submitted work.
-function receiptFor(old: CachedSubmission | undefined, fresh: CachedSubmission, acknowledged?: number) {
+// Whether every line of the earlier text is still in the later text.
+function represented(earlier: string, later: string) {
+  const kept = new Set(later.split(/\r?\n/));
+  return earlier.split(/\r?\n/).every(line => !line || kept.has(line));
+}
+
+// A receipt describes one accepted answer. A grade can advance the revision without replacing it.
+function receiptFor(old: CachedSubmission | undefined, fresh: CachedSubmission, acknowledged?: number,
+  answerSequence?: number | null) {
   if (!old?.serverSeqNum || old.syncStatus !== 'synced' || fresh.syncStatus !== 'synced') return;
   // A same-revision read can include a server-side merge of this exact write.
-  if (old.assignmentId !== fresh.assignmentId) return;
+  if (old.assignmentId !== fresh.assignmentId ||
+      (old.assessmentGeneration ?? 0) !== (fresh.assessmentGeneration ?? 0)) return;
+  // The server names the transaction behind the current answer. A reviewer's
+  // replacement, a merge or another device's edit never carries this receipt.
+  if (typeof answerSequence === 'number') return answerSequence === old.serverSeqNum ? old.serverSeqNum : undefined;
+  // Older servers name no sequence. Infer the answer from revisions and text.
   if (acknowledged !== undefined && acknowledged === fresh.version) return old.serverSeqNum;
-  // If the very next revision is a grade, there was no intervening edit.
-  // A jump on the original receipt means the old text can predate a merge.
+  // On legacy responses a rapid grade may follow an unseen merge. Check
+  // the submitted lines, time and files before retaining a receipt.
   const gradedMerge = acknowledged !== undefined && acknowledged !== old.version &&
-    fresh.version === acknowledged + 1 && fresh.score != null;
+    fresh.version === acknowledged + 1 && fresh.score != null && represented(old.content, fresh.content);
   const toUTC = (stamp: string) => Date.parse(/(Z|[+-]\d\d:\d\d)$/i.test(stamp) ? stamp : stamp + 'Z');
   if ((!gradedMerge && old.content !== fresh.content) ||
       toUTC(old.submittedAt) !== toUTC(fresh.submittedAt)) return;
@@ -85,7 +97,7 @@ async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
     const old = row && await openSubmission(row);
     const encrypted = await protectSubmission({ ...fresh, draftHistory: old?.draftHistory,
       deviceConflictDrafts: old?.deviceConflictDrafts,
-      serverSeqNum: receiptFor(old, fresh, row?.version) });
+      serverSeqNum: receiptFor(old, fresh, row?.version, dto.answer_sequence) });
     rows.push({ row: encrypted, dto });
   }
   assertActive(store);

@@ -8,7 +8,7 @@ from sqlmodel import Session, select, func, or_, col
 from sqlalchemy.orm import joinedload
 
 from app.core.config import settings
-from app.services import campus_decisions
+from app.services import campus_decisions, submission_service
 from app.core.exceptions import ResourceConflictError
 from app.models import User, Submission, SyncStatus, TransactionLog
 from app.models.audit import AdminAuditEvent, AdminActionType
@@ -80,6 +80,8 @@ def get_unresolved_conflicts(
             submitted_at=sub.submitted_at,
             sync_status=sub.sync_status,
             grade=sub.grade,
+            feedback=sub.feedback,
+            grade_status=sub.grade_status,
             version=sub.version,
             conflict_transaction_id=sub.conflict_transaction_id,
             conflict_payload=sub.conflict_payload,
@@ -123,17 +125,20 @@ def resolve_submission_conflict(
     now = get_naive_utc_now()
 
     before = campus_decisions.fingerprint(submission) if settings.CAMPUS_MODE else None
+    content, attachments = submission.content, submission.attachments or []
     if resolution_in.strategy in ("accept_client", "manual_merge") and resolution_in.content is not None:
-        submission.content = resolution_in.content
-
-    if resolution_in.grade is not None:
-        submission.grade = resolution_in.grade
-
+        content = resolution_in.content
     if resolution_in.strategy == "accept_client" and submission.conflict_payload:
         if resolution_in.content is None:
-            submission.content = submission.conflict_payload.get("content", "")
+            content = submission.conflict_payload.get("content", "")
         if "attachments" in submission.conflict_payload:
-            submission.attachments = submission.conflict_payload["attachments"]
+            attachments = submission.conflict_payload["attachments"]
+    # A grade assesses one answer. Replacing it removes the grade, its status and
+    # feedback, unless this decision regrades explicitly.
+    submission_service.replace_answer_by_review(
+        submission, content, attachments, grade=resolution_in.grade,
+        feedback=resolution_in.feedback, grade_status=resolution_in.grade_status,
+    )
     submission.conflict_payload = None
     submission.conflict_transaction_id = None
     submission.sync_status = SyncStatus.synced

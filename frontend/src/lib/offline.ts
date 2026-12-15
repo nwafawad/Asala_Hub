@@ -43,8 +43,11 @@ export async function openSubmission(row: CachedSubmission): Promise<CachedSubmi
   const base = snapshot.version ?? 0;
   const awaitingMerge = row.syncStatus === 'synced' && snapshot.syncStatus === 'pending' &&
     (row.version ?? 0) > base + 1;
+  // The next edit builds on that transaction's text. Naming it lets the server
+  // apply only the correction, instead of adding it beside the earlier lines.
   return { ...snapshot, syncStatus: row.syncStatus, pendingId: row.pendingId,
     version: awaitingMerge ? base : row.version, serverSeqNum: row.serverSeqNum,
+    derivedFrom: awaitingMerge ? snapshot.pendingId : row.syncStatus === 'draft' ? snapshot.derivedFrom : undefined,
     encryptedConflict: row.encryptedConflict };
 }
 
@@ -125,7 +128,7 @@ export async function enqueue(store: AsalaHubDatabase, item: TransactionLogItem,
       }
     }
     // Keep the original answer wire version for unchanged generation-zero writes.
-    const schemaVersion = action === 'CREATE_SUBMISSION' && !item.payload.assessment_generation
+    const schemaVersion = action === 'CREATE_SUBMISSION' && !item.payload.assessment_generation && !item.payload.derived_from
       ? 3 : CURRENT_SCHEMA_VERSION;
     await store.transactionLogs.add({ ...item, action, payload, ownerId: store.ownerId!, schemaVersion,
       nextRetryAt: new Date().toISOString() });
@@ -148,9 +151,10 @@ export async function queueSubmission(store: AsalaHubDatabase, sub: CachedSubmis
   const item: TransactionLogItem = grade ?? {
     offlineId: generateUUID(), action: 'CREATE_SUBMISSION', entityType: 'submission',
     entityId: sub.id, timestamp: sub.submittedAt, status: 'pending',
-    payload: { ...(sub.assessmentGeneration ? { assessment_generation: sub.assessmentGeneration } : {}),
-      assignment_id: sub.assignmentId, content: sub.content, version: sub.version ?? 0,
-      attachments: await encodeFiles(sub.attachments ?? []) },
+    payload: { assignment_id: sub.assignmentId, content: sub.content, version: sub.version ?? 0,
+      attachments: await encodeFiles(sub.attachments ?? []),
+      ...(sub.assessmentGeneration ? { assessment_generation: sub.assessmentGeneration } : {}),
+      ...(sub.derivedFrom ? { derived_from: sub.derivedFrom } : {}) },
   };
   const row = await protectSubmission({ ...sub, syncStatus: 'pending', pendingId: item.offlineId });
   await enqueue(store, item, async () => {
