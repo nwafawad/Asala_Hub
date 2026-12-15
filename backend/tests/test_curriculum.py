@@ -234,13 +234,16 @@ def test_deleted_module_activity_is_terminal_but_unknown_modules_retry(
 ):
     cid, aid = author(client, educator_token_headers)
     assert client.delete(f"/courses/{cid}/modules/{aid}", headers=educator_token_headers).status_code == 204
-    results = post(client, student_token_headers,
-                   tx("module_progress", aid, "COMPLETE_MODULE", isCompleted=True),
-                   tx("quiz_attempt", aid, "SUBMIT_ASSIGNMENT", scorePercentage=80),
-                   tx("module_progress", uuid4(), "COMPLETE_MODULE", isCompleted=True))
-    assert [(r["code"], r["retryable"]) for r in results] == [
-        ("deleted_parent", False), ("deleted_parent", False), ("missing_parent", True),
-    ]
+    completed = tx("module_progress", aid, "COMPLETE_MODULE", isCompleted=True)
+    attempt = tx("quiz_attempt", aid, "SUBMIT_ASSIGNMENT", scorePercentage=80)
+    waiting = tx("module_progress", uuid4(), "COMPLETE_MODULE", isCompleted=True)
+    results = post(client, student_token_headers, completed, attempt, waiting)
+    # Batches return processing order. Match by transaction ID across targets.
+    assert {r["transaction_id"]: (r["code"], r["retryable"]) for r in results} == {
+        completed["transaction_id"]: ("deleted_parent", False),
+        attempt["transaction_id"]: ("deleted_parent", False),
+        waiting["transaction_id"]: ("missing_parent", True),
+    }
 
 
 def test_v4_assignment_translation_requires_explicit_clear(client, educator_token_headers, session):
