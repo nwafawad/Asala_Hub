@@ -23,7 +23,7 @@ from contextlib import contextmanager
 from typing import Iterator, List, Optional
 
 import httpx
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, select, update, col
 
@@ -126,6 +126,7 @@ def build_sync_batch_request(logs: List[TransactionLog]) -> SyncBatchRequest:
             payload=log.payload,
             client_timestamp=log.client_timestamp,
             schema_version=log.schema_version,
+            reviewed_answer=log.reviewed_answer,
         )
         transactions.append(tx_in)
 
@@ -139,19 +140,50 @@ def get_effective_service_token() -> str:
     return settings.CAMPUS_SERVICE_ACCOUNT_TOKEN.strip()
 
 
-def confirmed_ids(batch: SyncBatchRequest, response: SyncBatchResponse) -> List[uuid.UUID]:
-    accepted = []
+def classify_receipts(
+    batch: SyncBatchRequest, response: SyncBatchResponse, versions: Optional[dict] = None
+) -> tuple[List[uuid.UUID], List[uuid.UUID]]:
+    """
+    Split a response into (confirmed, diverged) transaction IDs.
+
+    A receipt confirms a write only if it names the same revision and files the
+    campus holds. `versions` maps transaction IDs to the campus revision. An
+    accepted receipt for a different state is diverged: replay cannot fix it.
+    Missing proof is neither, so the row stays pending and is retried.
+    """
+    versions = versions or {}
+    confirmed, diverged = [], []
     for tx in batch.transactions:
         matches = [r for r in response.results if r.transaction_id == tx.transaction_id]
         if len(matches) != 1 or matches[0].status != "accepted" or (matches[0].server_sequence or 0) <= 0:
             continue
-        if tx.entity_type == DECISION and matches[0].submission_version != tx.payload["answer"]["version"]:
-            continue
+        got = matches[0].submission_version
+        expected = tx.payload["answer"]["version"] if tx.entity_type == DECISION else (
+            versions.get(tx.transaction_id) if tx.entity_type == "submission" else None)
+        if tx.entity_type in (DECISION, "submission") and expected is not None:
+            if got is None:
+                continue
+            if got != expected:
+                diverged.append(tx.transaction_id)
+                continue
+        if tx.reviewed_answer is not None:
+            if matches[0].reviewed_answer is None:
+                continue
+            if matches[0].reviewed_answer != tx.reviewed_answer:
+                diverged.append(tx.transaction_id)
+                continue
         if tx.entity_type == "submission" and tx.payload.get("attachments"):
             if matches[0].attachment_refs != [a.get("sha256") for a in tx.payload["attachments"]]:
+                diverged.append(tx.transaction_id)
                 continue
-        accepted.append(tx.transaction_id)
-    return accepted
+        confirmed.append(tx.transaction_id)
+    return confirmed, diverged
+
+
+def confirmed_ids(
+    batch: SyncBatchRequest, response: SyncBatchResponse, versions: Optional[dict] = None
+) -> List[uuid.UUID]:
+    return classify_receipts(batch, response, versions)[0]
 
 
 def mark_logs_as_synced(session: Session, log_ids: List[uuid.UUID], *, commit: bool = True) -> None:
@@ -172,6 +204,36 @@ def mark_logs_as_synced(session: Session, log_ids: List[uuid.UUID], *, commit: b
         session.commit()
 
 
+def list_blocked_logs(session: Session):
+    """Rows quarantined by the relay, in the order they were written."""
+    return session.exec(
+        select(TransactionLog.id, TransactionLog.entity_type, TransactionLog.action, TransactionLog.entity_id,
+               TransactionLog.user_id, TransactionLog.server_sequence, TransactionLog.applied_version,
+               TransactionLog.relay_blocked_at)
+        .where(col(TransactionLog.synced_at).is_(None), col(TransactionLog.relay_blocked_at).is_not(None))
+        .order_by(col(TransactionLog.server_sequence))
+    )
+
+
+def release_blocked_logs(session: Session, log_ids: List[uuid.UUID]) -> int:
+    """
+    Make reviewed quarantined rows eligible again. Returns how many were released.
+
+    Nothing is acknowledged or edited: the worker replays the same transaction,
+    and the cloud still rejects it if the sites truly disagree. Rows that were
+    blocked only because a later row failed first (before ordering was
+    enforced) now go through behind their prerequisites.
+    """
+    if not log_ids:
+        return 0
+    result = session.exec(update(TransactionLog).where(
+        col(TransactionLog.id).in_(log_ids), col(TransactionLog.synced_at).is_(None),
+        col(TransactionLog.relay_blocked_at).is_not(None),
+    ).values(relay_blocked_at=None, relay_retry_at=None))
+    session.commit()
+    return result.rowcount
+
+
 def _read_next_batch(session: Session) -> Optional[SyncBatchRequest]:
     """
     Read the next actor group, then end the read-only transaction.
@@ -182,17 +244,42 @@ def _read_next_batch(session: Session) -> Optional[SyncBatchRequest]:
     if session.new or session.dirty or session.deleted:
         raise ValueError("The relay requires a dedicated session without pending writes")
     try:
-        # Keep the pending stream visible to operators. A blocked actor cannot
-        # overtake its failed write, nor may a grader pass a blocked answer.
-        blocked = aliased(TransactionLog)
-        fence = select(blocked.id).where(
-            blocked.synced_at.is_(None),
-            or_(blocked.relay_blocked_at.is_not(None), blocked.relay_retry_at > get_naive_utc_now()),
-            or_(blocked.user_id == TransactionLog.user_id, blocked.entity_id == TransactionLog.entity_id),
+        now = get_naive_utc_now()
+        row, prior = TransactionLog, aliased(TransactionLog)
+        # Revisions are applied under a lock after sequences are reserved, so
+        # one submission's rows are ordered by revision. Other rows use sequence.
+        by_revision = and_(prior.applied_version.is_not(None), row.applied_version.is_not(None))
+        same_entity_earlier = and_(prior.entity_id == row.entity_id, or_(
+            and_(by_revision, or_(prior.applied_version < row.applied_version,
+                                  and_(prior.applied_version == row.applied_version,
+                                       prior.server_sequence < row.server_sequence))),
+            and_(~by_revision, prior.server_sequence < row.server_sequence),
+        ))
+        # For the same submission, revision order must win even for one actor.
+        same_user_earlier = and_(prior.user_id == row.user_id, prior.entity_id != row.entity_id,
+                                 prior.server_sequence < row.server_sequence)
+        # Keep the pending stream visible to operators. Only an earlier failed
+        # write fences later work: a blocked actor cannot overtake it and a
+        # grader cannot pass a blocked answer. A later failure never fences it.
+        failed_before = select(prior.id).where(
+            prior.synced_at.is_(None),
+            or_(prior.relay_blocked_at.is_not(None), prior.relay_retry_at > now),
+            or_(same_user_earlier, same_entity_earlier),
+        ).exists()
+        # Any earlier unsent write to the same answer must reach the cloud first,
+        # whichever actor wrote it, so the cloud sees the same order of changes.
+        answer_types = (DECISION, "submission")
+        unsent_before = select(prior.id).where(
+            prior.synced_at.is_(None), same_entity_earlier,
+            col(prior.entity_type).in_(answer_types), col(row.entity_type).in_(answer_types),
         ).exists()
         logs = list(session.exec(
-            select(TransactionLog).where(col(TransactionLog.synced_at).is_(None), ~fence)
-            .order_by(col(TransactionLog.server_sequence), col(TransactionLog.created_at))
+            select(row).where(
+                col(row.synced_at).is_(None), col(row.relay_blocked_at).is_(None),
+                or_(col(row.relay_retry_at).is_(None), row.relay_retry_at <= now),
+                ~failed_before, ~unsent_before,
+            )
+            .order_by(col(row.server_sequence), col(row.created_at))
             .limit(min(settings.CAMPUS_SYNC_BATCH_SIZE, 50))
         ).all())
         return build_sync_batch_request(logs) if logs else None
@@ -202,9 +289,14 @@ def _read_next_batch(session: Session) -> Optional[SyncBatchRequest]:
 
 def _record_receipts(session: Session, batch: SyncBatchRequest, response: SyncBatchResponse) -> int:
     """Mark confirmed rows as forwarded in a new short transaction."""
-    accepted_ids = confirmed_ids(batch, response)
-    pending = {tx.transaction_id for tx in batch.transactions} - set(accepted_ids)
-    blocked = {r.transaction_id for r in response.results if r.transaction_id in pending
+    sent = [tx.transaction_id for tx in batch.transactions]
+    versions = dict(session.exec(
+        select(TransactionLog.id, TransactionLog.applied_version).where(col(TransactionLog.id).in_(sent))
+    ).all())
+    accepted_ids, diverged = classify_receipts(batch, response, versions)
+    pending = set(sent) - set(accepted_ids)
+    # Never acknowledge an answer that differs from the campus. Keep it visible.
+    blocked = set(diverged) | {r.transaction_id for r in response.results if r.transaction_id in pending
                and r.status in ("rejected", "unsupported_schema_version") and not r.retryable}
     try:
         now = get_naive_utc_now()

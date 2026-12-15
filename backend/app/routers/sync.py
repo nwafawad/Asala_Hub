@@ -76,4 +76,4 @@ def receive_campus_batch(batch: SyncBatchRequest, db: Session = Depends(get_sess
         if len(batch.transactions) != 1:
             raise PermissionDeniedError()
         return campus_decisions.receive(db, actor, batch.transactions[0])
-    return sync_service.process_sync_batch(db, actor.id, batch)
+    return sync_service.process_sync_batch(db, actor.id, batch, from_campus=True)

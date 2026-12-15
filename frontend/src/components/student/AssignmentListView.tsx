@@ -26,6 +26,7 @@ import {
 interface AssignmentItem {
   id: string;
   assignmentId: string;
+  needsRevision?: boolean;
   title: string;
   courseCode: string;
   courseTitle: string;
@@ -88,6 +89,7 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
           points: m.points || 100,
           dueDate: m.dueDate || '2026-08-15',
           status,
+          needsRevision: sub?.gradeStatus === 'needs_revision',
           score: sub?.score,
           submittedAt: sub?.syncStatus === 'synced' ? sub.submittedAt : undefined,
           hasAttachments: Boolean(sub?.attachments && sub.attachments.length > 0),
@@ -249,7 +251,7 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
                     {item.status === 'graded' ? (
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                         <CheckCircle2 className="w-3 h-3" />
-                        Graded ({item.score}/100)
+                        {item.needsRevision ? t.educator.gradeBook.needsRevision : t.educator.gradeBook.confirmed} ({item.score}/100)
                       </span>
                     ) : item.status === 'submitted' ? (
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-primary/15 text-primary flex items-center gap-1">

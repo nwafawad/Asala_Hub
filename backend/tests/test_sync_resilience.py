@@ -145,3 +145,29 @@ def test_concurrent_reconnect_after_commit(pg, monkeypatch):
             assert result["transaction_id"] == str(log.id) == events[log.user_id]["transaction_id"]
             assert result["status"] == "accepted" and result["submission_version"] == 1
             assert result["server_sequence"] == log.server_sequence
+
+
+@pytest.mark.skipif(not os.getenv("ASALA_TEST_POSTGRES_URL"), reason="Needs disposable PostgreSQL")
+def test_authenticated_metadata_wave_releases_connections(pg, monkeypatch):
+    users = [uuid4() for _ in range(80)]
+    with Session(pg) as session:
+        session.add_all([User(id=uid, role=UserRole.student, full_name="Polling",
+                              email=f"{uid}@example.org", password_hash="disabled") for uid in users])
+        session.commit()
+    monkeypatch.setattr(database, "engine", pg)
+
+    async def wave():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://local") as client:
+            async def poll(uid):
+                token = create_access_token(subject=uid, role=UserRole.student)
+                return await client.get("/assignments/my-submissions/metadata", headers={
+                    "Authorization": f"Bearer {token}", "X-Asala-Actor": str(uid),
+                })
+            return await asyncio.gather(*(poll(uid) for uid in users), return_exceptions=True)
+
+    started = perf_counter()
+    responses = asyncio.run(wave())
+    assert perf_counter() - started < 10
+    assert all(isinstance(r, httpx.Response) and r.status_code == 200 for r in responses)
+    assert pg.pool.checkedout() == 0
