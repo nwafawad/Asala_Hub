@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useAuth } from '@/context/AuthContext';
 import { useSync, type SyncState } from '@/context/SyncContext';
 import { useI18n } from '@/context/I18nContext';
 import { useOverlay } from '@/context/OverlayContext';
@@ -18,29 +19,32 @@ const syncVariantMap: Record<SyncState, { variant: StatusVariant; key: string; a
 };
 
 export const SyncIndicator: React.FC = () => {
-  const { syncState, pendingCount, pendingLogs, syncNow, clearSyncedLogs } = useSync();
+  const { isOfflineSession } = useAuth();
+  const { isOnline, syncState, pendingCount, pendingLogs, syncNow, clearSyncedLogs } = useSync();
   const { t } = useI18n();
   const { showToast } = useOverlay();
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
 
   const { variant, key, animate } = syncVariantMap[syncState];
-  const labelText = syncState === 'pending' ? `${t.syncStatus.pending} (${pendingCount})` : t.syncStatus[key as keyof typeof t.syncStatus];
+  const needsLogin = isOnline && isOfflineSession;
+  const labelText = needsLogin ? t.syncStatus.signIn : syncState === 'pending' ? `${t.syncStatus.pending} (${pendingCount})` : t.syncStatus[key as keyof typeof t.syncStatus];
 
   const handleSyncClick = async () => {
-    showToast(t.syncStatus.syncing, 'info');
+    if (needsLogin) setIsDrawerOpen(false);
+    else showToast(t.syncStatus.syncing, 'info');
     await syncNow();
   };
 
   return (
     <>
       <button
-        onClick={() => setIsDrawerOpen(true)}
+        onClick={() => needsLogin ? void syncNow() : setIsDrawerOpen(true)}
         className="inline-flex items-center justify-center min-w-0 sm:shrink-0 max-lg:min-h-11 cursor-pointer hover:opacity-80 transition-opacity"
         title="Global Campus Intranet Status: Connection & Sync Engine State"
       >
         <StatusPill
           label={labelText}
-          variant={variant}
+          variant={needsLogin ? 'warning' : variant}
           dotAnimation={animate}
           className="min-w-0 max-sm:px-1.5 max-sm:gap-1 max-sm:text-[11px] [&>span]:shrink-0"
         />
@@ -71,16 +75,16 @@ export const SyncIndicator: React.FC = () => {
                 <span className="text-xs font-medium text-foreground">
                   Status:
                 </span>
-                <StatusPill label={labelText} variant={variant} />
+                <StatusPill label={labelText} variant={needsLogin ? 'warning' : variant} />
               </div>
               <button
                 onClick={handleSyncClick}
-                disabled={syncState === 'syncing' || pendingCount === 0}
+                disabled={!isOnline || syncState === 'syncing' || (!needsLogin && pendingCount === 0)}
                 title={pendingCount === 0 ? 'Queue is clean — Nothing to sync' : 'Trigger Sync'}
                 className="inline-flex items-center justify-center shrink-0 max-lg:min-h-11 gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${syncState === 'syncing' ? 'animate-spin' : ''}`} />
-                {t.syncStatus.syncNow}
+                {needsLogin ? t.syncStatus.signIn : t.syncStatus.syncNow}
               </button>
             </div>
 

@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { db, type TransactionLogItem } from '@/lib/db';
+import { SyncSignIn } from '@/components/auth/SyncSignIn';
 import { useAuth } from './AuthContext';
 import { notifyStorageUpdated } from '@/lib/events';
 import { QUEUE_CHANGED } from '@/lib/offline';
@@ -34,6 +35,11 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
 function AccountSync({ enabled, children }: { enabled: boolean; children: React.ReactNode }) {
   const store = db;
+  const { isOfflineSession, isReAuthModalOpen } = useAuth();
+  const [prompt, setPrompt] = useState(false);
+  useEffect(() => {
+    if (!isOfflineSession || isReAuthModalOpen) setPrompt(false);
+  }, [isOfflineSession, isReAuthModalOpen]);
   const [isOnline, setOnline] = useState(true);
   const [syncState, setSyncState] = useState<SyncState>('synced');
   const [pendingLogs, setLogs] = useState<TransactionLogItem[]>([]);
@@ -76,7 +82,7 @@ function AccountSync({ enabled, children }: { enabled: boolean; children: React.
   const syncNow = useCallback(async () => {
     if (running.current || store !== db || !store.ownerId || !navigator.onLine) return;
     if (!enabled) {
-      showSystemMessage('UNAUTHORIZED_OFFLINE_SESSION');
+      if (isOfflineSession && !isReAuthModalOpen) setPrompt(true);
       return;
     }
     running.current = true;
@@ -89,7 +95,7 @@ function AccountSync({ enabled, children }: { enabled: boolean; children: React.
       running.current = false;
       await refreshLogs();
     }
-  }, [enabled, store, showSystemMessage, refreshLogs]);
+  }, [enabled, store, showSystemMessage, refreshLogs, isOfflineSession, isReAuthModalOpen]);
 
   useEffect(() => {
     function update() {
@@ -137,6 +143,7 @@ function AccountSync({ enabled, children }: { enabled: boolean; children: React.
 
   return <SyncContext.Provider value={value}>
     {children}
+    {prompt && isOfflineSession && !isReAuthModalOpen && <SyncSignIn onClose={() => setPrompt(false)} />}
     {blockingMessage && <SystemModal isOpen={blockingMessage.isOpen} onClose={closeBlockingMessage}
       title={blockingMessage.title} body={blockingMessage.body} type={blockingMessage.type} />}
   </SyncContext.Provider>;

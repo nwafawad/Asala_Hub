@@ -15,7 +15,7 @@ flowchart TB
         CTX["React contexts<br/>Auth, Sync, I18n, Storage, Overlay"]
         DEX[("IndexedDB via Dexie 4<br/>AsalaHubDB for identity and session<br/>AsalaHubDB:user UUID for account data")]
         SW["Service worker<br/>frontend/public/sw.js"]
-        CACHE[("Cache Storage<br/>asala-lms-v5, asala-audio-v1")]
+        CACHE[("Cache Storage<br/>asala-lms-v6, asala-audio-v1")]
         UI <--> CTX
         CTX <--> DEX
         SW <--> CACHE
@@ -127,6 +127,8 @@ asala_hub/
 | Path | Mechanism |
 | :--- | :--- |
 | App shell | The service worker caches public shell assets and Next.js chunks. API reads bypass shared caches. |
+| Login | `POST /auth/login` returns the profile alongside the tokens. [Older servers](07-api-reference.md#login-response-compatibility) require one extra profile request. |
+| Reconnection | The [sync provider](06-sync-engine.md#reconnecting-with-queued-work) gates uploads on connectivity, session state and queue ownership. The browser can restore credentials without reopening the coursework database. |
 | Session recovery | `AuthContext.tsx` uses the tab key and the sealed IndexedDB record to [restore a valid session](09-security.md#offline-login) on reload. |
 | Read data | `lib/rehydrate.ts` pages through courses, full modules and visible submissions while protecting local edits. |
 | Write data | `lib/offline.ts` commits the snapshot and log together. `lib/sync.ts` sends due work and verifies receipts. |

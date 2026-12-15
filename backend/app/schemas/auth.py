@@ -78,6 +78,11 @@ class UserRead(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+
+class LoginResponse(TokenResponse):
+    user: UserRead
+
+
 class UserAuthClaims(BaseModel):
     """
     Lightweight schema representing decoded JWT claims for dependency injection.

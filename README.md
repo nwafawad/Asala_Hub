@@ -1,6 +1,6 @@
 # Asala Hub: Offline-First Learning for Disrupted Institutions
 
-Asala Hub is an offline-first learning management system for Sudanese educational institutions disrupted by conflict. Students can revisit cached lessons, take quizzes and draft assignments in the Progressive Web App. Submitting offline queues work on that device. A matching server receipt confirms delivery. Educators can author and grade offline. Sync resumes when the app is open, connected and signed in online. Administrators manage accounts and review recent activity online.
+Asala Hub is an offline-first learning management system for Sudanese educational institutions disrupted by conflict. Students can revisit cached lessons, take quizzes and draft assignments in the Progressive Web App. Submitting offline queues work on that device. A matching server receipt confirms delivery. Educators can author and grade offline. An open, unlocked app resumes sync when it reconnects with a usable server session. Administrators manage accounts and review recent activity online.
 
 - **Requirements baseline:** SRS v3.0 (31 Jul 2026) by Nawaf Ahmed, African Leadership University.
 - **Status** — Pilot hardening. The [backend review and re-audit](docs/backend-hardening.md) cover the fixes merged on 14–15 December 2026, verification results and remaining [pilot work](docs/12-roadmap-and-known-gaps.md).
@@ -12,7 +12,7 @@ Start with the [documentation index](docs/README.md). AI agents should also read
 ## Using the app
 
 - Guests see the bilingual [landing page](docs/03-frontend.md#public-landing-page) at `/`. Use `/#sign-in` to go directly to the login form.
-- Sign in online first and open the lessons you will need. A valid session can resume when you reload the same tab. A fresh tab without the session key requires your password. Offline sign-in lets you work locally. Sign in online to send queued work.
+- Sign in online first and open the lessons you will need. A valid session can resume when you reload the same tab. A fresh tab without the session key requires your password. When you reconnect, keep the app open and unlocked. If the header shows **Sign in to sync**, enter the same account’s password without leaving your work. See [getting back online with saved work](docs/sign-in-and-sync.md).
 - Students start in Courses and educators in Curriculum. A receipt confirms acceptance by the receiving server. A campus server forwards work to the cloud separately. See [assignments and grading](docs/03-frontend.md#assignments-and-grading).
 - Administrators use [the online console](docs/03-frontend.md#admin-console) at `/admin`. Conflict resolution and backup monitoring use the API.
 
@@ -133,7 +133,7 @@ Routes have **no `/api/v1` prefix**.
 
 | Prefix | Purpose |
 | :--- | :--- |
-| `/auth/*` | Register, login, refresh, logout and current account. The deprecated role switch returns 403. |
+| `/auth/*` | Login returns tokens and the verified profile in one response. Registration, refresh, logout and profile reads remain available. The deprecated role switch returns 403. |
 | `/courses/*` | course CRUD |
 | `/courses/{id}/modules/*` | module CRUD and media upload |
 | `/courses/{id}/assignments/*`, `/assignments/*` | Assignment CRUD, grading, metadata polls, changed submissions and an optional SSE stream |

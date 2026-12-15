@@ -75,8 +75,12 @@ api.interceptors.response.use(
     const original = error.config;
     const token = inMemoryToken;
     if (error.response?.status === 401 && original && !original._retry &&
-        !original.url?.startsWith('/auth/') && token && refreshToken &&
+        !original.url?.startsWith('/auth/') && token && !token.startsWith('offline-token-') &&
         original.headers.Authorization === 'Bearer ' + token && navigator.onLine) {
+      if (!refreshToken) {
+        window.dispatchEvent(new CustomEvent('asala:session-expired'));
+        return Promise.reject(error);
+      }
       original._retry = true;
       const generation = sessionGeneration;
       if (!rotation) {

@@ -107,3 +107,21 @@ it('derives the same key as before so existing encrypted work still opens', asyn
   const sealed = await encryptText('older draft', legacy);
   expect(await decryptText(sealed, await deriveKeyFromPassword('test-only', undefined, email))).toBe('older draft');
 });
+
+it('uses the server profile in one login request and rejects an unrelated profile', async () => {
+  const root = await reload();
+  try {
+    get.mockClear();
+    const user = { id: 'student-1', email, role: 'student', status: 'active' };
+    post.mockResolvedValueOnce({ data: { access_token: 'new', refresh_token: 'rotated', user } });
+    await act(async () => { expect(await auth.login(email, 'test-only', false)).toEqual({ success: true, role: 'student' }); });
+    expect(get).not.toHaveBeenCalled();
+    expect(auth.user?.id).toBe(user.id);
+    await act(async () => auth.logout());
+    post.mockResolvedValueOnce({ data: { access_token: 'bad', user: { ...user, email: 'other@example.org' } } });
+    await act(async () => { expect((await auth.login(email, 'test-only', false)).success).toBe(false); });
+    expect(auth.user).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

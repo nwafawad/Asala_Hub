@@ -125,6 +125,11 @@ export const dictionary = {
     },
     syncStatus: {
       synced: 'Synced',
+      signIn: 'Sign in to sync',
+      signInHelp: 'Enter your account password to send saved changes. You can keep working offline.',
+      unavailable: 'Could not connect. Your work is saved on this device. Try again shortly.',
+      mismatch: 'The server account does not match this workspace. Your changes are still on this device.',
+      later: 'Keep working offline',
       locked: 'Unlock with your password. Sign in online first on this device.',
       queued: 'Queued for sync',
       submitted: 'Submitted',
@@ -454,6 +459,11 @@ export const dictionary = {
     },
     syncStatus: {
       synced: 'متزامن',
+      signIn: 'سجّل الدخول للمزامنة',
+      signInHelp: 'أدخل كلمة مرور حسابك لإرسال التغييرات المحفوظة. يمكنك مواصلة العمل دون اتصال.',
+      unavailable: 'تعذّر الاتصال. عملك محفوظ على هذا الجهاز. حاول مجدداً بعد قليل.',
+      mismatch: 'حساب الخادم لا يطابق الحساب المفتوح. تغييراتك محفوظة على هذا الجهاز.',
+      later: 'متابعة العمل دون اتصال',
       locked: 'استخدم كلمة المرور لفتح البيانات. سجّل الدخول عبر الإنترنت أولاً على هذا الجهاز.',
       queued: 'في انتظار المزامنة',
       submitted: 'تم التسليم',

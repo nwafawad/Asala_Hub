@@ -13,7 +13,7 @@ from sqlmodel import Session
 from app.core.database import get_session
 from app.core.exceptions import PermissionDeniedError
 from app.models import User
-from app.schemas.auth import UserRegister, TokenResponse, TokenRefreshRequest, UserRead, RoleSwitchRequest
+from app.schemas.auth import LoginResponse, UserRegister, TokenResponse, TokenRefreshRequest, UserRead, RoleSwitchRequest
 from app.core.dependencies import get_current_user
 from app.services import auth_service
 
@@ -32,12 +32,12 @@ def register(
     return auth_service.register_new_user(session, user_in, response)
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=LoginResponse)
 def login(
     response: Response,
     form_data: OAuth2PasswordRequestForm = Depends(),
     session: Session = Depends(get_session)
-) -> TokenResponse:
+) -> LoginResponse:
     """
     Authenticate credentials and generate a JWT access token via HttpOnly cookie and body.
     """

@@ -24,8 +24,12 @@
 | **Campus mode** | With `CAMPUS_MODE=true`, the campus server forwards accepted changes to the paired cloud receiver at `POST /sync/campus`. |
 | **Blocked delivery** | A permanent rejection or inconsistent receipt holds a campus transaction for [operator review](05-data-model.md#campus-decisions-and-failed-delivery). |
 | **Campus / edge node** | A Docker host on an institution's LAN |
-| **Offline session** | Login without network; token `offline-token-<ts>`; cannot sync |
-| **PIN** | Optional 4-digit quick unlock after idle timeout |
+| **Offline sign-in** | The device verifies a password locally. It can reopen a matching saved server session or create a local-only session. |
+| **Offline session** | Local-only access marked by `offline-token-<ts>`. Use [Sign in to sync](sign-in-and-sync.md) to enable uploads. |
+| **Offline verifier** | An account UUID encrypted under the password-derived key. It lets this device check the password without sending it to a server. |
+| **Access token** | A short-lived server credential for protected API calls. |
+| **Refresh token** | A server credential that can obtain a new access and refresh pair. Rotation revokes the previous refresh token. |
+| **PIN** | Optional four-digit unlock for the local screen. Server sign-in requires account credentials. |
 | **SSE** | Server-Sent Events. The optional grade stream exists and the browser currently polls for grades. |
 | **Module** | A unit of course content: reading, audio, video, PDF, quiz, or assignment |
 | **Syllabus** | Ordered module list for a course (`GET /courses/{id}/modules`) |

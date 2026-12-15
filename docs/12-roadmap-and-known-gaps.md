@@ -56,6 +56,8 @@ S-1 through S-3 and S-5 / P-7 are addressed. Public registration creates student
 P-2 was addressed with 192 px, 512 px and maskable PNG icons in `frontend/public/manifest.json`. Verify installation on physical Android devices before the pilot.
 
 The landing page scroll flicker was fixed: entrances now hold only items below the fold in their starting pose, so on-screen content never dims, and the walkthrough no longer replays its step each time it scrolls back into view.
+Reconnect recovery now reuses same-account credentials or offers in-place server sign-in. Login includes the verified profile, saving a round trip on upgraded servers. See [client authentication](03-frontend.md#authentication-on-the-client). Verify [hosted timing](08-deployment.md#diagnosing-a-slow-sign-in) and [reconnect behavior](10-testing.md#login-and-reconnect-checks) on pilot devices. Password reset recovery remains under G-15.
+
 P-18 was fixed in `ba8efbb`. [Same-tab recovery](03-frontend.md#authentication-on-the-client) restores an unexpired session with the matching tab key and preserves screen locks. See `frontend/tests/reload.test.tsx`.
 
 | ID | Issue | Fix |

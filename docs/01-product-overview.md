@@ -16,7 +16,7 @@ Author and owner: Nawaf Ahmed, African Leadership University. Release target: **
 | :--- | :--- |
 | Offline course browsing and reading (text, audio, video, PDF, quiz modules) | Creative Marketplace, Culture Creator and Portfolio Studio. Removed in SRS v3.0 and **must not be rebuilt** unless the owner re-scopes it |
 | Offline assignment drafting, submission and quizzes | Payments and checkout |
-| Transaction-log queue with automatic sync on reconnect | Real-time collaboration |
+| [Automatic sync on reconnect](sign-in-and-sync.md) with a usable session, or an in-app password prompt | Real-time collaboration |
 | Educator course/module/quiz authoring, offline | Native mobile apps (the PWA is the mobile app) |
 | Educator grading, gradebook, cohort roster, analytics | |
 | Online admin user lifecycle, CSV bulk import and recent audit events. Conflict resolution and health checks are available through the API. | |

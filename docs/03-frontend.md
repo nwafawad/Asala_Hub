@@ -42,7 +42,7 @@ Sign-in uses a fragment on `/`. There are no separate `/login`, `/register` or `
 
 On initial entry, `HomeContent.tsx` uses `?tab=` if supplied, otherwise it restores `asala_student_tab` or `asala_educator_tab` from `localStorage` before falling back to the role default. Selecting a tab sets a local override and uses `router.replace`. Browser Back does not replay every tab change. The selected assignment lives only in component state. Educator views use `next/dynamic`.
 
-> **Role detection (S-5).** Online login uses the role from `/auth/me`. Offline login uses the verified local profile. `frontend/src/lib/utils.ts` and `frontend/src/components/auth/LoginForm.tsx` route users by role.
+> **Role detection (S-5).** Online login uses the server profile returned by `/auth/login` or, on older servers, `/auth/me`. Offline login uses the verified local profile. `frontend/src/lib/utils.ts` and `frontend/src/components/auth/LoginForm.tsx` route users by role.
 
 ### Mobile controls
 
@@ -195,7 +195,7 @@ flowchart LR
 
 | Event | Behaviour |
 | :--- | :--- |
-| `install` | Precache `/`, `/icon-32.png`, `/asala.webp` and `/manifest.json` individually in `asala-lms-v5`. |
+| `install` | Precache `/`, `/icon-32.png`, `/asala.webp` and `/manifest.json` individually in `asala-lms-v6`. |
 | `activate` | Remove obsolete `asala-lms-*` caches, including old private responses, and claim clients. |
 | API GET or Authorization header | Network only with `no-store`. IndexedDB provides the account-specific offline copy. |
 | Public shell and same-origin static chunks | Cache first. |
@@ -212,19 +212,41 @@ Audio lectures are cached separately by `lib/audioCache.ts` in `asala-audio-v1` 
 Detailed in [09-security.md](09-security.md). Short version:
 
 1. `login()` derives an AES-GCM key from the password with PBKDF2 (310,000 iterations, salt includes the email). `lib/tabSession.ts` seals the key material under a random key in `sessionStorage`. A same-tab reload can restore an unexpired session with the matching key. Without that key, a fresh sign-in is required. A reload preserves an existing screen lock.
-2. Online login verifies `/auth/me` and records the access token, refresh token and password verifier encrypted under that key. `api.ts` fires `asala:tokens-rotated` after a refresh so the stored tokens stay current. Remembering the email is opt-in.
-3. Offline login verifies the password against the cached account. Its temporary session allows local writes. Sign in online to drain the queue.
+2. Online login checks the returned profile and records the access token, refresh token and password verifier encrypted under that key. `api.ts` fires `asala:tokens-rotated` after a refresh so the stored tokens stay current. Remembering the email is opt-in.
+3. Offline login verifies the password against the cached account. A matching unexpired encrypted session allows automatic sync on reconnect. Without one, the header offers **Sign in to sync** when online. `frontend/src/components/auth/SyncSignIn.tsx` accepts the account password without leaving the workspace. Closing it leaves the queue intact.
 4. `lib/api.ts` rotates a token once for concurrent 401 responses. A session change invalidates outstanding refreshes.
 5. `ReAuthModal` lets the user unlock with a 4-digit PIN or the password after idle timeout.
 
 `auth/LoginForm.tsx` uses browser autocomplete and labelled checkboxes. Remembering the email is opt-in. The consent box is still checked by default (P-15). `ui/Toast.tsx` announces errors as alerts and other messages as status updates.
+
+### Choosing a session offline
+
+A browser can report that it is online while the server is still starting. `frontend/src/context/AuthContext.tsx` can check cached credentials after a connection failure. A server rejection for an incorrect password or suspended account ends the online sign-in attempt.
+
+```mermaid
+flowchart TD
+    Start["Offline or login request unreachable"] --> Check{"Password opens the cached verifier for this UUID?"}
+    Check -->|No| Stop["Require a valid sign-in"]
+    Check -->|Yes| Saved{"Same owner, unexpired record and readable server token?"}
+    Saved -->|Yes| Reuse["Reopen the saved server session"]
+    Saved -->|No| Local["Create a local-only session"]
+    Reuse --> Ready["Schedule due uploads when online and unlocked"]
+    Local --> Work["Keep work in the encrypted account queue"]
+    Work -->|Online| Prompt["Offer Sign in to sync"]
+    Prompt -->|Verified password and matching account| Ready
+    Prompt -->|Cancel or fail| Work
+```
+
+A saved session can contain an expired access token. [Refresh and retry](06-sync-engine.md#reconnecting-with-queued-work) happen on a protected request. An offline-only marker cannot authorize an upload.
+
+`frontend/src/components/shell/SyncIndicator.tsx` routes the header action to the sync sign-in dialog when needed. `frontend/src/components/auth/SyncSignIn.tsx` shows the current email and clears the password field on submit. Recovery uses the active store’s abort signal. It checks identity and the local key before replacing encrypted credentials. The current page, drafts and pending transaction IDs stay in place.
 
 ## Window events used as an app bus
 
 | Event | Fired by | Consumed by |
 | :--- | :--- | :--- |
 | `asala:storage-updated` | `notifyStorageUpdated()` after Dexie writes | `useStorageUpdateListener` consumers |
-| `asala:session-expired` | `api.ts` when refresh fails | `AuthContext` |
+| `asala:session-expired` | `api.ts` when a 401 has no refresh token or refresh returns 401 | `AuthContext` |
 | `asala:tokens-rotated` | `api.ts` after a successful refresh | `AuthContext` (re-encrypts the stored tokens) |
 | `asala:permission-denied` | `api.ts` on 403 | Toasts |
 | `asala:version-conflict` | `lib/sync.ts` after saving the encrypted server copy | Matching assignment workspace |
