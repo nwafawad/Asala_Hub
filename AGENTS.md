@@ -25,7 +25,7 @@ Current phase: MVP built (Sprints 1 to 3); next is **pilot hardening**. The prio
 | `backend/tests/` | SQLite fixtures plus opt-in migrated PostgreSQL tests |
 | `frontend/src/context/SyncContext.tsx`, `frontend/src/lib/sync.ts`, `frontend/src/lib/offline.ts` | Client scheduling, receipts, encrypted storage and retry |
 | `frontend/src/context/AuthContext.tsx` | online/offline login, encrypted session, PIN re-auth |
-| `frontend/src/lib/db.ts` | Account-scoped Dexie schema (version 9) |
+| `frontend/src/lib/db.ts` | Account-scoped Dexie schema (version 10) |
 | `frontend/src/lib/api.ts` | Axios client, auth + silent refresh |
 | `frontend/src/lib/dictionary.ts` | all UI strings, `en` and `ar` |
 | `frontend/public/sw.js` | hand-written service worker |
@@ -74,7 +74,7 @@ Running `npx tsc` rewrites `frontend/tsconfig.tsbuildinfo`, which is tracked; do
 
 - Routes have **no `/api/v1` prefix**, whatever older text says.
 - `GET /assignments/my-submissions` returns the current student’s work or submissions to the educator’s courses.
-- Assignment modules and graded quizzes share an ID with their `Assignment` row. Use `submissionId` from `frontend/src/lib/offline.ts` for new student work. Sync v3 sends version 0 on first submission and a positive reviewed revision on an edit. Preserve queued v1 and v2 transactions.
+- Assignment modules and graded quizzes share an ID with their `Assignment` row. Use `submissionId` from `frontend/src/lib/offline.ts` for new student work. Sync v4 carries assessment generations and merge corrections. Keep version 0 for new submissions and positive reviewed revisions for edits. Preserve queued v1, v2 and v3 transactions.
 - Keep unowned legacy v7 rows isolated. New writes go through the active account’s encrypted queue.
 - Student completion, quiz attempts and roster changes are log-only on the server.
 - Campus forwarding requires a paired service secret and a cloud `/sync/campus` endpoint.

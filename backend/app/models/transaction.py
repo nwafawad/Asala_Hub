@@ -38,6 +38,8 @@ class TransactionLog(TimestampModel, table=True):
     relay_blocked_at: Optional[datetime] = None
     relay_retry_at: Optional[datetime] = None
     applied_version: Optional[int] = None
+    # The campus and cloud verify the same submission text and attachments.
+    reviewed_answer: Optional[str] = Field(default=None, max_length=64)
     server_received_at: datetime = Field(default_factory=get_naive_utc_now, nullable=False, index=True)
     client_timestamp: datetime = Field(index=True)
     synced_at: Optional[datetime] = Field(default=None, nullable=True, index=True)

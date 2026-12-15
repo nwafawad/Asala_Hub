@@ -177,10 +177,11 @@ Linear Alembic history in `backend/alembic/versions/`:
 | 18 | `o5fb61a89012` | Check legacy session uniqueness before rotation |
 | 19 | `p60c72b90123` | Track retired module assessments by generation |
 | 20 | `q71d83c01234` | Identify the current answer and preserve the educator’s verdict |
+| 21 | `r82e94d12345` | Store the campus answer digest with its delivery record |
 
 Revision `m1b72cd4567e` rejects legacy session tables if the token hash cannot hold 64 characters, timestamps are timezone-aware or extra required columns prevent inserts. Inspect and back up affected installations first. Widen short columns, convert timestamps to naive UTC while preserving their instants and review required columns before retrying the upgrade. A downgrade drops the receipt table, including any pending import results.
 
-Upgrade receiving APIs before campus relays and v3 clients. Revision `l0a61bc3456d` refuses to downgrade a populated conflict history. Keep a verified pre-upgrade backup.
+Upgrade receiving APIs before campus relays and v4 clients. Revision `l0a61bc3456d` refuses to downgrade a populated conflict history. Keep a verified pre-upgrade backup.
 
 After a model change, run `alembic revision --autogenerate -m "..."`, review it and exercise the upgrade with the [PostgreSQL tests](10-testing.md). Check sequences and enum changes manually.
 

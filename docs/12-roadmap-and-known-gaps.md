@@ -33,13 +33,13 @@ flowchart LR
 
 ## Sync and data integrity (G)
 
-Sync v3 distinguishes initial submissions from edits, records rejected candidates and advances reviewed grade revisions. Ambiguous legacy browser creates now require review on an existing answer. Explicit bare v2 edits remain compatible. Upgrade receivers before sending v3 entries or reviewed campus decisions. Paired test schemas verify resolution followed by grading. Rehearse that sequence on the target sites before rollout (G-3).
+Sync v4 carries the assessment generation on reused targets and identifies corrections made before a merge is fetched. The engine distinguishes initial submissions from edits, records rejected candidates and advances reviewed grade revisions. Ambiguous legacy browser creates now require review on an existing answer. Explicit bare v2 edits remain compatible. Upgrade receivers before sending v4 entries or reviewed campus decisions. Inspect legacy grade deliveries without an answer digest and previously reused assessment IDs before rollout. Paired test schemas verify resolution followed by grading. Rehearse that sequence on the target sites before rollout (G-3).
 
 The sync update addressed G-2, G-5 through G-7 and G-9 through G-12. [Grade polling](03-frontend.md#assignments-and-grading) addresses G-4 by scanning visible metadata and downloading only changed submissions after initial hydration. Version 2 adds verified receipts, atomic account-specific storage, attachment transfer and conflict persistence. Offline credential checks and sync ownership address S-4 and S-6. The worker registration issues P-3 and P-4 and dependency compatibility issue D-1 are also addressed.
 
 | ID | Issue | Where | Fix |
 | :--- | :--- | :--- | :--- |
-| G-3 | The campus relay supports upstream push only | `campus_sync_service.py` | Test paired live deployments, reconcile historical rows, rehearse [blocked group recovery](05-data-model.md#campus-decisions-and-failed-delivery) and design cloud-to-campus pull |
+| G-3 | The campus relay supports upstream push only | `campus_sync_service.py` | Test paired live deployments, reconcile historical rows and rehearse [blocked group recovery](05-data-model.md#campus-decisions-and-failed-delivery) and design cloud-to-campus pull |
 | G-8 | Completion is accepted as student activity but has no cross-device read model | `module_progress` | Materialize and return per-user progress |
 | G-13 | `quiz_attempt` and `cohort_enrollment` transactions are accepted but only logged; cohorts exist only on one device | sync, `CohortRoster.tsx` | Decide whether cohorts/quiz attempts are server entities; add tables |
 | G-14 | `client_timestamp` is not used for conflict decisions, unlike the SRS wording of LWW | `sync_service.py` | Either implement timestamp LWW for course/module edits or update the SRS to describe the version-based policy |

@@ -99,6 +99,8 @@ class SyncTransactionIn(BaseModel):
         default=1,
         description="Schema version of the transaction payload for backward compatibility"
     )
+    # Campus relay only: digest of the exact answer (text and attachment hashes) the grader reviewed.
+    reviewed_answer: Optional[str] = Field(default=None, pattern="^[a-f0-9]{64}$")
 
     @field_validator("transaction_id", "entity_id", mode="before")
     @classmethod
@@ -114,6 +116,7 @@ class SyncBatchRequest(BaseModel):
     transactions: List[SyncTransactionIn] = Field(max_length=50)
 
 class SyncTransactionResult(BaseModel):
+    reviewed_answer: Optional[str] = Field(default=None, pattern="^[a-f0-9]{64}$")
     transaction_id: uuid.UUID
     status: str = Field(..., description="'accepted', 'rejected', 'skipped', or 'unsupported_schema_version'")
     server_sequence: Optional[int] = Field(default=None, description="Authoritative server-assigned sequence number")
