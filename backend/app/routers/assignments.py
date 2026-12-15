@@ -35,7 +35,7 @@ from app.schemas.assignments import (
 from app.schemas.auth import UserAuthClaims
 import app.crud.assignments as crud_assignments
 from app.crud import submission_reads
-from app.services import submission_service
+from app.services import campus_delivery, submission_service
 
 router = APIRouter(tags=["assignments"])
 
@@ -144,6 +144,7 @@ def grade_submission(
     submission = submission_service.grade_submission(
         session, current_user, submission_id, grade_in, assignment_id=assignment_id
     )
+    campus_delivery.record_rest_grade(session, current_user, submission, grade_in)
     session.commit()
     session.refresh(submission)
     return submission

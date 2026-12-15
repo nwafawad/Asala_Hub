@@ -3,6 +3,7 @@
 import hashlib
 import json
 from uuid import UUID
+from typing import Literal
 
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -14,7 +15,7 @@ from app.models import (
     User, UserRole, get_naive_utc_now,
 )
 from app.schemas.sync import SubmissionContentPayload, SyncBatchResponse, SyncTransactionIn, SyncTransactionResult
-from app.services.submission_service import _lock_parents
+from app.services.submission_service import _lock_parents, replace_answer_by_review
 from app.services.sync_service import ServerSequenceGenerator
 
 DECISION = "campus_resolution"
@@ -28,11 +29,16 @@ class Decision(BaseModel, extra="forbid"):
     answer: SubmissionContentPayload
     grade: float | None = Field(ge=0, le=100)
     note: str | None
+    grade_status: Literal["graded", "needs_revision"] | None = None
+    feedback: str | None = Field(default=None, max_length=2000)
 
 
 def fingerprint(sub: Submission) -> str:
     state = [str(sub.student_id), str(sub.assignment_id), sub.version, sub.content,
              sub.attachments or [], sub.grade, sub.feedback]
+    # Keep older fingerprints valid for ordinary scores.
+    if sub.grade_status == "needs_revision":
+        state.append(sub.grade_status)
     return hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
 
 
@@ -44,7 +50,7 @@ def enqueue(session: Session, sub: Submission, before: str, candidate: UUID | No
             assignment_id=sub.assignment_id, version=sub.version,
             content=sub.content, attachments=sub.attachments or [],
         ),
-        grade=sub.grade, note=sub.resolution_note,
+        grade=sub.grade, note=sub.resolution_note, grade_status=sub.grade_status, feedback=sub.feedback,
     )
     session.add(TransactionLog(
         user_id=sub.student_id, entity_id=sub.id, entity_type=DECISION, action=ACTION,
@@ -81,9 +87,10 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn) -> TransactionL
             or fingerprint(sub) != decision.before):
         raise MutationRejected("Cloud answer requires separate review", "diverged")
     now = get_naive_utc_now()
-    sub.content = answer.content
-    sub.attachments = [file.model_dump() for file in answer.attachments]
-    sub.grade = decision.grade
+    replace_answer_by_review(
+        sub, answer.content, [file.model_dump() for file in answer.attachments],
+        grade=decision.grade, feedback=decision.feedback, grade_status=decision.grade_status or "graded",
+    )
     sub.merge_transaction_id = None
     sub.version += 1
     sub.sync_status = SyncStatus.synced

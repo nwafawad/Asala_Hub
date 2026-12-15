@@ -66,6 +66,7 @@ erDiagram
         string content_type "text|reading|audio|video|quiz|assignment|pdf"
         text content
         int order_index
+        int assessment_generation
         int duration_minutes
         int points
         datetime due_date
@@ -113,6 +114,7 @@ erDiagram
         int schema_version
         bigint server_sequence "tx_log_server_seq"
         int applied_version
+        string reviewed_answer
         datetime server_received_at
         datetime client_timestamp
         datetime synced_at
@@ -235,14 +237,28 @@ Dexie version 10 in `frontend/src/lib/db.ts`. `AsalaHubDB` holds identities and 
 
 A campus admin resolution writes a dedicated `campus_resolution` transaction in the same commit as the reviewed answer. The paired receiver checks the student, the active admin, the prior answer fingerprint and revision before applying the next revision. The browser sync handler cannot issue this event. Deploy both sides before enabling forwarding. Historical decisions need separate reconciliation.
 
-A permanent rejection sets `transactionlog.relay_blocked_at` without setting `synced_at`. The relay holds subsequent work by that actor and on that target. Inspect pending records with the following query on the campus database.
+**Delivery order.** Sequence numbers are reserved before a write takes its submission lock, so two writes to one answer can be numbered in the opposite order from their revisions. The relay therefore sends one answer's rows (student writes, decisions and grades, from any actor) strictly by `transactionlog.applied_version`, and by sequence for other rows. Such a row waits while any earlier row for the same answer is unsent. A failure fences only later work. A row never waits on a blocked or delayed row that came after it, so a prerequisite stays eligible when a later grade fails. A delayed or blocked row also holds later rows by the same actor and later rows for the same target.
+
+**Exact answer.** Each campus submission transaction stores `transactionlog.reviewed_answer`, a SHA-256 digest of the student, assignment, submission, deletion flag, text and ordered attachment names, types, sizes and hashes. It covers grades from `/sync` and from `PUT /assignments/{assignment_id}/submissions/{submission_id}/grade`. The latter writes its delivery record (a deterministic ID from the submission and resulting revision) in the same commit as the grade, so a rollback removes both and a repeat adds nothing. The cloud compares the digest under the submission lock and rejects a different answer as `diverged`. Upgrade the cloud first. Historical campus grades without a digest require separate review.
+
+**Receipts.** A receipt confirms a submission or decision only if its `submission_version` equals the campus `applied_version` and the expected answer digest and attachment hashes match. An accepted receipt for a different state is quarantined as if rejected, never acknowledged. A receipt without a revision is retried.
+
+A permanent rejection sets `transactionlog.relay_blocked_at` without setting `synced_at`. Inspect pending records with the following query on the campus database.
 
 ```sql
 SELECT id, entity_type, entity_id, user_id, server_sequence, relay_blocked_at, relay_retry_at
 FROM transactionlog WHERE synced_at IS NULL ORDER BY server_sequence;
 ```
 
-Compare the affected record and receipts at both sites. Once the underlying mismatch is resolved, clear only the reviewed row's `relay_blocked_at` using its ID and `synced_at IS NULL`. The worker replays the same transaction ID. Verify cloud confirmation before releasing any additional rows. Never mark a row synced manually or edit its payload. A divergent cloud answer requires review with its owner.
+Compare the affected record and receipts at both sites. Once the underlying mismatch is resolved, release only the reviewed rows. The worker replays the same transaction ID. Verify cloud confirmation before releasing any additional rows. Never mark a row synced manually or edit its payload. A divergent cloud answer requires review with its owner.
+
+```bash
+cd backend
+python -m app.scripts.campus_release_blocked              # list blocked rows
+python -m app.scripts.campus_release_blocked "$REVIEWED_ID"  # clear relay_blocked_at on those rows
+```
+
+**Rows blocked before ordering was enforced.** Earlier relays could reject a grade as `stale_grade` while the decision it depended on was delayed, and the blocked grade then held the decision. List the blocked rows, compare each grade with its decision (same `entity_id`, lower `applied_version`), allow its prerequisites to drain, then release only the reviewed grade. The relay now sends the decision first, then the grade. If the cloud still rejects a grade as `stale_grade` or `diverged`, the sites disagree. Review the answer with its owner and regrade at the cloud instead of forcing it. A REST grade written before this change has no delivery row. Compare the campus and cloud grade, then regrade at the cloud.
 
 ### Index rehearsal on PostgreSQL 16
 

@@ -19,7 +19,9 @@ from app.core.config import settings
 from app.core.exceptions import DomainException, PermissionDeniedError, MutationRejected as Rejection
 from app.services import curriculum_service
 from app.schemas.courses import CourseCreate, CourseUpdate
-from app.services.submission_service import apply_submission, lock_student_pairs, merge_submission_content
+from app.services.submission_service import (
+    answer_digest, apply_submission, lock_student_pairs, merge_submission_content,
+)
 from app.models.base import get_naive_utc_now
 from app.models.user import User, UserRole, AccountStatus
 from app.models import Assignment, Course, Module, Submission
@@ -137,6 +139,7 @@ def _accepted(log: TransactionLog) -> SyncTransactionResult:
     return SyncTransactionResult(
         transaction_id=log.id, status="accepted", server_sequence=log.server_sequence,
         synced_at=log.server_received_at, submission_version=log.applied_version,
+        reviewed_answer=log.reviewed_answer,
         attachment_refs=[f["sha256"] for f in files or [] if isinstance(f, dict) and "sha256" in f],
     )
 
@@ -230,11 +233,16 @@ def _activity_modules(session: Session, actor: User, transactions: list[SyncTran
 
 def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
            existing: TransactionLog | SubmissionConflict | None,
-           active_modules: dict[uuid.UUID, bool] | None = None) -> SyncTransactionResult:
+           active_modules: dict[uuid.UUID, bool] | None = None, *, from_campus: bool = False) -> SyncTransactionResult:
     if not MIN_SUPPORTED_SCHEMA_VERSION <= tx.schema_version <= CURRENT_SCHEMA_VERSION:
         return SyncTransactionResult(transaction_id=tx.transaction_id, status="unsupported_schema_version",
                                      code="upgrade", error="Unsupported schema version")
     data = normalize_payload(tx.payload, tx.schema_version, tx.entity_type)
+    if tx.reviewed_answer is not None and not from_campus:
+        raise Rejection("Only a paired site can supply a relay digest", "forbidden")
+    if (from_campus and tx.entity_type == "submission" and actor.role == UserRole.educator
+            and tx.reviewed_answer is None):
+        raise Rejection("Review legacy campus grades before delivery", "unverified_grade")
     if isinstance(existing, SubmissionConflict):
         if (existing.user_id, "submission", existing.submission_id, existing.action,
                 existing.payload) != (actor.id, tx.entity_type, tx.entity_id, tx.action, data):
@@ -245,6 +253,8 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
         if (existing.user_id, existing.entity_type, existing.entity_id, existing.action,
                 previous) != (actor.id, tx.entity_type, tx.entity_id, tx.action, data):
             raise Rejection("Transaction ID reused for a different mutation", "identity")
+        if tx.reviewed_answer is not None and existing.reviewed_answer != tx.reviewed_answer:
+            raise Rejection("Different campus answer for this transaction", "diverged")
         return _accepted(existing)
 
     if tx.entity_type not in _ACTIONS:
@@ -255,6 +265,7 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
     now = get_naive_utc_now()
     client_time = _to_naive_utc(tx.client_timestamp, now)
     version = None
+    reviewed_answer = None
     if tx.entity_type == "submission":
         sub, conflict = apply_submission(session, actor, tx, data, client_time, sequence)
         if conflict:
@@ -273,6 +284,11 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
             session.flush()
             return result
         version = sub.version
+        if settings.CAMPUS_MODE or tx.reviewed_answer is not None:
+            reviewed_answer = answer_digest(sub)
+            if tx.reviewed_answer is not None and tx.reviewed_answer != reviewed_answer:
+                # The savepoint rolls back a different merge before acknowledging it.
+                raise Rejection("Cloud answer differs from the campus answer", "diverged")
     elif _is_activity(tx):
         if actor.role != UserRole.student:
             raise Rejection("Unauthorized student activity", "forbidden")
@@ -296,7 +312,7 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
     log = TransactionLog(
         id=tx.transaction_id, user_id=actor.id, entity_type=tx.entity_type, entity_id=tx.entity_id,
         action=tx.action, payload=data, schema_version=tx.schema_version, server_sequence=sequence,
-        applied_version=version, server_received_at=now, client_timestamp=client_time,
+        applied_version=version, reviewed_answer=reviewed_answer, server_received_at=now, client_timestamp=client_time,
         synced_at=None if settings.CAMPUS_MODE else now,
     )
     session.add(log)
@@ -304,7 +320,8 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
     return _accepted(log)
 
 
-def process_sync_batch(session: Session, user_id: uuid.UUID, batch: SyncBatchRequest) -> SyncBatchResponse:
+def process_sync_batch(session: Session, user_id: uuid.UUID, batch: SyncBatchRequest,
+                       *, from_campus: bool = False) -> SyncBatchResponse:
     """Apply parents first, retaining input order for writes to the same entity."""
     if not batch.transactions:
         return SyncBatchResponse(results=[], synced_count=0, error_count=0)
@@ -339,7 +356,7 @@ def process_sync_batch(session: Session, user_id: uuid.UUID, batch: SyncBatchReq
         try:
             with session.begin_nested():
                 result = _apply(session, actor, tx, sequences.next(), existing.get(tx.transaction_id),
-                                active_modules)
+                                active_modules, from_campus=from_campus)
             if repeats[tx.transaction_id] > 1 and tx.transaction_id not in existing:
                 if result.status == "accepted":
                     existing[tx.transaction_id] = session.get(TransactionLog, tx.transaction_id)

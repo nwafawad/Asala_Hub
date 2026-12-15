@@ -92,14 +92,14 @@ Migration `m2c83de5678f` records deleted curriculum IDs in `curriculumdeletion`,
 
 Create submissions through `POST /sync`. The initial list, metadata and batch endpoints all order by submission ID and exclude deleted submissions and courses. Each batch checks visibility again and omits missing or inaccessible IDs. See `backend/app/crud/submission_reads.py`.
 
-`SubmissionRead` includes `id`, `assignment_id`, `student_id`, `content`, `submitted_at`, `sync_status`, `grade`, `feedback`, `attachments`, `student_name`, `assignment_title`, `version`, `is_deleted`, `created_at` and `updated_at`.
+`SubmissionRead` includes `id`, `assignment_id`, `assessment_generation`, `student_id`, `grade_status`, `answer_sequence`, `content`, `submitted_at`, `sync_status`, `grade`, `feedback`, `attachments`, `student_name`, `assignment_title`, `version`, `is_deleted`, `created_at` and `updated_at`.
 
 ## Sync (`routers/sync.py`)
 
 | Method | Path | Who | Body | Response |
 | :--- | :--- | :--- | :--- | :--- |
 | POST | `/sync` | active account | `actor_id` and up to 50 transactions, optionally gzip | `SyncBatchResponse` with individual receipts or rejection codes |
-| POST | `/sync/campus` | paired campus secret | Required `actor_id` and transactions for one active student or educator | Same per-item receipts. Disabled on campus receivers and when the secret is unset. |
+| POST | `/sync/campus` | paired campus secret | Required `actor_id` and transactions for one active student or educator | Campus submission receipts echo the verified `reviewed_answer` digest. A grade without proof requires manual review. Disabled on campus receivers and when the secret is unset. |
 
 See the [sync contract and examples](06-sync-engine.md#wire-contract-backendappschemassyncpy).
 

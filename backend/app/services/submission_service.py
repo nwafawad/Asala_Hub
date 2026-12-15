@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections import Counter
 from datetime import datetime
 from uuid import UUID
@@ -136,9 +138,22 @@ def _student_target(session: Session, student_id: UUID, submission_id: UUID) -> 
     return target.assignment_id if target else None
 
 
+def answer_digest(sub: Submission) -> str:
+    """Identify the exact answer: its text and the identity of every attachment."""
+    files = [{key: f.get(key) for key in ("name", "type", "size", "sha256")} for f in sub.attachments or []]
+    identity = [str(sub.student_id), str(sub.assignment_id), str(sub.id), sub.content, files, sub.is_deleted]
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+
+
+def is_grade_action(tx: SyncTransactionIn, data: dict) -> bool:
+    return tx.action == "GRADE_ASSIGNMENT" or (
+        tx.schema_version < 3 and tx.action == "UPDATE" and "grade" in data
+    )
+
+
 def grade_submission(
     session: Session, actor: User, submission_id: UUID, grade: GradePayload | GradeUpdate,
-    *, assignment_id: UUID | None = None,
+    *, assignment_id: UUID | None = None, reviewed_answer: str | None = None,
 ) -> Submission:
     if actor.role != UserRole.educator:
         raise MutationRejected("Unauthorized: Only educators can grade (BR-4)", "forbidden", status_code=403)
@@ -157,6 +172,9 @@ def grade_submission(
         raise MutationRejected("Review the current submission before grading", "stale_grade", status_code=409)
     if sub.sync_status == SyncStatus.conflict:
         raise MutationRejected("Resolve submission conflict before grading", "unresolved", status_code=409)
+    if reviewed_answer and answer_digest(sub) != reviewed_answer:
+        # The revision matches but the answer differs. Never grade other work.
+        raise MutationRejected("Reviewed answer differs from the stored answer", "diverged", status_code=409)
     sub.grade = grade.grade
     sub.feedback = grade.feedback
     # 'needs_revision' is a label on scored work. It does not reopen the answer (BR-4).
@@ -233,12 +251,11 @@ def apply_submission(
     session: Session, actor: User, tx: SyncTransactionIn, data: dict, client_time: datetime,
     sequence: int | None = None,
 ) -> tuple[Submission, str | None]:
-    legacy_grade = tx.schema_version < 3 and tx.action == "UPDATE" and "grade" in data
-    if tx.action == "GRADE_ASSIGNMENT" or legacy_grade:
+    if is_grade_action(tx, data):
         grade = GradePayload.model_validate(data)
         if grade.version is None and tx.schema_version == 1:
             grade.version = 1
-        return grade_submission(session, actor, tx.entity_id, grade), None
+        return grade_submission(session, actor, tx.entity_id, grade, reviewed_answer=tx.reviewed_answer), None
 
     if "grade" in data:
         raise MutationRejected("Grade requires a grading action", "unsupported_action")
