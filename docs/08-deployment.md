@@ -14,9 +14,9 @@ flowchart LR
         X1[db-backup] --> D1
     end
 
-    subgraph C["2. Campus edge + cloud (design intent)"]
+    subgraph C["2. Paired campus and cloud"]
         direction TB
-        B2[Campus browsers on LAN] -->|http://10.x:8000| K2[campus backend<br/>CAMPUS_MODE=true]
+        B2[Campus browsers on LAN] -->|HTTPS| K2[campus backend<br/>CAMPUS_MODE=true]
         K2 --> D2[(campus db)]
         K2 -->|POST /sync/campus over WAN| K3[cloud backend]
         K3 --> D3[(cloud db)]
@@ -34,10 +34,15 @@ Campus mode supports [one-way forwarding](06-sync-engine.md#campus-mode-cloud-pu
 
 ## Upgrading the sync engine
 
-1. Back up PostgreSQL and verify the restore procedure. Review unsent work with its author before changing a shared device. Original v7 queues remain isolated after upgrade because they lack an owner.
-2. Stop old writers. Apply `alembic upgrade head` on the cloud and campus servers before releasing the new client. The Compose entrypoint runs migrations at startup. Revision `i7d38e90123a` checks for duplicate submission pairs, repeated server sequences and cross-course assignment ID collisions. If it stops, reconcile the reported records with their owners and rerun. The migration never selects a winner or deletes duplicates.
-3. Confirm the revision with `alembic current`. Check a course, a gradable module, a submission, a replay and a grade using test accounts. On shared devices sign in online for each account to enable verified offline access. Reload the production app to activate the new worker.
-4. Historical campus rows already marked forwarded need a separate audit. Keep the old data until cloud receipt IDs are reconciled. Downgrading removes new metadata and requires every assignment to have a due date.
+**Upgrade the cloud receiver first, then the campus relay, then the clients.** The December release uses sync v4 and Dexie 10. The [migration history](04-backend.md#migrations) ends at `r82e94d12345` for this release.
+
+1. **Rehearse recovery.** Record each site's current revision. Restore a verified backup in isolation using the matching checkout and rehearse the upgrade there. Preserve queued work and review it with its author before changing shared devices. Unowned v7 queues remain isolated.
+2. **Review legacy data.** Older upgrades can stop at `i7d38e90123a` for duplicate student and assignment pairs, duplicate server sequences or cross-course ID collisions. Review these records with their owners. Check refresh-session columns and uniqueness rules. Identify assignment IDs already reused for different tasks. The new generation counter starts at zero and cannot reconstruct that history.
+3. **Migrate the servers.** Stop old writers and pause campus delivery. Take a final backup. The container entrypoint runs `alembic upgrade head` at startup. For a manual installation run it from `backend/` with the target site's settings. Check `alembic current` against `alembic heads` on each server before proceeding.
+4. **Reconcile deliveries.** Compare previously forwarded transactions with cloud receipts. Review blocked rows, historical REST grades without outbound records and grades missing answer proof. Follow [campus recovery](05-data-model.md#campus-decisions-and-failed-delivery) before releasing reviewed rows. Restart forwarding only with the paired receiver ready.
+5. **Verify before releasing clients.** On a test pair, deliver an answer, resolve a conflict and grade the chosen work. Compare the stored text, attachment hashes, revision, score, status and feedback on both sites. Confirm that the related queue drains. Run the [pilot smoke test](10-testing.md#pilot-smoke-test). Sign in online for each account on shared devices.
+
+If a migration or reconciliation fails, keep affected writers paused and preserve new work. Investigate the reported records before retrying. Downgrades can discard submission, grading and relay metadata. For full recovery follow the [staged restore procedure](disaster-recovery.md#before-restoring-a-compose-backup) with the matching release.
 
 ## 1. Local development
 
@@ -60,16 +65,15 @@ Start order: `db` healthy → `backend` (waits for DB, migrates) and `db-backup`
 
 URLs: app http://localhost:3000, API http://localhost:8000, Swagger http://localhost:8000/docs, health http://localhost:8000/healthz.
 
-Default admin after seeding: `admin@asalahub.org` / `AdminPassword123!` (override with `ADMIN_EMAIL`/`ADMIN_PASSWORD`; these two are not passed by Compose, so set them with `docker compose exec -e ...` or edit the Compose file). The old README value `AdminPass123!` is wrong.
+Development seeding defaults to `admin@asalahub.org` / `AdminPassword123!`. Compose omits `ADMIN_EMAIL` and `ADMIN_PASSWORD` from the backend environment. To override them, export both in the operator shell and pass them by name with `docker compose exec -e ADMIN_EMAIL -e ADMIN_PASSWORD backend python -m app.scripts.seed_admin`.
 
 Without Docker, see the commands in [03-frontend.md](03-frontend.md#commands) and [04-backend.md](04-backend.md#commands).
 
 ## 2. Production on a single host
 
 ```bash
-cp .env.example .env    # then edit: strong POSTGRES_PASSWORD, JWT_SECRET_KEY, ALLOWED_HOSTS, NEXT_PUBLIC_API_URL
+# Configure .env using the checklist below before starting the services.
 docker compose -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.prod.yml exec backend python -m app.scripts.seed_admin
 ```
 
 Differences from dev (`docker-compose.prod.yml`):
@@ -85,7 +89,8 @@ Before the first production restart, check the following settings. Invalid produ
 - [ ] `POSTGRES_PASSWORD` changed from `postgres` (the backup sidecar and `DATABASE_URL` must match).
 - [ ] `ALLOWED_HOSTS` is a comma-separated list of exact HTTPS frontend origins without trailing slashes. Add individual preview domains only when needed.
 - [ ] Put a TLS-terminating reverse proxy (Caddy, Nginx, Traefik) in front of ports 3000 and 8000; none is included. Secure cookies require HTTPS.
-- [ ] Keep auto-seeding disabled. For first provisioning, load a private `ADMIN_PASSWORD` of 12 to 72 bytes in the shell, run `docker compose -f docker-compose.prod.yml exec -e ADMIN_PASSWORD backend python -m app.scripts.seed_admin`, then unset it. Rotate existing default accounts separately.
+- [ ] Set `NEXT_PUBLIC_API_URL` to the HTTPS API origin reachable by browsers. Rebuild the frontend when it changes.
+- [ ] Keep auto-seeding disabled. After startup, export a distinct `ADMIN_EMAIL` and private `ADMIN_PASSWORD` of 12 to 72 UTF-8 bytes in the operator shell. Run `docker compose -f docker-compose.prod.yml exec -e ADMIN_EMAIL -e ADMIN_PASSWORD backend python -m app.scripts.seed_admin`, then unset both. Existing admins keep their passwords. A non-admin address stops provisioning.
 - [ ] Copy `backups_prod` off the host (the sidecar only writes locally).
 - [ ] Install FFmpeg in the backend image if media transcoding is wanted (`apt-get install ffmpeg`).
 - [ ] Provision educator and admin accounts through the admin console. Public registration creates students only.
@@ -146,11 +151,11 @@ flowchart LR
 ```
 
 - Manual backup: `docker exec -it asala_db_backup /scripts/backup.sh`.
-- Restore: `./scripts/restore.sh backups/asalahub_backup_<ts>.sql.gz` (defaults to `localhost:5432`, so run it from the host with the DB port published, i.e. the dev stack, or pass the host).
+- For a restore, verify the target database and use the [staged restore procedure](disaster-recovery.md#before-restoring-a-compose-backup) from an operator host with database access. Production Compose keeps its database port private.
 - Monitor `last_backup.stale` separately from HTTP readiness. A missing, unverified, failed, malformed, future-dated or older-than-24-hour report needs attention even when the database is connected and `/healthz` returns 200.
 - Targets: RPO 24 h; RTO 4 h cloud, 24 h campus. Step-by-step playbooks: [disaster-recovery.md](disaster-recovery.md).
 
 ## Resource notes
 
 - NFR 2 (server under 8 GB) is plausible for the four containers but has no Compose `mem_limit`/`deploy.resources` set; the old README claim of "Docker resource limits" is not backed by config.
-- NFR 5 (500 concurrent sync requests): `/sync` is a **sync** (`def`) endpoint, so it runs in Starlette's threadpool (40 threads by default) per worker, and each request holds a DB connection (pool 20 + overflow 10 per worker). With 4 workers that is roughly 120 concurrent DB-bound requests; the rest queue. No load test exists yet.
+- NFR 5 targets 500 concurrent sync requests. The [local reconnect test](sync-resilience.md) and [loopback experiment](backend-hardening.md#verification-at-merge) exercised that burst. The production gateway and sustained traffic still need measurement. Each worker's database pool permits 20 connections plus 10 overflow. Allow for up to 120 application connections across four workers when sizing PostgreSQL, plus other database clients.

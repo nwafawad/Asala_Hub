@@ -36,7 +36,7 @@ Rules of thumb used in the codebase:
 
 - **Routers** validate input with schemas, resolve the user and resource with dependencies, call a service or CRUD function, and return a schema. No raw SQL.
 - **Services** hold multi-step logic (`auth_service`, `sync_service`, `media_service`, `campus_sync_service`).
-- **CRUD** modules are pure data access with a `commit: bool = True` parameter so callers can compose transactions.
+- **CRUD** modules provide queries and persistence. Some accept a `commit` flag for callers that manage the transaction. `crud/admin.py` also coordinates conflict resolution with the submission and campus decision services.
 - Raise `DomainException` subclasses (`ResourceNotFoundError`, `PermissionDeniedError`, `ResourceConflictError`, `AuthenticationError`) instead of `HTTPException`; the global handler in `core/exceptions.py` turns them into `{"detail": message}`.
 
 ## Application startup (`app/main.py`)
@@ -130,13 +130,19 @@ The [sync service](06-sync-engine.md) checks schema versions and durable receipt
 - Activity for a permanently deleted module returns non-retryable `deleted_parent`.
 - Ungraded conversions retire the current target by advancing `module.assessment_generation`. New answers for a replacement assessment must carry that generation in v4. Older queues default to zero, regardless of device time. Mismatches return `stale_assessment`. Check previously reused IDs before rollout, since old data lacks this history.
 
-Submission writes lock the course and assignment before the submission. `backend/app/crud/submission_reads.py` applies the same visibility rules to metadata, batch and full reads.
+Submission writes lock the course and assignment before the submission. `backend/app/crud/submission_reads.py` applies the same visibility rules to metadata, batch and full reads. In `backend/app/routers/assignments.py`, `_authorized_read` loads the active account, checks its role and materialises the rows in one worker. It ends the read transaction before returning so concurrent polls can reuse the connection. See the [polling and reconnect tests](sync-resilience.md).
 
 ### `services/media_service.py`
 `save_uploaded_file_chunked` (1 MB copy chunks) → `process_media_transcoding` (FastAPI `BackgroundTasks`): runs `ffmpeg -vn -acodec libmp3lame -ab 64k -ar 22050 -ac 1` with a 60 s timeout, writes `uploads/modules/{id}/audio.mp3`, generates a **placeholder** text summary string, stores `{"original", "audio", "summary"}` in `Module.media_variants`. If FFmpeg is missing or fails, it writes the bytes `AUDIO_TRACK_PLACEHOLDER` as the MP3 and still reports success. The backend Dockerfile does **not** install FFmpeg. Status: prototype (FR 4.1/4.2 partial).
 
 ### `services/campus_sync_service.py`
-On campus the scheduled worker selects unforwarded logs and sends the next consecutive actor group to `POST /sync/campus`. It preserves the original action and marks only confirmed transactions as forwarded. Both synchronous and asynchronous paths require an explicit service secret.
+The campus relay selects eligible rows for one actor and sends them to `POST /sync/campus` with the paired service secret. An earlier pending submission revision holds back later changes to that answer, including another actor's grade. See [delivery order and retries](06-sync-engine.md#campus-mode-cloud-push).
+
+| Write path | Who records the outbound change |
+| --- | --- |
+| Student work or educator grade through `POST /sync` | `services/sync_service.py` stores the accepted transaction and, on campus, its answer digest. |
+| Direct REST grade | `routers/assignments.py` calls `services/campus_delivery.py` before committing. A failed commit rolls back the grade and its delivery record together. |
+| Admin conflict resolution | `crud/admin.py` calls `services/campus_decisions.py` in the resolution transaction. The paired receiver checks the reviewer and the previous state. |
 
 ## Middleware (`core/middleware.py`)
 
@@ -191,4 +197,4 @@ Revision `k9f50ab2345c` checks the shape of an existing session table from an ol
 
 ## Seeding
 
-`python -m app.scripts.seed_admin` creates one admin from `ADMIN_EMAIL` (default `admin@asalahub.org`) and `ADMIN_PASSWORD` (default `AdminPassword123!`) if it does not exist. It does **not** create demo educators or students, despite its docstring and older README text. Create those through the admin console or `POST /admin/users`.
+`python -m app.scripts.seed_admin` creates one administrator. Development defaults are `admin@asalahub.org` and `AdminPassword123!`. Production requires a private `ADMIN_PASSWORD` of 12–72 UTF-8 bytes. An existing admin is left unchanged. If `ADMIN_EMAIL` belongs to a student or educator, the command stops. Choose a distinct address. See [production provisioning](08-deployment.md#2-production-on-a-single-host).

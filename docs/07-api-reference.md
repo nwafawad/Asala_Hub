@@ -103,6 +103,18 @@ Create submissions through `POST /sync`. The initial list, metadata and batch en
 
 See the [sync contract and examples](06-sync-engine.md#wire-contract-backendappschemassyncpy).
 
+Read each result by `transaction_id`, even on HTTP 200. The client uses the result's `retryable` flag. Keep the original transaction ID for a retry. A corrected write needs a new ID.
+
+| Result code | What to do |
+| --- | --- |
+| `missing_parent`, `missing_submission` | Retry only when `retryable` is true. A prerequisite may still be uploading. |
+| `deleted_parent`, `stale_assessment` | Keep the original work for review. Refresh the module before starting work on a replacement task. |
+| `version_conflict`, `graded` | Check the current work and any stored candidate. Student writes cannot replace a scored answer. |
+| `stale_grade`, `stale_delete` | Fetch the latest submission and review it before issuing another grade or delete. |
+| `unverified_grade`, `diverged` | On the paired relay, compare the reviewed work at both sites before [reconciling delivery](05-data-model.md#campus-decisions-and-failed-delivery). |
+
+Only the paired relay may supply the transaction's top-level `reviewed_answer` digest. A browser sending it to `POST /sync` receives a `forbidden` result. Admin decisions use a separate paired-only `campus_resolution` event.
+
 Each new mutation must match its entity. An unrelated action returns `unsupported_action` without creating an accepted receipt. The supported actions in `backend/app/services/sync_service.py` are listed below.
 
 | Entity | Actions |
@@ -130,7 +142,7 @@ All require role `admin` unless noted.
 | GET | `/admin/health` | | `{status, database, total_transaction_logs, unresolved_conflicts, max_server_sequence, users_count{role: n}}` |
 | GET | `/admin/dashboard-stats` | | `{total_students, total_educators, active_accounts, suspended_accounts, unresolved_conflicts, pending_sync_items, recent_audit_events[]}` |
 | POST | `/admin/users` | `{full_name, email, role=student, preferred_language, mode: generate\|custom, custom_password?}` | 201 `{user, temporary_password, message}`. Sets `must_change_password` and records `account_created`. |
-| POST | `/admin/users/bulk-import` | multipart `file` (CSV with `full_name`, `email`, optional `role`, `preferred_language`/`language`) | `{total_rows, success_count, skipped_count, created_users[{..., temporary_password, credential_invalidated}], errors[{row_number, email, reason}], message}`; audit `bulk_accounts_created` |
+| POST | `/admin/users/bulk-import` | Multipart `file` (CSV with `full_name`, `email`, optional `role`, `preferred_language`/`language`) and optional `recovery_key` | `{import_id, total_rows, success_count, skipped_count, created_users[{..., temporary_password, credential_invalidated}], errors[{row_number, email, reason}], message}`. Audit event `bulk_accounts_created`. |
 | GET | `/admin/users` | `skip`, `limit`, `role?`, `status?`, `search?` | `AdminUserRead[]` with `course_count`, `submission_count`, `pending_sync_count` |
 | GET | `/admin/users/{user_id}` | | `AdminUserDetail` (+ `courses`, `recent_submissions`, `active_session_count`) |
 | POST | `/admin/users/{user_id}/reset-password` | `{mode: generate\|custom, custom_password?}` | `{success, temporary_password?, message}`. Custom mode requires a password. Revokes sessions and records `password_reset`. |
@@ -140,7 +152,9 @@ All require role `admin` unless noted.
 | GET | `/admin/audit-events` | `limit=50` | `AuditEventRead[]` newest first |
 | POST | `/admin/consent/guardian-notify` | **educator** role; `{student_id, guardian_email, consent_notes?}` | Logs only, no email is sent (stub) |
 
-Note: several docstrings say "Requires elevated admin re-auth"; no re-auth is enforced server-side (only the client asks for it).
+For [import recovery](04-backend.md#recovering-a-lost-import-response), supply 64 random lowercase hex characters and retry with the same file, key and admin within 15 minutes. Mismatches return 409 and expired results return 410. A password changed after import comes back as an empty string with `credential_invalidated: true`. The account keeps its current password.
+
+The client prompts for elevated admin re-authentication. The server checks the admin role without an additional re-authentication step.
 
 ## Adding an endpoint
 

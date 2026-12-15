@@ -2,13 +2,14 @@
 
 This is the working backlog for anyone (human or agent) picking up Asala Hub. Items are grouped by theme with stable IDs that other docs reference. When you fix one, delete it here and update [11-requirements-traceability.md](11-requirements-traceability.md).
 
-Reviewed on 15 December 2026 after the backend audit, including the [frontend](03-frontend.md) and [sync engine](06-sync-engine.md). The [test inventory](10-testing.md) separates automated coverage from manual and deployment checks.
+Reviewed on 15 December 2026. The [backend hardening record](backend-hardening.md) lists the fixes merged in PRs #14–31. The [test inventory](10-testing.md) separates automated coverage from manual and deployment checks.
 
 ## Where the project is
 
 - **Sprints 1 to 3 (13 Jul to 2 Aug 2026)** delivered the foundation, the offline sync engine, the grading loop, the admin console, backups and campus mode scaffolding. Sprint 3 stretch items were left open: media transcoding, i18n buffer, packet-loss bug bash, clean deploy plus backup demo video ([`sprint_progress_report.md`](../sprint_progress_report.md)).
 - **After Sprint 3** commits focused on performance (Dexie indexes, memoisation, LZ compression, code-splitting the admin), Arabic RTL fixes and auth token synchronisation on account switch.
 - **SRS v3.0** descoped the Creative Marketplace and realigned FR 6 and FR 7 with admin and operations.
+- **December 2026** brought shared grading and curriculum rules, safer account recovery, verified receipts and ordered campus deliveries. The next operational checks are a migration and restore rehearsal (T-1, B-1) and a live campus pair (G-3). Follow the [upgrade order](08-deployment.md#upgrading-the-sync-engine).
 
 ## Recommended next phase: "pilot-ready"
 
@@ -87,7 +88,7 @@ D-2 is complete. The [reconnect tests](sync-resilience.md) exercise the client q
 
 | ID | Work |
 | :--- | :--- |
-| T-1 | Migrated tests run in [CI](../.github/workflows/regression.yml). Rehearse upgrades on representative copies |
+| T-1 | Migrated tests run in [CI](../.github/workflows/regression.yml). Rehearse the [upgrade and restore](08-deployment.md#upgrading-the-sync-engine) on representative copies, including legacy refresh-session constraints and reused assessment IDs. |
 | T-2 | Replay captured client requests from all authoring and activity screens through the API in CI |
 | T-3 | Expand the Vitest client tests to cover browser compression and device-specific storage limits |
 | T-4 | Playwright offline E2E (submit offline → reconnect → server has it), with 15% loss via netem/Toxiproxy (NFR 6) |

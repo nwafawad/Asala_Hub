@@ -10,13 +10,19 @@
 | **Transaction** | One log entry as sent to `POST /sync` |
 | **Batch** | Up to 50 transactions in one sync request |
 | **Server sequence** | Unique server-assigned number. Concurrent transactions may commit out of allocation order. |
+| **Submission revision** | The server version of one submission. Edits, grading and admin decisions advance it. The campus relay uses it to deliver dependent changes in order. |
+| **Assessment generation** | A counter on the module that advances when an assessment is retired. It keeps an offline answer for the old task separate from a replacement task with the same ID. |
+| **Receipt** | Confirmation that one server accepted a particular transaction. A campus receipt confirms local acceptance. Cloud delivery is tracked separately. |
+| **Answer sequence** | `answer_sequence` identifies the accepted transaction behind the current answer on that site. Grading preserves it. An admin replacement sets it to zero. |
+| **Reviewed answer** | `reviewed_answer` is the campus digest of the answer text, target, author, deletion flag and ordered file identities. The cloud checks it before applying a grade. |
 | **Idempotency** | Replaying an accepted transaction from the same actor with the same mutation returns the original receipt. |
 | **Rehydrate** | Pull courses, full modules and visible submissions into the active account cache while protecting unsent changes. |
 | **LWW** | Last-Write-Wins; the SRS conflict policy name. The code implements arrival-order + version merge + educator-wins |
-| **BR-4** | Business rule: educator grade writes win; graded submissions are immutable to students |
-| **BR-6** | Line-based stale submission merge with explicit conflicts for overlapping answers. |
+| **BR-4** | A scored answer stays locked to student changes. **Needs Revision** records feedback. A replacement requires admin review. |
+| **BR-6** | Stale edits may merge by line. A correction with a known base can replace an earlier contribution. Ambiguous edits go to review. |
 | **Conflict** | `Submission.sync_status == 'conflict'`; listed and resolved by admins |
-| **Campus mode** | `CAMPUS_MODE=true`: a local (on-premises) backend pushes its log to a cloud backend |
+| **Campus mode** | With `CAMPUS_MODE=true`, the campus server forwards accepted changes to the paired cloud receiver at `POST /sync/campus`. |
+| **Blocked delivery** | A permanent rejection or inconsistent receipt holds a campus transaction for [operator review](05-data-model.md#campus-decisions-and-failed-delivery). |
 | **Campus / edge node** | A Docker host on an institution's LAN |
 | **Offline session** | Login without network; token `offline-token-<ts>`; cannot sync |
 | **PIN** | Optional 4-digit quick unlock after idle timeout |

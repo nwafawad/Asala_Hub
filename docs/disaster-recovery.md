@@ -15,7 +15,7 @@ This document establishes the official Disaster Recovery (DR) standard operating
 | **Backup Frequency** | Daily (02:00 UTC sidecar cron) | Daily (02:00 UTC sidecar cron) |
 | **Retention Policy** | 14 Daily Backups (Automated) | 14 Daily Backups (Automated) |
 | **Primary Data Store** | PostgreSQL 16 (Volume-backed) | PostgreSQL 16 (Local volume-backed) |
-| **Edge Reconciliation** | Real-time / Scheduled Sync Client | Server-to-Server `/sync` Client |
+| **Campus reconciliation** | Receives paired submissions and decisions | One-way push to `POST /sync/campus` |
 
 ---
 
@@ -40,7 +40,7 @@ Backups and local campus edge node snapshots are handled by a dedicated Docker s
 2. **Gzip Compression**: Compresses raw PostgreSQL database dumps to `/backups/asalahub_backup_YYYYMMDD_HHMMSS.sql.gz`.
 3. **Retention Policy Enforcement**: Automatically purges backups older than **14 days** using POSIX file modification time (`find /backups -name "asalahub_backup_*.sql.gz" -mtime +14 -delete`).
 4. **Metadata State Tracking**: Writes backup metadata to `/backups/last_backup_status.json` containing ISO 8601 timestamps, file paths, size in bytes, and execution status (`"success"` or `"failed"`).
-5. **Shared Mount**: The `./backups` host volume is mounted read-only inside the `asala_backend` container to enable real-time backup health monitoring via the `GET /healthz` endpoint.
+5. The sidecar and API share `/backups`. Development binds `./backups` from the host. Production uses the `backups_prod` named volume. The API reads the status file for `GET /healthz`.
 
 ---
 
@@ -60,90 +60,43 @@ Run `PYTHONPATH=. pytest -q tests/test_restore.py` in `backend/` with local Post
 
 ### Scenario A: Cloud Deployment Recovery (RTO 4h, RPO 24h)
 
-#### Trigger Conditions:
-* Catastrophic cloud infrastructure failure, primary node volume corruption, or region outage.
+Use this procedure after losing a cloud database or host. For an encrypted hosted archive follow the [external backup runner](#external-backup-runner) procedure. For a Compose dump, use the following steps.
 
-#### Recovery Procedure:
-1. **Provision Fresh Cloud Instance**:
-   ```bash
-   git clone https://github.com/nwafawad/asala_hub.git /opt/asala_hub
-   cd /opt/asala_hub
-   ```
-2. **Retrieve Latest Backup**:
-   Fetch the most recent valid backup file (`asalahub_backup_YYYYMMDD_HHMMSS.sql.gz`) from cloud cold storage / volume snapshots to `/opt/asala_hub/backups/`.
-3. **Spin Up Core Database Container**:
-   ```bash
-   docker compose up -d db
-   ```
-4. **Execute Restoration Playbook**:
-   ```bash
-   ./scripts/restore.sh ./backups/asalahub_backup_YYYYMMDD_HHMMSS.sql.gz
-   ```
-5. **Start Full Application Stack & Verify Health**:
-   ```bash
-   docker compose up -d
-   curl -f http://localhost:8000/healthz
-   ```
-
----
+1. Provision the replacement host with the release that produced the backup. Retrieve the trusted archive and verify the intended host, database and timestamp. Keep incoming traffic and scheduled jobs paused.
+2. Start only PostgreSQL. For production Compose, run `docker compose -f docker-compose.prod.yml up -d db`. The database port is private. Use an operator environment with access to that network.
+3. Follow the [staged restore procedure](#before-restoring-a-compose-backup). Record the preserved database name if replacing a target. Check role grants, accounts, courses, submissions and grades before reconnecting clients.
+4. Start the matching release. If upgrading, follow the [receiver-first checklist](08-deployment.md#upgrading-the-sync-engine). The entrypoint runs migrations on startup.
+5. Check `/healthz` and verify a sign-in, a course read and a test submission with its receipt. Confirm the backup schedule resumes and verify the next backup independently.
 
 ### Scenario B: Campus Edge Deployment Recovery (RTO 24h, RPO 24h)
 
-#### Trigger Conditions:
-* Edge server hardware replacement or local database corruption at an on-campus node.
+After local hardware or volume loss, restore the campus backup using steps 1–3 above. Keep forwarding paused. The relay has no cloud-to-campus pull (G-3).
 
-#### Recovery Procedure:
-1. **Deploy Replacement Campus Hardware**:
-   Install Docker & Docker Compose on the replacement server.
-2. **Clone Codebase & Mount Local Storage**:
-   ```bash
-   git clone https://github.com/nwafawad/asala_hub.git /opt/asala_hub
-   cd /opt/asala_hub
-   ```
-3. **Restore Last Daily Local Backup**:
-   If local backups are intact on external storage:
-   ```bash
-   docker compose up -d db
-   ./scripts/restore.sh ./backups/asalahub_backup_YYYYMMDD_HHMMSS.sql.gz
-   ```
-4. **Reconcile pending work**
-   Campus mode only pushes to the cloud (G-3). If the campus volume was lost, recover from a verified backup before enabling forwarding. Cloud-to-campus recovery requires manual reconciliation.
-5. **Verify Edge Health**:
-   ```bash
-   curl -f http://localhost:8000/healthz
-   ```
-
----
+1. Compare restored transaction IDs and answer revisions with the cloud. Preserve any unsent work still on student and educator devices.
+2. Review historical REST grades without delivery records and grades without proof of the reviewed answer. Follow [blocked delivery recovery](05-data-model.md#campus-decisions-and-failed-delivery). Keep disputed rows on hold.
+3. Verify the schema, paired accounts and cloud receiver before restarting the campus application and relay. Confirm a test submission and grade reach both sites in order, then check backup freshness.
 
 ## 4. Manual Operations & Verification Playbook
 
-### Triggering a Manual Backup
-To create an immediate ad-hoc database backup:
+Run the following from the production Compose project. For local development omit `-f docker-compose.prod.yml`.
+
 ```bash
-docker exec -it asala_db_backup /scripts/backup.sh
+docker compose -f docker-compose.prod.yml exec db-backup /scripts/backup.sh
+docker compose -f docker-compose.prod.yml exec db-backup ls -lh /backups
+docker compose -f docker-compose.prod.yml exec db-backup cat /backups/last_backup_status.json
 ```
 
-### Listing Available Backups & Retention Status
-```bash
-ls -lh ./backups/asalahub_backup_*.sql.gz
-cat ./backups/last_backup_status.json
-```
-
-### Restoring to a Fresh Database Instance
-```bash
-./scripts/restore.sh ./backups/asalahub_backup_20260728_170000.sql.gz
-```
-
----
+For a restoration rehearsal, choose an isolated target and follow [Before restoring a Compose backup](#before-restoring-a-compose-backup). The restore command can replace an existing database.
 
 ## 5. Health Monitoring & Stale Backup Alerts
 
-The FastAPI backend exposes the `/healthz` endpoint. In addition to database connection pool readiness, it monitors backup freshness:
+`GET /healthz` returns HTTP 503 if the database check fails. A connected database can return 200 with a backup alert. Monitor `last_backup.stale` separately.
 
-* **Fresh Backup (< 24h)**: Returns HTTP 200 OK with `"last_backup": {"status": "ok", "age_hours": X.X}`.
-* **Stale Backup (> 24h or missing)**: Emits a high-priority log alert (`HEALTH ALERT: Database backup is stale or missing`) and sets `"last_backup": {"status": "stale", "stale": true}`.
+- A valid successful report up to 24 hours old returns `status: "ok"` and `stale: false`.
+- Older successful reports return `status: "stale"`. The statuses `missing`, `failed`, `invalid`, `unverified` and `error` also set `stale: true`. Check the configured [backup source](08-deployment.md#backups-and-health) before investigating the runner.
 
-### Troubleshooting Stale Backup Alerts:
-1. Inspect backup container logs: `docker logs asala_db_backup`.
-2. Verify disk space on `./backups` volume: `df -h ./backups`.
-3. Manually execute `/scripts/backup.sh` and inspect error outputs.
+### Troubleshooting stale backup alerts
+
+1. For Compose, inspect the `db-backup` service logs and free space on its `/backups` mount. For the external runner, check the last job's exit status and database receipt.
+2. Correct the reported error and trigger a fresh backup with the configured runner.
+3. Confirm a new archive exists, check its timestamp and size, then verify `last_backup.stale` is false. Rehearse recovery on an isolated host.

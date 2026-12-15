@@ -52,7 +52,7 @@ The browser calls the backend directly at `NEXT_PUBLIC_API_URL` (default `http:/
 | UI framework | Next.js 15.5.22 App Router, React 19.2.8, TypeScript 5.9.3 (strict) | `frontend/package-lock.json`, `frontend/tsconfig.json` |
 | Styling | Tailwind CSS 4, `tw-animate-css`, `class-variance-authority`, `tailwind-merge`, `next-themes` | `frontend/package.json`, `frontend/src/app/globals.css` |
 | UI primitives | Radix Dialog/Dropdown/Tooltip, `lucide-react` icons, `react-virtuoso` for long lists | `frontend/package.json` |
-| Local DB | Dexie 4 over IndexedDB, per-account schema version 9 | `frontend/src/lib/db.ts` |
+| Local DB | Dexie 4 over IndexedDB, per-account schema version 10 | `frontend/src/lib/db.ts` |
 | HTTP client | Axios with auth and silent-refresh interceptors | `frontend/src/lib/api.ts` |
 | Sanitisation | DOMPurify / isomorphic-dompurify | `frontend/src/lib/sanitize.ts` |
 | Offline shell | **Hand-written** service worker (not Workbox / `next-pwa`) | `frontend/public/sw.js` |
@@ -92,10 +92,10 @@ asala_hub/
 │   │   ├── core/              # config, database, security, dependencies (RBAC), middleware, exceptions
 │   │   ├── models/            # 12 SQLModel tables including conflict, deletion and import history
 │   │   ├── schemas/           # Pydantic request/response DTOs
-│   │   ├── crud/              # Pure data-access functions
-│   │   ├── services/          # sync, auth, media, campus_sync business logic
+│   │   ├── crud/              # Queries, persistence and admin conflict resolution
+│   │   ├── services/          # Account, curriculum, submission, sync, relay and media logic
 │   │   ├── routers/           # auth, courses, modules, assignments, sync, admin
-│   │   └── scripts/seed_admin.py
+│   │   └── scripts/           # Admin seeding and reviewed campus queue recovery
 │   └── tests/                 # SQLite tests plus isolated PostgreSQL migration and concurrency checks
 └── frontend/
     ├── Dockerfile             # base → deps → dev | builder → runner (standalone)
@@ -117,10 +117,10 @@ asala_hub/
 | AD-1 | **Client is the primary write path** for learning data. Students and educators write to IndexedDB first and enqueue a transaction log row. | Connectivity is the exception, not the rule. | Most domain writes reach the server only via `POST /sync`, not via REST `POST/PUT`. The REST write endpoints exist and are tested but the UI barely uses them. |
 | AD-2 | Client sync accepts batches of typed transactions. | Heterogeneous writes travel together. | Unknown entities are rejected per item. |
 | AD-3 | Database-backed idempotency and unique server sequences. | Retrying the same mutation is safe. | Sequence allocation and commit order may differ. |
-| AD-4 | Educators grade a reviewed version. Graded work is frozen to students (BR-4). | Preserve the link between content and grade. | Stale edits use the [BR-6 merge policy](06-sync-engine.md#conflict-policy). |
+| AD-4 | Educators grade a reviewed version. Graded work stays locked to students (BR-4). | Preserve the link between content and grade. | Only ungraded work can use the [BR-6 merge policy](06-sync-engine.md#conflict-policy). Changing an answer in admin review clears its grade unless explicitly regraded. |
 | AD-5 | Short-lived access tokens and rotating refresh tokens. | Authenticated API requests can resume after rotation. | A bearer header takes precedence over the access cookie. |
 | AD-6 | Compose runs migrations at boot and backs up PostgreSQL with a sidecar. | A campus can run the stack on a single host. | The Render and Vercel setup needs separate backup scheduling and receipt monitoring. |
-| AD-7 | Campus mode uses the same image with `CAMPUS_MODE=true`. | The local server accepts work during WAN outages. | One-way push to the paired cloud server. See G-3. |
+| AD-7 | Campus mode uses the same image with `CAMPUS_MODE=true`. | The local server accepts work during WAN outages. | [One-way push](06-sync-engine.md#campus-mode-cloud-push) orders each submission by revision. A campus receipt confirms local acceptance only. |
 
 ## Runtime request paths
 
@@ -131,6 +131,7 @@ asala_hub/
 | Read data | `lib/rehydrate.ts` pages through courses, full modules and visible submissions while protecting local edits. |
 | Write data | `lib/offline.ts` commits the snapshot and log together. `lib/sync.ts` sends due work and verifies receipts. |
 | Grades to students | The provider polls `GET /assignments/my-submissions/metadata` every 30 seconds while online and enabled. It requests changed submissions through `GET /assignments/my-submissions/batch`. |
+| Campus to cloud | The campus API stores a delivery record with each accepted submission, grade or admin decision. The relay waits for earlier revisions, then sends eligible work to `POST /sync/campus`. [Delivery checks](05-data-model.md#campus-decisions-and-failed-delivery) determine which rows can be acknowledged. |
 | Admin | `hooks/useAdminApi.ts` calls `/admin/*` online. The dashboard, directory and user details offer retries after failed reads. |
 
 ## Cross-cutting concerns

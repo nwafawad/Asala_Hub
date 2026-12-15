@@ -173,7 +173,7 @@ erDiagram
 | :--- | :--- |
 | One submission per student per assignment | `uq_submission_assignment_student` |
 | Grades are 0 to 100 | `GradePayload` / `GradeUpdate` validators (`ge=0, le=100`) |
-| Only educators can grade (BR-4) | `submission_service.grade_submission`, `require_role(educator)` on the grade route |
+| Direct grading requires the course owner (BR-4) | `submission_service.grade_submission` checks the educator and reviewed version. An admin can explicitly regrade during [conflict resolution](06-sync-engine.md#answer-lineage-deletion-and-grade-status). |
 | Graded submissions are immutable to students (BR-4) | `submission_service` marks `conflict` and rejects |
 | Educators can only modify their own courses | `get_valid_course_for_educator` and router helpers |
 | Server sequences are unique | PostgreSQL `nextval` per value and `uq_transactionlog_sequence`. Allocation may interleave across workers. |
@@ -224,6 +224,10 @@ Dexie version 10 in `frontend/src/lib/db.ts`. `AsalaHubDB` holds identities and 
 | `sequenceOrder` | `order_index` | both directions; sync accepts either name |
 | `titleAr`, `durationMinutes`, `videoUrl`/`audioUrl`, `videoOfflineText`, `quizSchema`, `assignmentSchema`, `dueDate` | snake_case equivalents | `sync_service` accepts both camelCase and snake_case keys |
 | `CachedSubmission.score` | `Submission.grade` | `normalize_payload` also maps legacy `score` → `grade`, `body` → `content`, `ver` → `version` |
+| `CachedModule.assessmentGeneration`, `CachedSubmission.assessmentGeneration` | `Module.assessment_generation` | Full module and submission reads expose the generation. A missing value means the original target, generation 0. |
+| `CachedSubmission.gradeStatus` | `Submission.grade_status` | Submission reads return `pending` without a grade and `graded` for a legacy score without a status. |
+| `CachedSubmission.serverSeqNum` | `Submission.answer_sequence` | On refresh, `rehydrate.ts` compares the receipt with the transaction behind the current answer. A reviewer replacement sets the server value to 0. |
+| `CachedSubmission.derivedFrom` | `derived_from` in the submission payload | Identifies the merged transaction behind a correction made before the device fetched the merge. |
 | `CachedCourse.code`, `educatorName`, `moduleCount` | not stored on server | derived in `mapCourseReadToCached` |
 
 ### Storage budgets

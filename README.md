@@ -3,7 +3,7 @@
 Asala Hub is an offline-first learning management system for Sudanese educational institutions disrupted by conflict. Students can revisit cached lessons, take quizzes and draft assignments in the Progressive Web App. Submitting offline queues work on that device. A matching server receipt confirms delivery. Educators can author and grade offline. Sync resumes when the app is open, connected and signed in online. Administrators manage accounts and review recent activity online.
 
 - **Requirements baseline:** SRS v3.0 (31 Jul 2026) by Nawaf Ahmed, African Leadership University.
-- **Status:** MVP complete (Sprints 1 to 3, Jul to Aug 2026). Next phase is pilot hardening; see the [roadmap and known gaps](docs/12-roadmap-and-known-gaps.md).
+- **Status** — Pilot hardening. The [backend review and re-audit](docs/backend-hardening.md) cover the fixes merged on 14–15 December 2026, verification results and remaining [pilot work](docs/12-roadmap-and-known-gaps.md).
 
 ## Documentation
 
@@ -13,7 +13,7 @@ Start with the [documentation index](docs/README.md). AI agents should also read
 
 - Guests see the bilingual [landing page](docs/03-frontend.md#public-landing-page) at `/`. Use `/#sign-in` to go directly to the login form.
 - Sign in online first and open the lessons you will need. A valid session can resume when you reload the same tab. A fresh tab without the session key requires your password. Offline sign-in lets you work locally. Sign in online to send queued work.
-- Students start in Courses and educators in Curriculum. Review the [assignment and grading flow](docs/03-frontend.md#assignments-and-grading) before testing offline delivery.
+- Students start in Courses and educators in Curriculum. A receipt confirms acceptance by the receiving server. A campus server forwards work to the cloud separately. See [assignments and grading](docs/03-frontend.md#assignments-and-grading).
 - Administrators use [the online console](docs/03-frontend.md#admin-console) at `/admin`. Conflict resolution and backup monitoring use the API.
 
 ## Contributor guides
@@ -83,7 +83,7 @@ docker compose exec backend python -m app.scripts.seed_admin
 | http://localhost:8000/docs | Swagger API docs |
 | http://localhost:8000/healthz | Readiness (DB + backup freshness) |
 
-The seed script creates one admin: `admin@asalahub.org` / `AdminPassword123!` (override with `ADMIN_EMAIL` / `ADMIN_PASSWORD`). Create educators and students from the admin console. **Change this password and all secrets before exposing the server.**
+The local seed script creates one admin with development defaults `admin@asalahub.org` / `AdminPassword123!`. It leaves an existing admin unchanged and stops if the address belongs to another role. Create educators and students from the admin console. For a public deployment, follow the [production provisioning instructions](docs/08-deployment.md#2-production-on-a-single-host).
 
 Stop with `docker compose down` (add `-v` to delete the database volume).
 
@@ -133,10 +133,10 @@ Routes have **no `/api/v1` prefix**.
 
 | Prefix | Purpose |
 | :--- | :--- |
-| `/auth/*` | register, login, refresh, logout, me, switch-role |
+| `/auth/*` | Register, login, refresh, logout and current account. The deprecated role switch returns 403. |
 | `/courses/*` | course CRUD |
 | `/courses/{id}/modules/*` | module CRUD and media upload |
-| `/courses/{id}/assignments/*`, `/assignments/*` | assignment CRUD, grading, SSE grade stream |
+| `/courses/{id}/assignments/*`, `/assignments/*` | Assignment CRUD, grading, metadata polls, changed submissions and an optional SSE stream |
 | `/sync` | Offline batch processing and a separately authenticated `/sync/campus` relay |
 | `/admin/*` | users, CSV import, audit trail, conflicts, health |
 | `/health`, `/healthz` | liveness, readiness |
@@ -150,15 +150,19 @@ Endpoint-level reference: [docs/07-api-reference.md](docs/07-api-reference.md).
 (cd frontend && npm test && npx tsc --noEmit --incremental false && npm run lint)
 ```
 
-See [the test inventory](docs/10-testing.md) for coverage and the current lint limitation. A successful lint run can skip TypeScript files (P-17).
+These quick checks can skip PostgreSQL tests. Follow [the full test setup](docs/10-testing.md#running-the-suites) for migrations, locking, campus delivery, restore and the frontend production build. A successful lint run can skip TypeScript files (P-17).
 
 ## Production, backups and campus mode
+
+Complete the [production settings checklist](docs/08-deployment.md#2-production-on-a-single-host) before startup. For an existing deployment, follow the [upgrade order](docs/08-deployment.md#upgrading-the-sync-engine).
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d --build
 ```
 
-Production uses the Next.js standalone image, `uvicorn --workers 4`, no published DB port, and named volumes. A backup sidecar runs `pg_dump` daily at 02:00 UTC; restore with `./scripts/restore.sh <backup.sql.gz>`. Campus (LAN) deployments use the same stack with `NEXT_PUBLIC_API_URL` and `ALLOWED_HOSTS` set to the server's IP. Read [docs/08-deployment.md](docs/08-deployment.md) and [docs/disaster-recovery.md](docs/disaster-recovery.md) before deploying, including the production checklist and the current campus-mode limitations.
+Production uses the Next.js standalone image, four Uvicorn workers, a private database port and named volumes. The backup sidecar runs `pg_dump` daily at 02:00 UTC. Follow the [staged restore procedure](docs/disaster-recovery.md#before-restoring-a-compose-backup) using the checkout that matches the backup.
+
+For [campus deployments](docs/08-deployment.md#campus-lan-server), configure exact HTTPS origins and pair the two servers. Upgrade the cloud receiver first, then the campus relay, then clients. Sync v4 and Dexie 10 preserve older queued work.
 
 ## SRS traceability summary
 
@@ -177,4 +181,5 @@ Full matrix with file references and evidence: [docs/11-requirements-traceabilit
 
 ## Project history
 
-Sprint-by-sprint progress (July to August 2026) is recorded in [sprint_progress_report.md](sprint_progress_report.md).
+- [Sprints 1–3](sprint_progress_report.md) cover the July–August 2026 MVP.
+- [Backend hardening and re-audit](docs/backend-hardening.md) cover PRs #14–31, the regression results and the December 2026 rollout checklist.

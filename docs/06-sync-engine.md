@@ -60,9 +60,21 @@ sequenceDiagram
 
 ## Wire contract (`backend/app/schemas/sync.py`)
 
-For a **v3 or v4 student answer**, send version 0 only when creating a new submission. If another device created it first, even version 1 on the server requires review. An edit uses its positive reviewed version and waits for its parent submission if missing. When a receipt advances exactly one revision, the client can use that revision for the next edit. A larger jump indicates a possible merge. `frontend/src/lib/offline.ts` retains the receipt revision on the outer record but takes the reviewed base from the encrypted snapshot. A quick offline edit therefore goes through conflict handling again until a poll retrieves the merged answer. When a student corrects a failed v1 or v2 first attempt with no confirmation or conflict history, the new submission uses version 0. Retrying the original transaction keeps its original payload and ID. If a legacy edit has lost its receipt, version 0 can prompt conflict review.
+Three fields answer different questions when a device reconnects.
+
+| Field | Meaning | Example |
+| --- | --- | --- |
+| `schema_version` | Which wire format is this transaction using? | The current format is 4. The client still sends ordinary generation-zero answers as v3. |
+| `payload.assessment_generation` | Which task did the student answer? | Retiring the original assessment advances generation 0 to 1. A new graded quiz under that module ID uses 1. |
+| `payload.version` | Which submission revision did the author review? | In v3 and v4, 0 creates a first answer. A positive value identifies the reviewed revision for an edit. |
+
+If another device created an answer first, even revision 1 requires review. A receipt that advances exactly one revision can supply the next edit's base. A larger jump indicates a possible merge. `frontend/src/lib/offline.ts` keeps the acknowledged revision on the outer record and the reviewed base in the encrypted snapshot. A [rapid correction](#answer-lineage-deletion-and-grade-status) can then identify the contributing transaction.
+
+When a student corrects a failed v1 or v2 first attempt without confirmation or conflict history, the new submission uses version 0. If a legacy edit lost its receipt, version 0 can prompt review. Retrying an unchanged transaction always keeps its original ID and payload.
 
 The matching client types live in `frontend/src/types/api.ts`. Send JSON to `POST /sync` with a bearer token. `actor_id` must match the authenticated user when present. Legacy clients can omit it. The envelope permits up to 50 transactions. The server accepts versions 1 through 4. Omitted versions default to 1. `normalize_payload` maps legacy `score`, `body` and `ver`, strips a v1 `assign-` prefix and fills a missing v1 or v2 answer version with 1. Browser v1 and v2 queued creates at version 1 require conflict review if a submission exists. Existing bare v2 API edits with an explicit version and no attachments retain their prior meaning. See [the API reference](07-api-reference.md#sync-routerssyncpy). Update the receiving server before upgrading clients.
+
+This example shows a first answer to a replacement task. The full module read returned `assessment_generation: 1`.
 
 ```json
 {
@@ -73,16 +85,19 @@ The matching client types live in `frontend/src/types/api.ts`. Send JSON to `POS
     "entity_id": "98637972-cebd-8ea7-8854-09a35ddd68e5",
     "action": "CREATE_SUBMISSION",
     "client_timestamp": "2026-12-14T08:00:00Z",
-    "schema_version": 3,
+    "schema_version": 4,
     "payload": {
       "assignment_id": "2a70e655-5565-4fed-9ea5-a3543386affc",
+      "assessment_generation": 1,
       "version": 0,
-      "content": "My essay",
+      "content": "42",
       "attachments": []
     }
   }]
 }
 ```
+
+The response below shows the receipt fields the client checks. The server assigns the sequence, shown here as 81. Replaying the same transaction returns the same receipt.
 
 ```json
 {
@@ -109,7 +124,7 @@ A student may attach up to 20 files totalling 10 MiB before encoding. Each entry
 1. Check the actor is active. Process courses before modules and assignments, then other entities. Sort by entity ID within a priority and preserve the input order for the same target.
 2. On PostgreSQL, acquire transaction-scoped advisory locks in key order for the transaction IDs. Look up durable receipts. Replay requires the same actor, entity, action and normalized payload. Reuse with different data fails.
 3. Fetch individual `nextval` values using `generate_series`. The unique constraint protects stored sequences. Gaps are normal. Allocation order can differ from commit order, so this number alone is unsafe as a delta cursor.
-4. Use a savepoint per item. The shared submission service in `backend/app/services/submission_service.py` checks ownership, locks the current submission using `FOR UPDATE` and re-reads its fields. For an absent row PostgreSQL serializes first writes to the same student and assignment pair with an advisory lock, then checks for the row again. A missing parent or grade target is retryable and writes no receipt.
+4. Use a savepoint per item. The shared submission service in `backend/app/services/submission_service.py` checks ownership, locks the current submission using `FOR UPDATE` and re-reads its fields. For an absent row PostgreSQL serializes first writes to the same student and assignment pair with an advisory lock, then checks for the row again. An out-of-order parent or grade target can be retried. A recorded curriculum deletion returns a permanent `deleted_parent` rejection.
 5. Commit even when all results are conflicts. Only return receipts after commit. A lost response can be retried with the same ID.
 
 ## Entity coverage
@@ -118,7 +133,7 @@ A student may attach up to 20 files totalling 10 MiB before encoding. Each entry
 | --- | --- |
 | `course` | Owning educator or admin. Creates or updates the course. |
 | `module`, `assignment` | Course owner or admin. Assignment modules and graded quizzes have a matching `Assignment` row with the same UUID. Migration `i7d38e90123a` backfills existing rows. |
-| `submission` | Student owns the submission. New client IDs derive from the student UUID and assignment UUID. The server also enforces one row per pair. Existing server IDs are retained. |
+| `submission` | New client IDs derive from the student UUID and assignment UUID, with the generation appended to the assignment UUID for replacement tasks. Existing IDs are retained. The server enforces one row per student and assignment. |
 | `submission` with `GRADE_ASSIGNMENT` | Owning educator. Supply `grade` from 0 through 100, reviewed `version`, optional `feedback` and optional `grade_status` (`graded` by default, or `needs_revision`). `normalize_payload` maps the client's `gradeStatus`. A null or `pending` status means `graded`. |
 | `submission` with `DELETE` | Student owner. Every delete must carry the reviewed `version`. A different revision returns `stale_delete`. A delete never applies to graded or conflicted work. An accepted delete advances the revision. |
 | `module_progress`, legacy `module` completion, `quiz_attempt` | Student activity is recorded in the transaction log. |
@@ -148,7 +163,12 @@ Migration `q71d83c01234` adds `submission.answer_sequence` and `submission.grade
 
 ## Campus mode cloud push
 
-`backend/app/services/campus_sync_service.py` forwards locally accepted records in sequence order, one consecutive actor group per batch. On campus `server_received_at` is the local receipt and `synced_at` stays null until the cloud confirms each record. The relay sends the original actor, transaction ID, action, payload, schema and timestamps to `POST /sync/campus`. Cloud authentication requires the paired secret and an active non-admin actor. Provision matching user UUIDs at both sites. See [deployment](08-deployment.md). A reviewed decision travels alone using a paired-only event under the affected student. The receiver also verifies the active reviewer and prior state. Missing or retryable results delay that actor and target for at least two more relay cycles. Permanent rejections require [operator reconciliation](05-data-model.md#campus-decisions-and-failed-delivery). Cloud-to-campus pull remains open.
+On campus, `server_received_at` records local acceptance. The log's `synced_at` stays null until the cloud confirms delivery. [Pair both sites](08-deployment.md#campus-lan-server) with a shared service secret and matching user UUIDs. Forwarding is one-way.
+
+1. **Select eligible changes.** `backend/app/services/campus_sync_service.py` waits for earlier unsent revisions of the same answer across students, reviewers and graders. It compares `applied_version` when both rows have revisions, using `server_sequence` for ties or missing revisions. Sequence allocation can precede the submission lock.
+2. **Send one actor's work.** Among eligible rows the relay selects in sequence order and stops the batch at a change of actor or repeated target. A `campus_resolution` travels alone under the student ID. The receiver checks the active reviewer and prior state.
+3. **Verify the receipt.** For campus submission writes and grades, the receiver compares the `reviewed_answer` digest under lock. The relay checks the matching transaction, revision, digest and applicable attachment hashes. A direct REST grade has a delivery record in the same commit as the grade.
+4. **Handle incomplete delivery.** A missing receipt or retryable rejection schedules another attempt. A conflicting receipt or permanent rejection needs [operator reconciliation](05-data-model.md#campus-decisions-and-failed-delivery). A failed grade cannot hold back its prerequisite decision.
 
 ## Extending the protocol
 

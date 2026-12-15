@@ -2,9 +2,11 @@
 
 ## Test results as of 15 December 2026
 
+The [main regression run](https://github.com/nwafawad/Asala_Hub/actions/runs/49427135872) covered application revision `4410c9b`. The [backend review record](backend-hardening.md#verification-at-merge) lists the separate diagnostic runs, including all 24 re-audit cases and the archived conflict protocol exception.
+
 | Suite | Command | Result |
 | :--- | :--- | :--- |
-| Backend | `PYTHONPATH=. pytest -q` from `backend/` | 179 passed including migrated PostgreSQL cases and one isolated restore rehearsal. |
+| Backend | `python -m pytest -q -rs` from `backend/` with the full environment below | 179 passed including migrated PostgreSQL cases and one isolated restore rehearsal. |
 | Frontend | `npm test` from `frontend/` | 77 passed using Vitest and fake IndexedDB. |
 | TypeScript | `npx tsc --noEmit --incremental false` | Passed. |
 | Lint | `npm run lint` | Passed. Next.js warns that `next lint` is deprecated. |
@@ -14,15 +16,22 @@
 
 ## Running the suites
 
-Use a virtual environment. `backend/requirements.txt` constrains SQLModel, SQLAlchemy and FastAPI to compatible versions.
+Use a Python 3.11 virtual environment and Node 22 to match CI. The backend's quick run can skip migration and locking tests. Check the skip summary before comparing totals.
 
 ```bash
 cd backend
 pip install -r requirements.txt
-PYTHONPATH=. pytest -q
+PYTHONPATH=.:tests python -m pytest -q -rs
+```
 
-# Optional. Choose a disposable PostgreSQL 16 database with permission to create schemas.
-ASALA_TEST_POSTGRES_URL=postgresql://localhost/asala_test PYTHONPATH=. pytest -q
+For the full backend run, stay in `backend/`. Use a disposable PostgreSQL 16 database with permission to create schemas. The example assumes an existing local test database named `asala_test`. Run as a non-root user with `initdb`, `pg_ctl`, `psql`, `pg_dump`, Bash and gzip on `PATH` for the restore rehearsal.
+
+```bash
+export ASALA_TEST_POSTGRES_URL=postgresql://localhost/asala_test
+export DATABASE_URL="$ASALA_TEST_POSTGRES_URL"
+export CAMPUS_MODE=false
+export PYTHONPATH=.:tests
+python -m pytest -q -rs
 ```
 
 ```bash
@@ -144,7 +153,12 @@ The constrained cold load is still slow. Deferring the Arabic font on English pa
 
 ## Pilot smoke test
 
-Use synthetic accounts on a disposable deployment. Author a course and assignment offline, reconnect and confirm both appear on another device. Queue student A’s answer with an attachment. Switch to B before upload and verify B cannot see or send A’s answer. Submit a different answer as B. Return to A, drop one successful HTTP response and let the retry complete. Confirm one submission per student, identical file hashes, one durable receipt per mutation and the correct grade and feedback after the next poll. Repeat through a paired campus node.
+Use synthetic accounts on a disposable deployment. For a paired rehearsal, provision matching student, educator and reviewer IDs at both sites. Keep a record of the transaction IDs and revisions.
+
+1. Author an assignment offline. Correct a rejected first save and reconnect. Verify one matching assignment and module appear on the other device. Retire a separate unused assessment and reuse the module for a new graded quiz. An old queued essay must return `stale_assessment`.
+2. Queue student A's answer with an attachment. Switch to B before upload. Confirm B cannot see or send A's work. Submit a different answer as B. Return to A, lose one successful reply and let the client retry. Verify one submission per student, matching file hashes and one receipt per accepted mutation.
+3. Create two competing answers for the same student. Resolve the conflict through the [admin API](07-api-reference.md#admin-routersadminpy) using the reviewed transaction ID. Grade the chosen answer with **Needs Revision**. Verify the next poll preserves the verdict and feedback, keeps the graded answer locked and never assigns a replaced answer's receipt to the new work.
+4. Repeat through a campus node. Interrupt cloud delivery before the decision, then restore connectivity. Exercise both sync and REST grading with separate test submissions. Confirm the queue drains and both sites agree on text, ordered attachment hashes, revision, grade, status and feedback. Server sequences are local to each site.
 
 ## Gaps in coverage (what to add next)
 
