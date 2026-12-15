@@ -214,8 +214,8 @@ Detailed in [09-security.md](09-security.md). Short version:
 1. `login()` derives an AES-GCM key from the password with PBKDF2 (310,000 iterations, salt includes the email). `lib/tabSession.ts` seals the key material under a random key in `sessionStorage`. A same-tab reload can restore an unexpired session with the matching key. Without that key, a fresh sign-in is required. A reload preserves an existing screen lock.
 2. Online login checks the returned profile and records the access token, refresh token and password verifier encrypted under that key. `api.ts` fires `asala:tokens-rotated` after a refresh so the stored tokens stay current. Remembering the email is opt-in.
 3. Offline login verifies the password against the cached account. A matching unexpired encrypted session allows automatic sync on reconnect. Without one, the header offers **Sign in to sync** when online. `frontend/src/components/auth/SyncSignIn.tsx` accepts the account password without leaving the workspace. Closing it leaves the queue intact.
-4. `lib/api.ts` rotates a token once for concurrent 401 responses. A session change invalidates outstanding refreshes.
-5. `ReAuthModal` lets the user unlock with a 4-digit PIN or the password after idle timeout.
+4. `lib/api.ts` rotates a token once for concurrent 401 responses. A session change invalidates outstanding refreshes. If the refresh is rejected because another tab rotated first, `AuthContext` adopts the newer stored session instead of locking.
+5. `ReAuthModal` lets the user unlock with a 4-digit PIN or the password after idle timeout. A password unlock in a local-only session also attempts sync sign-in with the key it already derived.
 
 `auth/LoginForm.tsx` uses browser autocomplete and labelled checkboxes. Remembering the email is opt-in. The consent box is still checked by default (P-15). `ui/Toast.tsx` announces errors as alerts and other messages as status updates.
 

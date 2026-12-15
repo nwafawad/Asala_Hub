@@ -59,7 +59,10 @@ flowchart TD
     Send -->|401| Refresh{"Refresh outcome"}
     Refresh -->|New tokens| Replay["Replay request once"]
     Refresh -->|Network failure| Retry
-    Refresh -->|Missing token or refresh 401| Lock["Lock screen and retain work locally"]
+    Refresh -->|Missing token or refresh 401| Newer{"Another tab saved a newer session?"}
+    Newer -->|Yes| Adopt["Adopt it and retry when due"]
+    Adopt --> Due
+    Newer -->|No| Lock["Lock screen and retain work locally"]
     Lock -->|After local unlock| Auth
     Send -->|Timeout| Retry
     Send -->|Batch results| Check["Verify each receipt"]
@@ -69,9 +72,9 @@ flowchart TD
     Check -->|Permanent rejection| Review["Keep failed item for review"]
 ```
 
-`frontend/src/lib/api.ts` shares a single rotation across concurrent 401 responses for the current session. A changed account invalidates the pending rotation. A timeout during refresh leaves work pending. A 403 follows the permission error path and does not start token rotation.
+`frontend/src/lib/api.ts` shares a single rotation across concurrent 401 responses for the current session. A changed account invalidates the pending rotation. Tabs share the stored session, so another tab can rotate the refresh token first. Before locking, `AuthContext` adopts a newer session that tab saved for the same account. When it locks, it records the local-only session only if the stored session is still the rejected one. A timeout during refresh leaves work pending. A 403 follows the permission error path and does not start token rotation.
 
-On expiry, a PIN restores local access. Unlocking with the account password while online also attempts server sign-in. The user can retry from the header or **Sync Now**. [Sign-in checks](09-security.md#offline-login) protect the open queue. A successful login enables the scheduler, while only a verified receipt confirms delivery.
+On expiry, a PIN restores local access. Unlocking with the account password while online also attempts server sign-in, reusing the key the unlock derived. If the server accepts a password that cannot open the local work, the client reports a changed password, revokes the issued session and keeps the work queued ([G-15](12-roadmap-and-known-gaps.md#sync-and-data-integrity-g)). The user can retry from the header or **Sync Now**. [Sign-in checks](09-security.md#offline-login) protect the open queue. A successful login enables the scheduler, while only a verified receipt confirms delivery.
 
 ## Client sync state machine
 
