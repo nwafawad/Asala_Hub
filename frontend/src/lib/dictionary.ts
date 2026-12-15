@@ -89,6 +89,7 @@ export const dictionary = {
       importExpired: 'The recovery window has closed. Check the directory and reset only missing passwords.',
       importInvalid: 'Check the CSV format and try again.',
       importComplete: 'Import complete',
+      importPasswordReplaced: 'Password changed · excluded from CSV',
     },
     nav: {
       dashboard: 'Dashboard',
@@ -409,6 +410,7 @@ export const dictionary = {
       importExpired: 'انتهت مهلة الاستعادة. راجع دليل الحسابات وأعد تعيين كلمات المرور المفقودة فقط.',
       importInvalid: 'تحقق من تنسيق ملف CSV ثم أعد المحاولة.',
       importComplete: 'اكتمل الاستيراد',
+      importPasswordReplaced: 'تغيّرت كلمة المرور · لن تظهر في ملف CSV',
     },
     nav: {
       dashboard: 'اللوحة الرئيسية',

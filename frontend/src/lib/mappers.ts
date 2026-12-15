@@ -63,6 +63,7 @@ export function mapModuleReadToCached(dto: ModuleReadDTO): CachedModule {
   return {
     id: dto.id,
     courseId: dto.course_id,
+    assessmentGeneration: dto.assessment_generation ?? 0,
     assignmentId: dto.content_type === 'assignment' || quizSchema?.isGradedAssignment ? dto.id : undefined,
     quizSchema,
     assignmentSchema: camelize(dto.assignment_schema ?? undefined) as CachedModule['assignmentSchema'],
@@ -93,6 +94,7 @@ export function mapSubmissionReadToCached(
   return {
     id: dto.id,
     assignmentId: dto.assignment_id,
+    assessmentGeneration: dto.assessment_generation ?? 0,
     assignmentTitle: dto.assignment_title ?? assignmentTitle,
     studentName: dto.student_name ?? studentName,
     feedback: dto.feedback ?? undefined,
@@ -102,7 +104,9 @@ export function mapSubmissionReadToCached(
     submittedAt: dto.submitted_at,
     syncStatus: dto.sync_status === 'conflict' ? 'failed' : (dto.sync_status as 'synced' | 'pending' | 'failed'),
     score: dto.grade ?? undefined,
-    gradeStatus: dto.grade !== null && dto.grade !== undefined ? 'graded' : 'pending',
+    // An older server sends no status. A score then means 'graded'.
+    gradeStatus: dto.grade === null || dto.grade === undefined ? 'pending'
+      : dto.grade_status === 'needs_revision' ? 'needs_revision' : 'graded',
     version: dto.version,
   };
 }

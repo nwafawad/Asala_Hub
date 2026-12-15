@@ -32,6 +32,12 @@ def seed_admin_and_users():
     with Session(engine) as session:
         logger.info(f"Checking for existing Admin user ({admin_email})...")
         admin = session.exec(select(User).where(User.email == admin_email)).first()
+        if admin and admin.role != UserRole.admin:
+            # Never promote an existing learner or educator account.
+            raise RuntimeError(
+                "ADMIN_EMAIL belongs to an existing non-admin account. "
+                "Set ADMIN_EMAIL to a distinct administrator address."
+            )
         if not admin:
             admin = User(
                 full_name="System Administrator",

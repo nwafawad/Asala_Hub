@@ -103,6 +103,8 @@ def save_module(session: Session, module: Module, changes: ModuleCreate | Module
     if not graded and assignment:
         _require_no_work(session, assignment)
         session.delete(assignment)
+        # Retire this target even when no offline answer has arrived yet.
+        module.assessment_generation += 1
     for name, value in fields.items():
         setattr(module, name, value)
     if kind != ContentType.quiz:
@@ -115,6 +117,10 @@ def save_module(session: Session, module: Module, changes: ModuleCreate | Module
                 module.content = module.assignment_schema["instructions"]
             elif "content" in fields:
                 module.assignment_schema = {**module.assignment_schema, "instructions": module.content}
+        if kind == ContentType.quiz:
+            # Keep the stored flag in step with the linked row, whatever the patch omitted.
+            marked = {k: v for k, v in (module.quiz_schema or {}).items() if k != "isGradedAssignment"}
+            module.quiz_schema = {**marked, "is_graded_assignment": True}
         if not assignment:
             assignment = Assignment(id=module.id, course_id=module.course_id)
         assignment.title = module.title
@@ -158,7 +164,7 @@ def remove_item(session: Session, item: Module | Assignment) -> None:
 
 
 def sync_module(session: Session, module: Module | None, item_id: UUID, course_id: UUID,
-                entity: str, data: dict) -> None:
+                entity: str, data: dict, *, legacy: bool = False) -> None:
     """Adapt legacy field names without altering the durable sync payload."""
     fields = dict(data)
     if "type" in fields:
@@ -177,4 +183,13 @@ def sync_module(session: Session, module: Module | None, item_id: UUID, course_i
         module = Module(id=item_id, course_id=course_id)
         save_module(session, module, ModuleCreate.model_validate(fields))
     else:
+        schema = fields.get("assignment_schema", fields.get("assignmentSchema"))
+        if (legacy and entity == "assignment" and isinstance(schema, dict)
+                and "instructions" in schema and "content" in fields and not any(
+                k in schema for k in ("instructionsAr", "instructions_ar")) and all(
+                any(k in fields for k in names) for names in (
+                    ("course_id", "courseId"), ("title",), ("order_index", "orderIndex")))):
+            # Older clients resend the whole assignment and leave a deleted translation out.
+            fields["assignment_schema"] = {**schema, "instructions_ar": None}
+            fields.pop("assignmentSchema", None)
         save_module(session, module, ModuleUpdate.model_validate(fields))

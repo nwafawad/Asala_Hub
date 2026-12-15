@@ -44,6 +44,7 @@ class Module(TimestampModel, table=True):
     )
     content: str
     order_index: int
+    assessment_generation: int = Field(default=0, nullable=False)
     duration_minutes: Optional[int] = Field(default=None, nullable=True)
     points: Optional[int] = Field(default=None, nullable=True)
     due_date: Optional[datetime] = Field(default=None, nullable=True)

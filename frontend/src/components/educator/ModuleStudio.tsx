@@ -479,7 +479,8 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
                   <input
                     type="text"
                     value={title}
-                    onChange={e => setTitle(e.target.value)}
+                    maxLength={200}
+                    onChange={e => setTitle(e.target.value.slice(0, 200))}
                     placeholder="e.g. Introduction to Renewable Energy"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30"
                     required
@@ -493,7 +494,8 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
                     type="text"
                     dir="rtl"
                     value={titleAr}
-                    onChange={e => setTitleAr(e.target.value)}
+                    maxLength={200}
+                    onChange={e => setTitleAr(e.target.value.slice(0, 200))}
                     placeholder="مثال: مقدمة في الطاقة المتجددة"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-arabic"
                   />

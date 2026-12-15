@@ -141,8 +141,13 @@ def test_migration_refuses_duplicates_and_preserves_existing_work(pg):
         session.flush()
         session.add(Course(id=course, educator_id=educator, title="Course", description=""))
         session.flush()
-        session.add(Module(id=mid, course_id=course, title="Existing", content="Instructions",
-                           content_type="assignment", order_index=1))
+        # Use the historical table, before assessment_generation existed.
+        old_modules = sa.Table("module", sa.MetaData(), autoload_with=pg)
+        now = get_naive_utc_now()
+        session.execute(old_modules.insert().values(
+            id=mid, course_id=course, title="Existing", content="Instructions",
+            content_type="assignment", order_index=1, created_at=now, updated_at=now,
+        ))
         session.commit()
     logs = sa.Table("transactionlog", sa.MetaData(), autoload_with=pg)
     now = get_naive_utc_now()
@@ -159,6 +164,7 @@ def test_migration_refuses_duplicates_and_preserves_existing_work(pg):
         conn.execute(logs.update().where(logs.c.id == second).values(server_sequence=901))
     migrate("head")
     with Session(pg) as session:
+        assert session.get(Module, mid).assessment_generation == 0
         mirror = session.get(Assignment, mid)
         assert (mirror.course_id, mirror.title, mirror.due_date) == (course, "Existing", None)
         assert session.get(TransactionLog, first).server_sequence == 900

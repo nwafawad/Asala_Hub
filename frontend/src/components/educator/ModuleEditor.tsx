@@ -271,7 +271,8 @@ export const ModuleEditor: React.FC<ModuleEditorProps> = ({
               <input
                 type="text"
                 value={title}
-                onChange={e => setTitle(e.target.value)}
+                maxLength={200}
+                onChange={e => setTitle(e.target.value.slice(0, 200))}
                 placeholder="e.g. Introduction to Binary Search Trees"
                 required
                 className="px-3.5 py-2 rounded-xl bg-background border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/50 text-foreground"
@@ -284,7 +285,8 @@ export const ModuleEditor: React.FC<ModuleEditorProps> = ({
               <input
                 type="text"
                 value={titleAr}
-                onChange={e => setTitleAr(e.target.value)}
+                maxLength={200}
+                onChange={e => setTitleAr(e.target.value.slice(0, 200))}
                 placeholder="مقدمة في أشجار البحث الثنائية"
                 dir="rtl"
                 className="px-3.5 py-2 rounded-xl bg-background border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/50 text-foreground"

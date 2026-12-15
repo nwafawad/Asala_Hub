@@ -64,6 +64,7 @@ export interface AdminUserCreateResponse {
 }
 
 export interface BulkUserCreatedItem {
+  credential_invalidated?: boolean;
   id: string;
   full_name: string;
   email: string;

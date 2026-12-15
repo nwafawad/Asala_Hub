@@ -9,10 +9,11 @@ import uuid
 
 from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, col, update
+from sqlmodel import Session, col, select, update
 
 from app.core.exceptions import DomainException, ResourceConflictError
-from app.models.audit import ImportReceipt
+from app.models.audit import AdminActionType, AdminAuditEvent, ImportReceipt
+from app.models.user import User
 from app.models.base import get_naive_utc_now
 from app.schemas.admin import BulkUserImportResponse
 
@@ -56,10 +57,45 @@ def claim_receipt(
             clear = _cipher(key).decrypt(original.encrypted_result, ttl=int(RECOVERY_WINDOW.total_seconds()))
         except InvalidToken:
             raise DomainException("Result expired. Review the directory and reset missing credentials.", 410) from None
-        result = BulkUserImportResponse.model_validate_json(clear)
+        result = _redact_obsolete(session, BulkUserImportResponse.model_validate_json(clear))
         session.commit()
         return original, result
     return receipt, None
+
+
+def _redact_obsolete(
+    session: Session, result: BulkUserImportResponse,
+) -> BulkUserImportResponse:
+    """Withhold temporary passwords that a reset or password change has replaced.
+
+    Only the replayed response changes. The stored account state, including any
+    reset, is never modified, and credentials are never logged.
+    """
+    ids = [item.id for item in result.created_users]
+    obsolete: set[uuid.UUID] = set()
+    for offset in range(0, len(ids), 500):
+        chunk = ids[offset:offset + 500]
+        # These user IDs were created by this import. Any reset supersedes it.
+        obsolete.update(session.exec(select(col(AdminAuditEvent.target_user_id)).where(
+            col(AdminAuditEvent.target_user_id).in_(chunk),
+            AdminAuditEvent.action_type == AdminActionType.password_reset,
+        )).all())
+        # The user changed it, or the account no longer exists.
+        still_temporary = set(session.exec(select(User.id).where(
+            col(User.id).in_(chunk), col(User.must_change_password).is_(True),
+        )).all())
+        obsolete.update(uid for uid in chunk if uid not in still_temporary)
+    if not obsolete:
+        return result
+    for item in result.created_users:
+        if item.id in obsolete:
+            item.temporary_password = ""
+            item.credential_invalidated = True
+    result.message += (
+        f" {len(obsolete)} temporary password(s) were replaced after this import and are withheld."
+        " Reset those accounts again if the user cannot sign in."
+    )
+    return result
 
 
 def seal_result(receipt: ImportReceipt, result: BulkUserImportResponse, key: str | None) -> None:

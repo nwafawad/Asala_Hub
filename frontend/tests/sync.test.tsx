@@ -405,3 +405,20 @@ it('keeps the receipt when the server merges text in the acknowledged revision',
   await rehydrateStorage(true);
   expect((await readSubmissions())[0]).toMatchObject({ content: row.content, serverSeqNum: 18 });
 });
+
+it('reissues a permanently invalid create once and supersedes it after confirmation', async () => {
+  const initial: TransactionLogItem = { ...item(), entityType: 'assignment', action: 'CREATE_ASSIGNMENT' };
+  await enqueue(db, initial);
+  post.mockResolvedValueOnce({ data: { results: [{
+    transaction_id: initial.offlineId, status: 'rejected', code: 'invalid', retryable: false,
+  }] } });
+  await syncPage(db);
+  const edit: TransactionLogItem = { ...item(), action: 'UPDATE_ASSIGNMENT', entityType: 'assignment',
+    entityId: initial.entityId };
+  await enqueue(db, edit);
+  await enqueue(db, { ...edit, offlineId: crypto.randomUUID() });
+  const logs = await db.transactionLogs.toArray();
+  expect(logs.map(r => r.action)).toEqual(['CREATE_ASSIGNMENT', 'CREATE_ASSIGNMENT', 'UPDATE_ASSIGNMENT']);
+  await syncPage(db);
+  expect((await db.transactionLogs.toArray()).map(r => r.status)).toEqual(['superseded', 'synced', 'synced']);
+});

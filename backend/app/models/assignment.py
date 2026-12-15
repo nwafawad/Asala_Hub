@@ -68,6 +68,12 @@ class Submission(TimestampModel, SoftDeleteMixin, table=True):
     grade: Optional[float] = Field(default=None, nullable=True)
     attachments: Optional[list[dict]] = Field(default=None, sa_column=Column(JSON))
     feedback: Optional[str] = None
+    # 'graded' or 'needs_revision' while a grade exists, otherwise null. Null on a
+    # scored row means a legacy 'graded'. Scored work stays locked either way (BR-4).
+    grade_status: Optional[str] = Field(default=None, nullable=True)
+    # Server sequence of the transaction that produced the current answer. Grades
+    # do not change it. Null: unknown (legacy row). 0: a reviewer chose the answer.
+    answer_sequence: Optional[int] = Field(default=None, sa_column=Column(sa.BigInteger, nullable=True))
     merge_transaction_id: Optional[uuid.UUID] = None
     conflict_transaction_id: Optional[uuid.UUID] = None
     conflict_payload: Optional[dict] = Field(default=None, sa_column=Column(JSON))

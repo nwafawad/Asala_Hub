@@ -84,22 +84,22 @@ Migration `m2c83de5678f` records deleted curriculum IDs in `curriculumdeletion`,
 | GET | `/courses/{course_id}/assignments/{assignment_id}` | any | | `AssignmentRead` |
 | PUT | `/courses/{course_id}/assignments/{assignment_id}` | edu-owner | `AssignmentUpdate` | `AssignmentRead` |
 | DELETE | `/courses/{course_id}/assignments/{assignment_id}` | edu-owner | | 204 for an unused assignment and its mirror. 409 if a submission exists. |
-| PUT | `/assignments/{assignment_id}/submissions/{submission_id}/grade` | edu-owner | `{grade, version=1, feedback?}` | Persists grade and feedback and advances the submission version. HTTP 409 if the reviewed version changed or a conflict is open. |
-| GET | `/assignments/my-submissions` | student or educator | `skip=0` | Up to 50 submissions belonging to the student or the educator’s courses |
+| PUT | `/assignments/{assignment_id}/submissions/{submission_id}/grade` | edu-owner | `{grade, version=1, feedback?, grade_status="graded"\|"needs_revision"}` | Persists grade, status and feedback and advances the submission version. HTTP 409 if the reviewed version changed or a conflict is open. |
+| GET | `/assignments/my-submissions` | student or educator | `skip=0` | Up to 50 submissions belonging to the student or the educator’s courses, each with `grade_status` (`pending`, `graded` or `needs_revision`) and `answer_sequence` |
 | GET | `/assignments/my-submissions/metadata` | student or educator | `skip=0` | Up to 200 visible rows with `id`, `version`, `updated_at`, `sync_status`, `student_name` and `assignment_title` |
 | GET | `/assignments/my-submissions/batch` | student or educator | Repeat the `ids` query parameter with 1 to 10 UUIDs | Visible `SubmissionRead[]` for the requested IDs |
 | GET | `/assignments/my-submissions-stream` | any | | `text/event-stream`: `grade_update` events with `[{id, grade, updated_at}]` and `heartbeat` every 15 s |
 
 Create submissions through `POST /sync`. The initial list, metadata and batch endpoints all order by submission ID and exclude deleted submissions and courses. Each batch checks visibility again and omits missing or inaccessible IDs. See `backend/app/crud/submission_reads.py`.
 
-`SubmissionRead` includes `id`, `assignment_id`, `student_id`, `content`, `submitted_at`, `sync_status`, `grade`, `feedback`, `attachments`, `student_name`, `assignment_title`, `version`, `is_deleted`, `created_at` and `updated_at`.
+`SubmissionRead` includes `id`, `assignment_id`, `assessment_generation`, `student_id`, `grade_status`, `answer_sequence`, `content`, `submitted_at`, `sync_status`, `grade`, `feedback`, `attachments`, `student_name`, `assignment_title`, `version`, `is_deleted`, `created_at` and `updated_at`.
 
 ## Sync (`routers/sync.py`)
 
 | Method | Path | Who | Body | Response |
 | :--- | :--- | :--- | :--- | :--- |
 | POST | `/sync` | active account | `actor_id` and up to 50 transactions, optionally gzip | `SyncBatchResponse` with individual receipts or rejection codes |
-| POST | `/sync/campus` | paired campus secret | Required `actor_id` and transactions for one active student or educator | Same per-item receipts. Disabled on campus receivers and when the secret is unset. |
+| POST | `/sync/campus` | paired campus secret | Required `actor_id` and transactions for one active student or educator | Campus submission receipts echo the verified `reviewed_answer` digest. A grade without proof requires manual review. Disabled on campus receivers and when the secret is unset. |
 
 See the [sync contract and examples](06-sync-engine.md#wire-contract-backendappschemassyncpy).
 
@@ -115,7 +115,7 @@ Each new mutation must match its entity. An unrelated action returns `unsupporte
 | `quiz_attempt` | `SUBMIT_ASSIGNMENT` |
 | `cohort_enrollment` | `UPDATE_ROSTER` |
 
-Use v3 with version 0 for new answers. On an existing submission, legacy v1 creates and version-1 browser v2 creates with an attachment list (including an empty list) require review. A v2 create missing its version also requires review. The older bare v2 API shape with an explicit version and no attachment list retains edit semantics. Never use that shape to submit an independent draft.
+Use version 0 for new answers. A module with a nonzero `assessment_generation` requires the same value in a v4 answer. The original target uses generation zero and still accepts v3. On an existing submission, legacy v1 creates and version-1 browser v2 creates with an attachment list (including an empty list) require review. A v2 create missing its version also requires review. The older bare v2 API shape with an explicit version and no attachment list retains edit semantics. Never use that shape to submit an independent draft.
 
 If the server merges an answer, `backend/app/services/submission_service.py` remembers the contributing receipt. An immediate edit that claims the merged revision and drops server-added lines returns `version_conflict`. This preserves both candidates even for clients that have not refreshed. PostgreSQL batches reserve parent rows by UUID before child writes, with courses first, then modules and assignments. REST authoring takes the same course lock before changing a child.
 
@@ -126,11 +126,11 @@ All require role `admin` unless noted.
 | Method | Path | Body / query | Response |
 | :--- | :--- | :--- | :--- |
 | GET | `/admin/conflicts` | `skip`, `limit` | Unresolved conflicts with student, assignment, `conflict_transaction_id` and stored `conflict_payload` |
-| POST | `/admin/conflicts/{submission_id}/resolve` | `{conflict_transaction_id, strategy: keep_server\|accept_client\|manual_merge, content?, grade?, resolution_note?}` | `ConflictSubmissionRead` on success. Echo the ID you reviewed. A mismatch returns 409. Only pre-migration candidates can omit the ID. Returns 400 if there is no unresolved conflict. |
+| POST | `/admin/conflicts/{submission_id}/resolve` | `{conflict_transaction_id, strategy: keep_server\|accept_client\|manual_merge, content?, grade?, feedback?, grade_status?, resolution_note?}` | `ConflictSubmissionRead` on success. A changed answer clears the old grade, status and feedback unless `grade` is supplied. Echo the ID you reviewed. A mismatch returns 409. Only pre-migration candidates can omit the ID. Returns 400 if there is no unresolved conflict. |
 | GET | `/admin/health` | | `{status, database, total_transaction_logs, unresolved_conflicts, max_server_sequence, users_count{role: n}}` |
 | GET | `/admin/dashboard-stats` | | `{total_students, total_educators, active_accounts, suspended_accounts, unresolved_conflicts, pending_sync_items, recent_audit_events[]}` |
 | POST | `/admin/users` | `{full_name, email, role=student, preferred_language, mode: generate\|custom, custom_password?}` | 201 `{user, temporary_password, message}`. Sets `must_change_password` and records `account_created`. |
-| POST | `/admin/users/bulk-import` | multipart `file` (CSV with `full_name`, `email`, optional `role`, `preferred_language`/`language`) | `{total_rows, success_count, skipped_count, created_users[{..., temporary_password}], errors[{row_number, email, reason}], message}`; audit `bulk_accounts_created` |
+| POST | `/admin/users/bulk-import` | multipart `file` (CSV with `full_name`, `email`, optional `role`, `preferred_language`/`language`) | `{total_rows, success_count, skipped_count, created_users[{..., temporary_password, credential_invalidated}], errors[{row_number, email, reason}], message}`; audit `bulk_accounts_created` |
 | GET | `/admin/users` | `skip`, `limit`, `role?`, `status?`, `search?` | `AdminUserRead[]` with `course_count`, `submission_count`, `pending_sync_count` |
 | GET | `/admin/users/{user_id}` | | `AdminUserDetail` (+ `courses`, `recent_submissions`, `active_session_count`) |
 | POST | `/admin/users/{user_id}/reset-password` | `{mode: generate\|custom, custom_password?}` | `{success, temporary_password?, message}`. Custom mode requires a password. Revokes sessions and records `password_reset`. |

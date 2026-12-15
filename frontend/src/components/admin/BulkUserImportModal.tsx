@@ -121,6 +121,7 @@ export const BulkUserImportModal: React.FC<BulkUserImportModalProps> = ({
 
     let csvText = 'Full Name,Email,Role,Temporary Password\n';
     result.created_users.forEach(u => {
+      if (u.credential_invalidated) return;
       csvText += `"${u.full_name}","${u.email}","${u.role}","${u.temporary_password}"\n`;
     });
 
@@ -280,6 +281,7 @@ export const BulkUserImportModal: React.FC<BulkUserImportModalProps> = ({
 
                     <button
                       type="button"
+                      disabled={result.created_users.every(u => u.credential_invalidated)}
                       onClick={handleCopyAllCredentials}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-background border border-border hover:bg-muted text-xs font-semibold text-foreground transition-colors cursor-pointer"
                     >
@@ -309,7 +311,7 @@ export const BulkUserImportModal: React.FC<BulkUserImportModalProps> = ({
                             {u.role}
                           </span>
                           <span className="font-mono font-bold text-xs bg-muted px-2 py-1 rounded border border-border">
-                            {u.temporary_password}
+                            {u.credential_invalidated ? t.admin.importPasswordReplaced : u.temporary_password}
                           </span>
                         </div>
                       </div>

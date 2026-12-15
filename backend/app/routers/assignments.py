@@ -9,7 +9,7 @@ import uuid
 import json
 import asyncio
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Header, Query, status
 from fastapi.responses import StreamingResponse
 from sqlmodel import Session
 
@@ -19,6 +19,7 @@ from app.models.base import get_naive_utc_now
 from app.models import User, Course, Assignment, Submission, UserRole
 from app.core.dependencies import (
     get_current_user,
+    get_current_user_claims,
     require_role,
     get_valid_course,
     get_valid_course_for_educator,
@@ -31,9 +32,10 @@ from app.schemas.assignments import (
     SubmissionMetadata,
     SubmissionRead,
 )
+from app.schemas.auth import UserAuthClaims
 import app.crud.assignments as crud_assignments
 from app.crud import submission_reads
-from app.services import submission_service
+from app.services import campus_delivery, submission_service
 
 router = APIRouter(tags=["assignments"])
 
@@ -142,38 +144,67 @@ def grade_submission(
     submission = submission_service.grade_submission(
         session, current_user, submission_id, grade_in, assignment_id=assignment_id
     )
+    campus_delivery.record_rest_grade(session, current_user, submission, grade_in)
     session.commit()
     session.refresh(submission)
     return submission
 
 
+def _authorized_read(session: Session, claims: UserAuthClaims, x_asala_actor: str | None, read):
+    """Authenticate, check the role and read in one worker, then free the connection.
+
+    Authentication in a separate dependency would hold a pooled connection while
+    this handler waits for another worker, exhausting the pool under polling
+    bursts (same approach as /sync). Rows are materialised before release.
+    """
+    try:
+        user = get_current_user(claims=claims, x_asala_actor=x_asala_actor, session=session)
+        require_role(UserRole.student, UserRole.educator)(user)
+        return read(user)
+    finally:
+        if session.in_transaction():
+            session.rollback()
+
+
 @router.get("/assignments/my-submissions", response_model=List[SubmissionRead])
 def list_visible_submissions(
-    current_user: User = Depends(require_role(UserRole.student, UserRole.educator)),
     session: Session = Depends(get_session),
+    claims: UserAuthClaims = Depends(get_current_user_claims),
+    x_asala_actor: Optional[str] = Header(default=None),
     skip: int = Query(0, ge=0),
 ):
-    return submission_reads.submission_details(session, current_user, skip=skip)
+    return _authorized_read(
+        session, claims, x_asala_actor,
+        lambda user: submission_reads.submission_details(session, user, skip=skip),
+    )
 
 
 @router.get("/assignments/my-submissions/metadata", response_model=List[SubmissionMetadata])
 def list_submission_metadata(
-    current_user: User = Depends(require_role(UserRole.student, UserRole.educator)),
     session: Session = Depends(get_session),
+    claims: UserAuthClaims = Depends(get_current_user_claims),
+    x_asala_actor: Optional[str] = Header(default=None),
     skip: int = Query(0, ge=0),
 ):
     """Read up to 200 change markers, including updates that only change a grade."""
-    return submission_reads.submission_metadata(session, current_user, skip)
+    return _authorized_read(
+        session, claims, x_asala_actor,
+        lambda user: submission_reads.submission_metadata(session, user, skip),
+    )
 
 
 @router.get("/assignments/my-submissions/batch", response_model=List[SubmissionRead])
 def download_visible_submissions(
     ids: List[uuid.UUID] = Query(..., min_length=1, max_length=10),
-    current_user: User = Depends(require_role(UserRole.student, UserRole.educator)),
     session: Session = Depends(get_session),
+    claims: UserAuthClaims = Depends(get_current_user_claims),
+    x_asala_actor: Optional[str] = Header(default=None),
 ):
     """Check current visibility again, omitting unavailable IDs from the result."""
-    return submission_reads.submission_details(session, current_user, ids=ids)
+    return _authorized_read(
+        session, claims, x_asala_actor,
+        lambda user: submission_reads.submission_details(session, user, ids=ids),
+    )
 
 
 @router.get("/assignments/my-submissions-stream")

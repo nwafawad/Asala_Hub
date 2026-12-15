@@ -2,10 +2,11 @@
 
 from uuid import UUID
 
+from sqlalchemy import case, func
 from sqlmodel import Session, select
 
 from app.core.exceptions import PermissionDeniedError
-from app.models import Assignment, Course, Submission, User, UserRole
+from app.models import Assignment, Course, Module, Submission, User, UserRole
 
 
 def _visible(actor: User, *columns):
@@ -38,8 +39,11 @@ def submission_details(session: Session, actor: User, *, skip: int = 0, ids: lis
     query = _visible(
         actor, Submission.assignment_id, Submission.student_id, Submission.content,
         Submission.submitted_at, Submission.grade, Submission.feedback, Submission.attachments,
-        Submission.is_deleted, Submission.created_at,
-    )
+        Submission.is_deleted, Submission.created_at, Submission.answer_sequence,
+        case((Submission.grade.is_(None), "pending"),
+             else_=func.coalesce(Submission.grade_status, "graded")).label("grade_status"),
+        func.coalesce(Module.assessment_generation, 0).label("assessment_generation"),
+    ).outerjoin(Module, Module.id == Assignment.id)
     if ids is not None:
         query = query.where(Submission.id.in_(ids))
     else:
