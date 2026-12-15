@@ -7,6 +7,7 @@ import { openSubmissionForEditing, queueSubmission, saveDraft, submissionId, uns
 import { ASALA_STORAGE_UPDATED_EVENT } from '@/lib/events';
 import { useI18n } from '@/context/I18nContext';
 import { useSync } from '@/context/SyncContext';
+import { syncErrorText } from '@/lib/syncErrors';
 import { useOverlay } from '@/context/OverlayContext';
 import { useAuth } from '@/context/AuthContext';
 import { StatusPill } from '@/components/ui/StatusPill';
@@ -49,7 +50,7 @@ interface AssignmentWorkspaceProps {
 export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack, assignmentId }) => {
   const { t, language } = useI18n();
   const isRtl = language === 'ar';
-  const { isOnline } = useSync();
+  const { isOnline, pendingLogs } = useSync();
   const { showToast } = useOverlay();
   const { user } = useAuth();
 
@@ -82,6 +83,10 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
   const deliveryLabel = isSubmitted ? t.syncStatus.submitted : delivery === 'pending'
     ? t.syncStatus.queued : delivery === 'failed' ? t.syncStatus.failed : t.syncStatus.draft;
   const record = useRef<{ id: string; version: number; assessmentGeneration?: number; derivedFrom?: string }>({ id: '', version: 0 });
+  // Why the queued or refused answer has not reached the server yet.
+  const deliveryLog = delivery === 'pending' || delivery === 'failed'
+    ? pendingLogs.find(log => log.entityId === record.current.id && log.status === delivery && log.errorMessage)
+    : undefined;
   const revision = useRef(0);
   const dirty = useRef(false);
   const edited = () => {
@@ -860,6 +865,11 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
             <span className="text-xs text-amber-600 dark:text-amber-400 font-medium inline-flex items-center gap-1.5">
               <WifiOff className="w-4 h-4" />
               {t.syncStatus.offlineHelp}
+            </span>
+          )}
+          {isOnline && deliveryLog && (
+            <span role="status" className={`text-xs font-medium max-w-md ${delivery === 'failed' ? 'text-destructive' : 'text-amber-700 dark:text-amber-400'}`}>
+              {syncErrorText(t, deliveryLog)}
             </span>
           )}
 

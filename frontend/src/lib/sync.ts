@@ -5,6 +5,7 @@ import { notifyStorageUpdated } from './events';
 import { forgetSubmission } from './hydrationReads';
 import { compressGzipStream } from './compress';
 import { type SyncTransactionResultDTO, type SubmissionFileDTO } from '@/types/api';
+import { classifyFailure, serverIsBehind, statusFailure, type SyncFailure } from './syncErrors';
 
 type Entry = TransactionLogItem & { id: number };
 type Payload = Record<string, unknown>;
@@ -40,15 +41,20 @@ function validReceipt(item: Entry, result: Outcome, payload: Payload) {
     files.every((file, i) => file.sha256 === result.attachment_refs?.[i]);
 }
 
-async function record(store: AsalaHubDatabase, item: Entry, payload: Payload, result?: Outcome) {
+async function record(store: AsalaHubDatabase, item: Entry, payload: Payload, result?: Outcome,
+  failure?: SyncFailure) {
   const accepted = validReceipt(item, result, payload);
-  const rejected = result?.status === 'unsupported_schema_version' ||
-    (result?.status === 'rejected' && !result.retryable);
-  const errorMessage = result?.status === 'unsupported_schema_version' ? 'upgrade' :
-    result?.status === 'accepted' ? 'unconfirmed' : result?.code ?? result?.status ?? 'unconfirmed';
+  const unsupported = result?.status === 'unsupported_schema_version';
+  // A refusal of the newest schema means the server is behind the app, not
+  // that this work is obsolete. Keep it queued until the server catches up.
+  const outdated = unsupported && serverIsBehind(item);
+  const rejected = (unsupported && !outdated) || (result?.status === 'rejected' && !result.retryable);
+  const errorMessage = outdated ? 'server_outdated' : unsupported ? 'upgrade' :
+    result?.status === 'accepted' ? 'unconfirmed' : result ? result.code ?? result.status : failure ?? 'unconfirmed';
   const retries = (item.retryCount || 0) + 1;
   const status = accepted ? 'synced' : rejected ? 'failed' : 'pending';
-  const delay = Math.min(60000, 2000 * 2 ** Math.min(5, retries - 1) + Math.random() * 500);
+  const delay = outdated ? 5 * 60000 + Math.random() * 30000
+    : Math.min(60000, 2000 * 2 ** Math.min(5, retries - 1) + Math.random() * 500);
   const conflict = rejected && typeof result?.server_content === 'string'
     ? await seal(result.server_content) : undefined;
   assertActive(store);
@@ -94,7 +100,32 @@ async function record(store: AsalaHubDatabase, item: Entry, payload: Payload, re
   }
 }
 
-async function sendPage(store: AsalaHubDatabase) {
+/**
+ * Requeue changes that an out-of-date server refused as 'upgrade' before this
+ * version of the app kept them pending. Skip any change that newer work for
+ * the same item already follows, so obsolete edits are never replayed.
+ */
+async function reviveServerRefusals(store: AsalaHubDatabase) {
+  await store.transaction('rw', store.transactionLogs, store.cachedSubmissions, async () => {
+    const refused = await store.transactionLogs.where('status').equals('failed')
+      .filter(log => log.ownerId === store.ownerId && log.errorMessage === 'upgrade' && serverIsBehind(log))
+      .toArray();
+    for (const log of refused) {
+      const newer = await store.transactionLogs.where('entityId').equals(log.entityId)
+        .filter(other => (other.id ?? 0) > (log.id ?? 0) && other.status !== 'superseded').count();
+      if (newer) continue;
+      await store.transactionLogs.update(log.id!, { status: 'pending', errorMessage: 'server_outdated',
+        retryCount: 0, nextRetryAt: new Date().toISOString() });
+      const sub = await store.cachedSubmissions.get(log.entityId);
+      if (sub?.pendingId === log.offlineId) await store.cachedSubmissions.update(sub.id, { syncStatus: 'pending' });
+    }
+  });
+}
+
+/** Sends one page of due changes. Resolves with the reason the attempt failed, if it did. */
+async function sendPage(store: AsalaHubDatabase): Promise<SyncFailure | undefined> {
+  assertActive(store);
+  await reviveServerRefusals(store);
   assertActive(store);
   // This index covers the whole account, independently of the visible history.
   const rows: Entry[] = [];
@@ -107,14 +138,25 @@ async function sendPage(store: AsalaHubDatabase) {
       rows.push(row as Entry);
       bytes += String(row.payload.sealed).length;
     });
-  if (!rows.length) return;
+  if (!rows.length) return undefined;
   const signal = store.abort.signal;
   let results: SyncTransactionResultDTO[] = [];
+  let failure: SyncFailure | undefined;
   const decoded = new Map<string, Payload>();
   try {
     const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-    const check = await fetch(base + '/health', { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) });
-    if (!check.ok) throw new Error('Unavailable');
+    let check: Response;
+    try {
+      // The free hosting plan sleeps when idle. This request also wakes it.
+      check = await fetch(base + '/health', { signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) });
+    } catch (error) {
+      failure = classifyFailure(error, true);
+      throw error;
+    }
+    if (!check.ok) {
+      failure = statusFailure(check.status);
+      throw new Error('Unavailable');
+    }
     for (const item of rows) {
       try {
         decoded.set(item.offlineId, await unseal<Payload>(item.payload.sealed));
@@ -132,26 +174,42 @@ async function sendPage(store: AsalaHubDatabase) {
     if (body.transactions.length) {
       const gzip = await compressGzipStream(JSON.stringify(body));
       assertActive(store);
+      // A page can carry up to 2 MB, which needs longer than the default timeout on slow links.
       const response = await api.post('/sync', gzip ?? body, {
-        signal, headers: gzip ? { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' } : {},
+        signal, timeout: 60000,
+        headers: gzip ? { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' } : {},
       });
       if (Array.isArray(response.data?.results)) results.push(...response.data.results);
+      else failure = 'unconfirmed';
     }
-  } catch {
-    if (signal.aborted) return;
+  } catch (error) {
+    if (signal.aborted) return undefined;
     // HTTP failures and missing acknowledgements share the same durable backoff.
+    failure ??= classifyFailure(error);
   }
+  // Report an outdated server for the whole attempt so the drawer can explain the wait.
+  const outdated = rows.some(item => serverIsBehind(item) && results.some(r =>
+    r?.transaction_id === item.offlineId && r.status === 'unsupported_schema_version'));
   for (const item of rows) {
-    if (signal.aborted) return;
+    if (signal.aborted) return undefined;
     const matches = results.filter(r => r?.transaction_id === item.offlineId);
-    await record(store, item, decoded.get(item.offlineId) ?? {}, matches.length === 1 ? matches[0] : undefined);
+    await record(store, item, decoded.get(item.offlineId) ?? {}, matches.length === 1 ? matches[0] : undefined, failure);
   }
   const cutoff = new Date(Date.now() - 7 * 86400000).toISOString();
   await store.transactionLogs.where('status').equals('synced').filter(i => i.timestamp < cutoff).delete();
   if (store === db) notifyStorageUpdated();
+  return failure ?? (outdated ? 'server_outdated' : undefined);
 }
 
-const runs = new WeakMap<AsalaHubDatabase, Promise<void>>();
+/** A manual "Sync now" sends waiting changes at once instead of waiting out their backoff. */
+export async function makeDue(store: AsalaHubDatabase) {
+  assertActive(store);
+  const now = new Date().toISOString();
+  await store.transactionLogs.where('[status+nextRetryAt]').between(['pending', now], ['pending', '\uffff'], false, true)
+    .filter(log => log.ownerId === store.ownerId).modify({ nextRetryAt: now });
+}
+
+const runs = new WeakMap<AsalaHubDatabase, Promise<SyncFailure | undefined>>();
 export function syncPage(store: AsalaHubDatabase) {
   const running = runs.get(store);
   if (running) return running;

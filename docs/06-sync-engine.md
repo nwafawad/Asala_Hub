@@ -87,9 +87,25 @@ On expiry, a PIN restores local access. Unlocking with the account password whil
 | Login, queue change, reconnect or worker notification | Read the earliest pending due time from `[status+nextRetryAt]` across this account. The visible history is independent of scheduling. |
 | Send | One run per open store starts before the health probe. Fetch at most 50 due entries, targeting 2 million encrypted characters per page and allowing one larger item. Use gzip when available. |
 | Positive receipt | Exactly one matching `accepted` result with a positive safe integer sequence and matching ordered attachment hashes. For v3 and v4 answers and grades, require a positive safe integer `submission_version`. Update the submission only if `pendingId` still matches. |
-| Timeout, failed health check, missing, malformed or duplicate result, retryable rejection | Keep `pending` with the original transaction ID. Exponential delay starts at two seconds with jitter and caps at one minute. The provider checks again after each page. |
-| Permanent rejection | Keep `failed` and the reason. Unsupported schema requires an app update. Manual retry resets the due time even for an old ID. An accepted correction retires earlier failed attempts for that submission and action as `superseded`. |
+| Timeout, failed health check, missing, malformed or duplicate result, retryable rejection | Keep `pending` with the original transaction ID and record the failure kind. Exponential delay starts at two seconds with jitter and caps at one minute. The health probe allows 10 seconds and the sync request 60 seconds. The provider checks again after each page. |
+| Server older than the app | `unsupported_schema_version` for an entry at the client's newest schema means the backend is behind, for example after a failed deploy. Keep it `pending` as `server_outdated` and retry every five minutes. Entries an older client marked `failed` as `upgrade` return to the queue unless newer work for the same item follows. |
+| Permanent rejection | Keep `failed` and the reason. Unsupported schema on an older entry requires an app update. Manual retry resets the due time even for an old ID. An accepted correction retires earlier failed attempts for that submission and action as `superseded`. |
 | Cleanup | Only `synced` log entries can be cleared or aged out after seven days. |
+
+### Failure reasons shown to users
+
+`frontend/src/lib/syncErrors.ts` classifies each failed attempt and stores the kind in `errorMessage`, next to the server's per-change `code`. `syncErrorText()` turns either into an English or Arabic sentence from the `syncErrors` section of `dictionary.ts`. The sync drawer, the transaction queue and the assignment page show it. A manual "Sync now" (`syncNow(true)`) skips the retry delay for waiting changes and shows the result as a toast.
+
+| Kind | Cause |
+| --- | --- |
+| `offline` | The browser reports no connection |
+| `unreachable` | Network error before any HTTP response (DNS, TLS, blocked host, CORS) |
+| `waking` | Health probe timed out, or HTTP 502, 503 or 504 while a sleeping host starts |
+| `timeout` | The sync request exceeded 60 seconds |
+| `session`, `account`, `suspended`, `forbidden` | HTTP 401 after refresh, or 403 for an account switch, a suspension or a role |
+| `too_large`, `rate_limited`, `server`, `bad_request` | HTTP 413, 429, other 5xx, other 4xx |
+| `server_outdated` | The backend refused the newest sync schema |
+| `unconfirmed` | No valid receipt for this change |
 
 `frontend/public/sw.js` skips shared API caches. When available, Background Sync registration for an offline enqueue wakes open windows with `ASALA_TRIGGER_BACKGROUND_SYNC`. Uploads require an open, unlocked client. The worker never reads encrypted queues.
 

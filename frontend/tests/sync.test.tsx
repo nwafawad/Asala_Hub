@@ -5,7 +5,8 @@ import Dexie from 'dexie';
 import { activateAccount, AsalaHubDatabase, db, identities, type CachedSubmission, type TransactionLogItem } from '@/lib/db';
 import { setInMemoryKey, zeroKey } from '@/lib/crypto';
 import { canPrintReceipt, enqueue, openSubmissionForEditing, queueSubmission, readSubmissions, saveDraft, submissionId, unseal } from '@/lib/offline';
-import { nextDue, retryItem, syncPage } from '@/lib/sync';
+import { makeDue, nextDue, retryItem, syncPage } from '@/lib/sync';
+import { classifyFailure, syncErrorText } from '@/lib/syncErrors';
 import { rehydrateStorage } from '@/lib/rehydrate';
 import { dictionary } from '@/lib/dictionary';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
@@ -100,17 +101,20 @@ it('requires matching file digests and replays the same ID after an incomplete a
   expect(canPrintReceipt((await readSubmissions())[0])).toBe(true);
 });
 
-it('keeps missing, duplicate and malformed results retryable and surfaces upgrade and rejection', async () => {
+it('keeps missing, duplicate and malformed results retryable and surfaces an outdated server and rejection', async () => {
   for (let i = 0; i < 6; i++) await enqueue(db, item());
   post.mockImplementationOnce(async (_, { transactions: t }) => ({ data: { results: [
     { ...receipt(t[0]), status: 'unsupported_schema_version' },
     { ...receipt(t[1]), status: 'rejected' }, receipt(t[2]), receipt(t[2]),
     { ...receipt(t[3]), server_sequence: null }, receipt(t[4]),
   ] } }));
-  await syncPage(db);
+  expect(await syncPage(db)).toBe('server_outdated');
   const logs = await db.transactionLogs.toArray();
-  expect(logs.map(l => l.status)).toEqual(['failed', 'failed', 'pending', 'pending', 'synced', 'pending']);
-  expect(logs[0].errorMessage).toBe('upgrade');
+  expect(logs.map(l => l.status)).toEqual(['pending', 'failed', 'pending', 'pending', 'synced', 'pending']);
+  // The newest schema was refused, so the server is behind: wait for it instead of failing the work.
+  expect(logs[0].errorMessage).toBe('server_outdated');
+  expect(Date.parse(logs[0].nextRetryAt!)).toBeGreaterThan(Date.now() + 4 * 60000);
+  expect(logs[2].errorMessage).toBe('unconfirmed');
   await retryItem(db, logs[1]);
   await syncPage(db);
   expect(post.mock.calls[1][1].transactions.map((t: SyncTransactionInDTO) => t.transaction_id)).toEqual([logs[1].offlineId]);
@@ -487,3 +491,101 @@ it.each(['saved', 'offline', 'expired'])('recovers the %s session and sends the 
     await act(async () => root.unmount());
   }
 }, 15000);
+
+it('fails only legacy-schema work as an app upgrade and keeps newest-schema work for the server', async () => {
+  const sub = submission();
+  await queueSubmission(db, sub);
+  post.mockImplementationOnce(async (_, { transactions: t }) => ({ data: { results: [
+    { transaction_id: t[0].transaction_id, status: 'unsupported_schema_version', code: 'upgrade' },
+  ] } }));
+  await syncPage(db);
+  const [log] = await db.transactionLogs.toArray();
+  expect(log.schemaVersion).toBe(3);
+  expect(log).toMatchObject({ status: 'failed', errorMessage: 'upgrade' });
+  expect(syncErrorText(dictionary.en, log)).toBe(dictionary.en.syncErrors.upgrade);
+});
+
+it('requeues newest-schema work an outdated server refused, unless newer work for the item follows', async () => {
+  for (let i = 0; i < 2; i++) await enqueue(db, item());
+  const [revived, kept] = await db.transactionLogs.toArray();
+  await db.transactionLogs.bulkUpdate([revived, kept].map(log => ({ key: log.id!,
+    changes: { status: 'failed', errorMessage: 'upgrade', nextRetryAt: undefined } })));
+  await enqueue(db, { ...item(), entityId: kept.entityId });
+  expect(syncErrorText(dictionary.en, { ...kept, errorMessage: 'upgrade' })).toBe(dictionary.en.syncErrors.retryAfterUpdate);
+  await syncPage(db);
+  const sent = post.mock.calls[0][1].transactions.map((t: SyncTransactionInDTO) => t.transaction_id);
+  expect(sent).toContain(revived.offlineId);
+  expect(sent).not.toContain(kept.offlineId);
+  expect((await db.transactionLogs.get(revived.id!))?.status).toBe('synced');
+  expect((await db.transactionLogs.get(kept.id!))).toMatchObject({ status: 'failed', errorMessage: 'upgrade' });
+});
+
+it('records why a sync attempt failed and reports it to the caller', async () => {
+  await enqueue(db, item());
+  const reason = async () => (await db.transactionLogs.toArray())[0].errorMessage;
+  const due = async () => {
+    const [log] = await db.transactionLogs.toArray();
+    await db.transactionLogs.update(log.id!, { nextRetryAt: new Date(0).toISOString() });
+  };
+  const timeout = Object.assign(new Error('slow'), { name: 'TimeoutError' });
+  vi.mocked(fetch).mockRejectedValueOnce(timeout);
+  expect(await syncPage(db)).toBe('waking');
+  expect(await reason()).toBe('waking');
+  await due();
+  vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 503 } as Response);
+  expect(await syncPage(db)).toBe('waking');
+  await due();
+  vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  expect(await syncPage(db)).toBe('unreachable');
+  await due();
+  post.mockRejectedValueOnce({ response: { status: 401, data: { detail: 'Expired' } } });
+  expect(await syncPage(db)).toBe('session');
+  expect(await reason()).toBe('session');
+  await due();
+  post.mockRejectedValueOnce({ code: 'ECONNABORTED', message: 'timeout of 60000ms exceeded' });
+  expect(await syncPage(db)).toBe('timeout');
+  await due();
+  post.mockRejectedValueOnce({ response: { status: 403, data: { detail: 'Your account has been suspended. Contact your administrator.' } } });
+  expect(await syncPage(db)).toBe('suspended');
+  await due();
+  post.mockResolvedValueOnce({ data: {} });
+  expect(await syncPage(db)).toBe('unconfirmed');
+  expect((await db.transactionLogs.toArray())[0].status).toBe('pending');
+  expect(post.mock.calls.at(-1)?.[2]).toMatchObject({ timeout: 60000 });
+  await due();
+  expect(await syncPage(db)).toBeUndefined();
+  const [synced] = await db.transactionLogs.toArray();
+  expect(synced.status).toBe('synced');
+  expect(synced.errorMessage).toBeUndefined();
+  vi.stubGlobal('navigator', { onLine: false });
+  expect(classifyFailure(new TypeError('Failed to fetch'))).toBe('offline');
+});
+
+it('explains every server rejection code and failure kind in English and Arabic', () => {
+  const en = dictionary.en.syncErrors;
+  const ar = dictionary.ar.syncErrors;
+  expect(Object.keys(ar).sort()).toEqual(Object.keys(en).sort());
+  for (const value of Object.values(ar)) expect(value).toMatch(/[\u0600-\u06FF]/);
+  const codes = ['offline', 'unreachable', 'waking', 'timeout', 'session', 'account', 'suspended', 'forbidden',
+    'too_large', 'rate_limited', 'server', 'bad_request', 'server_outdated', 'unconfirmed', 'locked', 'upgrade',
+    'version_conflict', 'graded', 'deleted_parent', 'missing_parent', 'missing_submission', 'stale_assessment',
+    'stale_grade', 'unresolved', 'diverged', 'identity', 'invalid', 'invalid_version', 'unsupported_action',
+    'unsupported_entity', 'unverified_grade'];
+  for (const code of codes) {
+    for (const t of [dictionary.en, dictionary.ar]) {
+      expect(syncErrorText(t, { errorMessage: code, schemaVersion: 2 })).not.toBe(t.syncErrors.unknown);
+    }
+  }
+  expect(syncErrorText(dictionary.ar, { errorMessage: 'something_new' })).toBe(ar.unknown);
+});
+
+it('sends waiting changes at once on a manual sync instead of waiting out the backoff', async () => {
+  await enqueue(db, item());
+  vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 503 } as Response);
+  expect(await syncPage(db)).toBe('waking');
+  expect(await syncPage(db)).toBeUndefined();
+  expect(post).not.toHaveBeenCalled();
+  await makeDue(db);
+  expect(await syncPage(db)).toBeUndefined();
+  expect((await db.transactionLogs.toArray())[0].status).toBe('synced');
+});

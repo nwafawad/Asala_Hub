@@ -31,6 +31,7 @@ flowchart LR
 | D-3 | `frontend/tsconfig.tsbuildinfo` is committed and can change during incremental type checks | Remove from git, add to `.gitignore` |
 | D-4 | `pytest` and `httpx` are in runtime `requirements.txt` | Split into `requirements-dev.txt` |
 | D-5 | Python 3.11 is the target but nothing enforces it locally | Add `.python-version` / `pyproject.toml` |
+| D-6 | Render backend deploys failed silently from PR #21 to 15 Dec 2026 while Vercel deployed every frontend, so clients sent sync v4 to a v3 server. The client now waits as `server_outdated` instead of failing the work. | Alert on failed Render deploys, and report the supported sync schema range from `/health` so the app can warn before sending. |
 
 ## Sync and data integrity (G)
 

@@ -21,7 +21,7 @@ vi.mock('@/context/I18nContext', () => ({ useI18n: () => ({ t: dictionary.en }) 
 vi.mock('@/context/OverlayContext', () => ({ useOverlay: () => ({ showToast: vi.fn() }) }));
 const user = { id: '', fullName: 'Student' };
 vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user }) }));
-vi.mock('@/context/SyncContext', () => ({ useSync: () => ({ isOnline: true }) }));
+vi.mock('@/context/SyncContext', () => ({ useSync: () => ({ isOnline: true, pendingLogs: [] }) }));
 vi.mock('@/lib/sanitize', () => ({ sanitizeHtml: (value: string) => value }));
 
 const full = '/assignments/my-submissions';
