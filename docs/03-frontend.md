@@ -195,7 +195,7 @@ flowchart LR
 
 | Event | Behaviour |
 | :--- | :--- |
-| `install` | Precache `/`, `/icon-32.png`, `/asala.webp` and `/manifest.json` individually in `asala-lms-v4`. |
+| `install` | Precache `/`, `/icon-32.png`, `/asala.webp` and `/manifest.json` individually in `asala-lms-v5`. |
 | `activate` | Remove obsolete `asala-lms-*` caches, including old private responses, and claim clients. |
 | API GET or Authorization header | Network only with `no-store`. IndexedDB provides the account-specific offline copy. |
 | Public shell and same-origin static chunks | Cache first. |

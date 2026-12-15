@@ -26,7 +26,7 @@ it('never serves another account’s work from the service worker during an outa
   };
   const caches = {
     match: vi.fn(() => 'private work'), open: vi.fn(), delete: vi.fn(),
-    keys: async () => ['asala-lms-v1', 'asala-lms-v2', 'asala-lms-v3', 'asala-lms-v4', 'other'],
+    keys: async () => ['asala-lms-v1', 'asala-lms-v2', 'asala-lms-v3', 'asala-lms-v4', 'asala-lms-v5', 'asala-audio-v1', 'other'],
   };
   const fetch = vi.fn().mockRejectedValue(new Error('offline'));
   runInNewContext(readFileSync('public/sw.js', 'utf8'), { self, caches, fetch, URL });
@@ -34,7 +34,7 @@ it('never serves another account’s work from the service worker during an outa
   const receive = (p: Promise<unknown>) => { result = p; };
   handlers.activate({ waitUntil: receive });
   await result;
-  expect(caches.delete.mock.calls).toEqual([['asala-lms-v1'], ['asala-lms-v2'], ['asala-lms-v3']]);
+  expect(caches.delete.mock.calls).toEqual([['asala-lms-v1'], ['asala-lms-v2'], ['asala-lms-v3'], ['asala-lms-v4']]);
   for (const path of ['/auth/me', '/courses/', '/assignments/my-submissions']) {
     const request = new Request('https://school.example' + path);
     handlers.fetch({ request, respondWith: receive });
