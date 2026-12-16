@@ -28,6 +28,7 @@ services:
       - ALLOWED_HOSTS=${ALLOWED_HOSTS:?Set ALLOWED_HOSTS for production}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:?Set JWT_SECRET_KEY for production}
       - ENVIRONMENT=production
+      - COHORT_MODE=${COHORT_MODE:-off}
       - CAMPUS_MODE=${CAMPUS_MODE:-false}
       - CLOUD_SYNC_ENDPOINT=${CLOUD_SYNC_ENDPOINT:-http://localhost:8000/sync/campus}
       - CAMPUS_SERVICE_ACCOUNT_TOKEN=${CAMPUS_SERVICE_ACCOUNT_TOKEN:-}

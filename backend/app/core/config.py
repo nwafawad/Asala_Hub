@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
 
     # Campus Node Deployment Configurations
+    # Preparation enables enrollment administration without changing the catalog.
+    COHORT_MODE: Literal["off", "prepare"] = "off"
     CAMPUS_MODE: bool = False
     CLOUD_SYNC_ENDPOINT: str = "http://localhost:8000/sync/campus"
     CAMPUS_SERVICE_ACCOUNT_TOKEN: str = ""
