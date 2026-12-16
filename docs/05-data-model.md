@@ -288,3 +288,14 @@ Before applying `n4ea50f78901`, take a verified backup and allow a maintenance w
 A synthetic local rehearsal used 10,000 courses and 50,000 assignments. With `EXPLAIN (ANALYZE, TIMING OFF)` the first 100 active courses in creation order used a backward scan of `idx_course_active_created` reading 101 rows, down from a sequential scan returning 8,000 active rows. A per-course due-date query for the next 20 assignments read 20 rows using `idx_assignment_course_due`. The current creation-date endpoint continued to use the existing course ID index.
 
 For 10,000 synthetic submission inserts, PostgreSQL reported about 7.5 MB of write-ahead log after the change versus 9.9 MB before it. This single run did not demonstrate a latency improvement for writes. Recheck the plans, disk space and lock duration on a representative copy of each installation.
+
+## Cohort placement
+
+Alembic `s93fa5e23456` adds five tables from `backend/app/models/cohort.py` without deriving any access from preexisting data.
+
+- `cohort` stores code, name, program, term, state and review revision. Codes are trimmed and uppercased before writes.
+- `cohortmember` has a unique cohort and student pair. `cohortcourse` has a unique cohort and course pair. Their reverse indexes support current access checks. Reuse rows when reactivating.
+- `cohortreceipt` binds a confirmed operation UUID to the acting administrator, input digest and outcome. Audit metadata keeps the previous states and reviewed changes for transfer and link history.
+- `firstlogin` reserves an explicit challenge for newly issued temporary credentials. Existing password flags alone do not establish that an account has never signed in.
+
+`backend/app/crud/enrollment.py` computes distinct active pairs. `backend/app/services/cohorts.py` previews a change without writing and rechecks the impact before committing it with the audit and receipt. An advisory lock serializes administrative changes on PostgreSQL. Student writes can share the same lock before acquiring curriculum locks. See [placement policy](cohorts.md).

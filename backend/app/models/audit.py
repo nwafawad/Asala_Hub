@@ -20,6 +20,7 @@ class AdminActionType(str, Enum):
     force_logout = "force_logout"
     account_created = "account_created"
     bulk_accounts_created = "bulk_accounts_created"
+    cohort_changed = "cohort_changed"
 
 
 class ImportReceipt(TimestampModel, table=True):
