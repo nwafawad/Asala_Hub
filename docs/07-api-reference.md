@@ -16,7 +16,8 @@ The generated schema at `GET /openapi.json` includes `CourseReadWithModules.modu
 | :--- | :--- | :--- | :--- |
 | GET | `/health` | public | Liveness: `{"status": "ok"}`. Used by the client sync preflight |
 | GET | `/healthz` | public | Database readiness. Returns 503 for a disconnected database. Check `last_backup.stale` separately even on HTTP 200. |
-| GET | `/uploads/...` | public | Static media files (`uploads/modules/{module_id}/original.ext`, `audio.mp3`) |
+| GET, HEAD | `/uploads/...` | public in `off` and `prepare` | Static media files in open catalog modes |
+| GET, HEAD | `/uploads/modules/{module_id}/{filename}` | authenticated course access in `enforce` | Only `original.ext` and `audio.mp3` for an existing module. Range requests are supported. Responses are private and marked `no-store`. |
 
 `last_backup.status` reports `ok`, `stale`, `missing`, `invalid`, `failed`, `unverified` or `error`. A valid report includes `timestamp`, `age_hours` and `size_bytes`. Database receipts also include `source` set to `database`. See [backup monitoring](08-deployment.md#backups-and-health).
 
@@ -25,7 +26,8 @@ The generated schema at `GET /openapi.json` includes `CourseReadWithModules.modu
 | Method | Path | Who | Body | Response |
 | :--- | :--- | :--- | :--- | :--- |
 | POST | `/auth/register` | public | `UserRegister {full_name, email, password, role=student, preferred_language="en", requires_guardian_consent=false, guardian_email?}` | 201 token pair and cookies. Non-student roles or passwords over 72 UTF-8 bytes return 422. |
-| POST | `/auth/login` | public | form-urlencoded `username` (email), `password` | `LoginResponse` (token fields plus `user: UserRead`) + cookies. 401 bad credentials, 403 suspended |
+| POST | `/auth/login` | public | form-urlencoded `username` (email), `password` | `LoginResponse` (token fields plus `user: UserRead`) + cookies. 401 bad credentials, 403 suspended, 409 `PASSWORD_CHANGE_REQUIRED` with no session for a pending [first sign-in](#first-sign-in-for-issued-accounts) |
+| POST | `/auth/first-password` | active account with pending first sign-in and valid temporary password | JSON `{email, temporary_password, new_password}` | 204 with no session. 401 invalid or consumed credentials, 403 suspended, 422 invalid or unchanged password |
 | POST | `/auth/refresh` | public | optional `{refresh_token}`; else `refresh_token` cookie | New token pair; old refresh token revoked. 401 if missing/expired/revoked |
 | POST | `/auth/logout` | public | optional `{refresh_token}` | Revokes the refresh token, clears cookies |
 | GET | `/auth/me` | any | | `UserRead {id, full_name, email, role, status, must_change_password, preferred_language, requires_guardian_consent, guardian_email, created_at, updated_at}` |
@@ -53,15 +55,15 @@ Submit the email as `username` and the password as `password` using `application
 
 | Client and server | Profile source |
 | --- | --- |
-| Updated client and server | Use `user` from the login response. One application request completes sign-in. |
+| Updated client and server | Use `user` from the login response. An account without a pending password change needs one sign-in request. |
 | Updated client and older server | If `user` is absent, send the new bearer token to `GET /auth/me`. |
-| Older client and updated server | Existing top-level token fields and `GET /auth/me` remain available. |
+| Older client and updated server | Existing top-level token fields and `GET /auth/me` remain available. Upgrade the client to complete a first-password challenge. |
 
 The profile matches the `UserRead` returned by `GET /auth/me`. Registration and refresh keep their token-only response bodies. Avoid logging passwords, response bodies, cookies or authorization headers. See the [login sequence](09-security.md#online-login-and-token-rotation) and [request-count checks](10-testing.md#login-and-reconnect-checks).
 
 ## Course access
 
-`GET /auth/me/course-access` requires a student or educator. The complete snapshot carries `actor_id`, `mode`, `complete`, a content digest `revision` and `courses`. In enforced mode each course entry contains its ID, educator name and applicable cohort IDs and names. The other modes return an empty manifest and keep the open catalog. A network failure must never be interpreted as an empty authorized list.
+`GET /auth/me/course-access` requires a student or educator. The complete snapshot carries `actor_id`, `mode`, `complete`, a content digest `revision` and `courses`. In enforced mode each course entry contains its ID, educator name and applicable cohort IDs and names. The other modes return an empty manifest and keep the open catalog. The revision is the SHA-256 hex digest of compact UTF-8 JSON for `[actor_id, mode, courses]`, with each course ordered as `id, educator_name, cohorts` and each source as `id, name`. A network failure must never be interpreted as an empty authorized list.
 
 For the course, module and assignment tables below, **any** means any active signed-in user in open catalog mode. With `COHORT_MODE=enforce`, students need an active grant, educators have their own courses and administrators retain administrative reads. This applies to direct detail links as well as paginated reads. A linked course must be unlinked before deletion. The existing paths under `/uploads/modules/{module_id}/` require authenticated course access in enforced mode. Private external links must be protected by their provider.
 
@@ -73,7 +75,7 @@ For the course, module and assignment tables below, **any** means any active sig
 | GET | `/courses/` | any | `skip=0`, `limit=100`, `educator_id?` | `CourseRead[]` (not deleted, newest first) |
 | GET | `/courses/{course_id}` | any | | `CourseReadWithModules` (includes full `ModuleRead[]`) |
 | PUT | `/courses/{course_id}` | edu-owner | `CourseUpdate {title?, description?}` | `CourseRead` |
-| DELETE | `/courses/{course_id}` | edu-owner | | 204; soft delete |
+| DELETE | `/courses/{course_id}` | edu-owner | | 204 soft delete. In `prepare` or `enforce`, 409 while any cohort link is enabled. See [unlinking a course](cohorts.md#unlinking-a-course-before-deletion). |
 
 `CourseRead`: `{id, title, description, educator_id, created_at, updated_at}`.
 
@@ -134,6 +136,7 @@ Read each result by `transaction_id`, even on HTTP 200. The client uses the resu
 | Result code | What to do |
 | --- | --- |
 | `missing_parent`, `missing_submission` | Retry only when `retryable` is true. A prerequisite may still be uploading. |
+| `enrollment_required` | Stop automatic retries. Keep the encrypted work for review after access returns. An identical replay of a previously accepted transaction can still recover its original receipt after withdrawal. |
 | `deleted_parent`, `stale_assessment` | Keep the original work for review. Refresh the module before starting work on a replacement task. |
 | `version_conflict`, `graded` | Check the current work and any stored candidate. Student writes cannot replace a scored answer. |
 | `stale_grade`, `stale_delete` | Fetch the latest submission and review it before issuing another grade or delete. |

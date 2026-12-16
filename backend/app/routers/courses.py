@@ -15,11 +15,10 @@ from app.models import CohortCourse
 from app.services.cohorts import lock_placements
 
 from app.core.database import get_session
-from app.core.exceptions import ResourceNotFoundError
 from app.models import User, Course, UserRole
 from app.core.dependencies import (
     get_current_user,
-    check_course_access,
+    get_valid_course,
     require_role,
     get_valid_course_for_educator,
 )
@@ -71,19 +70,9 @@ def list_courses(
 
 
 @router.get("/{course_id}", response_model=CourseReadWithModules)
-def get_course(
-    course_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
-    session: Session = Depends(get_session)
-) -> Course:
-    """
-    Retrieve a specific course by its ID, including its nested modules.
-    """
-    course = crud_courses.get_course_with_modules(session, course_id)
-    if not course:
-        raise ResourceNotFoundError("Course", course_id)
-    check_course_access(session, current_user, course)
-    return course
+def get_course(course: Course = Depends(get_valid_course)) -> CourseReadWithModules:
+    """Only materialize the nested lesson bodies after the access check."""
+    return CourseReadWithModules.model_validate(course)
 
 
 @router.put("/{course_id}", response_model=CourseRead)

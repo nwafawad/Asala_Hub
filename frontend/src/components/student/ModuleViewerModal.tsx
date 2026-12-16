@@ -155,25 +155,35 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
 
   const hostedPath = module?.type === 'video' ? hostedMediaPath(module.videoUrl)
     : module?.type === 'audio' ? hostedMediaPath(module.audioUrl) : null;
-  const [preview, setPreview] = useState<{ path: string; url: string | null }>();
-  const hostedUrl = preview?.path === hostedPath ? preview?.url : undefined;
+  const [preview, setPreview] = useState<{
+    path: string;
+    state: 'loading' | 'ready' | 'downloadError' | 'playbackError';
+    url?: string;
+  }>();
+  const currentPreview = preview?.path === hostedPath ? preview : undefined;
+  const hostedUrl = currentPreview?.url;
+  const loadingMedia = currentPreview?.state === 'loading';
+  const mediaRequested = loadingMedia || currentPreview?.state === 'ready';
+  // Loading is opt-in. A student may only want the transcript or notes.
   useEffect(() => {
     setPreview(undefined);
-    if (!isOpen || !hostedPath) return;
+  }, [isOpen, hostedPath]);
+  useEffect(() => {
+    if (!isOpen || !hostedPath || !mediaRequested) return;
     const controller = new AbortController();
     let objectUrl: string | undefined;
     loadHostedMedia(hostedPath, controller.signal).then(blob => {
       if (controller.signal.aborted) return;
       objectUrl = URL.createObjectURL(blob);
-      setPreview({ path: hostedPath, url: objectUrl });
+      setPreview({ path: hostedPath, state: 'ready', url: objectUrl });
     }).catch(() => {
-      if (!controller.signal.aborted) setPreview({ path: hostedPath, url: null });
+      if (!controller.signal.aborted) setPreview({ path: hostedPath, state: 'downloadError' });
     });
     return () => {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [isOpen, hostedPath, isOnline]);
+  }, [isOpen, hostedPath, mediaRequested]);
 
   // Load/unload HTML5 audio lecture
   useEffect(() => {
@@ -312,7 +322,24 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
   };
 
   const formattedYouTubeEmbedUrl = hostedPath ? null : getYouTubeEmbedUrl(module.videoUrl);
-  const mediaStatus = hostedUrl === null ? t.coursesPage.mediaUnavailable : t.coursesPage.loadingMedia;
+  const playbackFailed = () => {
+    if (hostedUrl) setPreview(prev => prev?.url === hostedUrl ? { path: prev.path, state: 'playbackError' } : prev);
+  };
+  const mediaControl = hostedPath && !hostedUrl && (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <p role="status">
+        {loadingMedia ? t.coursesPage.loadingMedia
+          : !isOnline ? t.coursesPage.mediaOffline
+          : currentPreview?.state === 'playbackError' ? t.coursesPage.mediaPlaybackFailed
+          : currentPreview?.state === 'downloadError' ? t.coursesPage.mediaUnavailable : null}
+      </p>
+      <button type="button" disabled={!isOnline && !loadingMedia}
+        onClick={() => setPreview(loadingMedia ? undefined : { path: hostedPath, state: 'loading' })}
+        className="min-h-11 rounded-xl bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">
+        {loadingMedia ? t.coursesPage.cancelMedia : currentPreview ? t.coursesPage.retryMedia : t.coursesPage.loadMedia}
+      </button>
+    </div>
+  );
 
   return (
     <div
@@ -332,6 +359,9 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
         {/* Hidden HTML5 Audio element */}
         <audio
           ref={audioRef}
+          onError={event => {
+            if (hostedUrl && event.currentTarget.getAttribute('src') === hostedUrl) playbackFailed();
+          }}
           onTimeUpdate={() => setCurrentTime(audioRef.current?.currentTime ?? 0)}
           onDurationChange={() => setAudioDuration(audioRef.current?.duration ?? 0)}
           onEnded={() => {
@@ -473,7 +503,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
               <div className="flex items-center justify-between text-xs text-muted-foreground bg-muted/40 p-3 rounded-xl border border-border">
                 <span className="flex items-center gap-1.5 font-medium">
                   <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                  {t.coursesPage.cachedOfflineLabel}
+                  {hostedPath ? t.coursesPage.onlineOnly : t.coursesPage.cachedOfflineLabel}
                 </span>
                 <span className="flex items-center gap-1 font-mono">
                   <HardDrive className="w-3.5 h-3.5" />
@@ -496,7 +526,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                         }`}
                       >
                         <Tv className="w-4 h-4" />
-                        <span>YouTube Video Portal</span>
+                        <span>{hostedPath ? t.coursesPage.videoPlayer : 'YouTube Video Portal'}</span>
                       </button>
                       <button
                         onClick={() => setVideoTabMode('transcript')}
@@ -524,8 +554,8 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                   {videoTabMode === 'portal' && (
                     <div className="flex flex-col gap-3">
                       {hostedPath ? (
-                        hostedUrl ? <video controls playsInline className="w-full aspect-video rounded-2xl" src={hostedUrl} />
-                          : <p role="status">{mediaStatus}</p>
+                        hostedUrl ? <video controls playsInline className="w-full aspect-video rounded-2xl"
+                          src={hostedUrl} onError={playbackFailed} /> : mediaControl
                       ) : formattedYouTubeEmbedUrl ? (
                         <div className="relative aspect-video w-full rounded-2xl bg-black overflow-hidden border border-border shadow-xl group">
                           <iframe
@@ -639,11 +669,12 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                     </div>
                   </div>
 
-                  {hostedPath && !hostedUrl && <p role="status">{mediaStatus}</p>}
+                  {mediaControl}
                   {/* Audio Controls */}
                   <div className="flex items-center gap-4 bg-card/80 p-3 rounded-xl border border-border">
                     <button
                       disabled={!!hostedPath && !hostedUrl}
+                      aria-label={isPlaying ? t.coursesPage.pauseAudio : t.coursesPage.playAudio}
                       onClick={async () => {
                         if (!audioRef.current) return;
                         if (isPlaying) {
@@ -651,7 +682,10 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                           setIsPlaying(false);
                         } else {
                           audioRef.current.playbackRate = playbackSpeed;
-                          await audioRef.current.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+                          await audioRef.current.play().then(() => setIsPlaying(true)).catch(() => {
+                            setIsPlaying(false);
+                            playbackFailed();
+                          });
                         }
                       }}
                       className="p-3 rounded-xl bg-primary text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer shadow-xs"

@@ -55,5 +55,9 @@ def course_access(
             query = query.where(Course.educator_id == actor.id)
         rows = [dict(id=str(cid), educator_name=name, cohorts=sources.get(cid, []))
                 for cid, name in session.exec(query)]
-    version = sha256(json.dumps([str(actor.id), settings.COHORT_MODE, rows], sort_keys=True).encode()).hexdigest()
+    # Match JSON.stringify in the PWA, including Arabic titles. Field order is
+    # explicit above and in course_sources so both sides hash the same bytes.
+    canonical = json.dumps([str(actor.id), settings.COHORT_MODE, rows],
+                           ensure_ascii=False, separators=(",", ":"))
+    version = sha256(canonical.encode()).hexdigest()
     return dict(actor_id=actor.id, mode=settings.COHORT_MODE, complete=True, revision=version, courses=rows)

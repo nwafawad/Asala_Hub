@@ -105,23 +105,6 @@ def get_course_by_id(session: Session, course_id: uuid.UUID) -> Optional[Course]
     ).first()
 
 
-def get_course_with_modules(session: Session, course_id: uuid.UUID) -> Optional[Course]:
-    """
-    Retrieve an active non-deleted course with its child modules loaded eagerly.
-    
-    Args:
-        session (Session): The active database transaction session.
-        course_id (UUID): The UUID of the course to fetch.
-    Returns:
-        Optional[Course]: The Course instance with modules attribute loaded, or None.
-    """
-    return session.exec(
-        select(Course)
-        .where(col(Course.id) == course_id, col(Course.is_deleted) == False)
-        .options(selectinload(getattr(Course, "modules")))
-    ).first()
-
-
 def get_course_full_detail(session: Session, course_id: uuid.UUID) -> Optional[Course]:
     """
     Retrieve an active non-deleted course with modules, assignments, and educator loaded eagerly.

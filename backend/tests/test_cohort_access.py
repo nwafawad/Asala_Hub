@@ -1,5 +1,8 @@
 """Access to live coursework is separate from personal submission history."""
+import asyncio
 from datetime import datetime
+from hashlib import sha256
+import json
 from uuid import uuid4
 
 import pytest
@@ -24,7 +27,7 @@ def test_direct_and_paginated_paths_and_work_history(client, session, test_stude
     teacher, student = educator_token_headers, student_token_headers
     other = additional_user(session, UserRole.educator)
     cid, aid = author(client, teacher)
-    private, _ = author(client, other)
+    private, private_task = author(client, other)
     route = f"/courses/{cid}"
     reads = [route, route + "/modules", route + "/modules/full", route + f"/modules/{aid}",
              route + "/assignments", route + f"/assignments/{aid}"]
@@ -40,7 +43,7 @@ def test_direct_and_paginated_paths_and_work_history(client, session, test_stude
         assert client.get(path, headers=other).status_code == 403
         assert client.get(path, headers=teacher).status_code == 200
 
-    groups = [Cohort(code=code, name=code, status="active", term="2026") for code in ("A","B")]
+    groups = [Cohort(code=code, name="الفوج " + code, status="active", term="2026") for code in ("A","B")]
     session.add_all(groups)
     session.flush()
     for group in groups:
@@ -52,6 +55,11 @@ def test_direct_and_paginated_paths_and_work_history(client, session, test_stude
     assert access["complete"] and access["actor_id"] == str(test_student.id)
     assert [row["id"] for row in access["courses"]] == [str(cid)]
     assert len(access["courses"][0]["cohorts"]) == 2
+    encoded = json.dumps([access["actor_id"], "enforce", access["courses"]],
+                         ensure_ascii=False, separators=(",", ":")).encode()
+    assert access["revision"] == sha256(encoded).hexdigest()
+    for kind in ("modules", "assignments"):
+        assert client.get(f"{route}/{kind}/{private_task}", headers=student).status_code == 404
     assert len(client.get("/courses/?limit=1", headers=student).json()) == 1
     assert client.get("/courses/?skip=1", headers=student).json() == []
     assert client.get(f"/courses/{private}", headers=student).status_code == 403
@@ -88,3 +96,32 @@ def test_public_registration_does_not_grant_catalog_access(client, educator_toke
     assert result.status_code == 201
     assert client.get("/courses/").json() == []
     assert client.get(f"/courses/{course}").status_code == 403
+
+
+def test_grade_stream_closes_when_token_expires(session, test_student, student_token_headers, monkeypatch):
+    from app.routers import assignments
+    from app.core.exceptions import AuthenticationError
+
+    token = student_token_headers["Authorization"].split()[1]
+    checked = []
+
+    def check(value):
+        checked.append(value)
+        if len(checked) > 1:
+            raise AuthenticationError("Token has expired")
+        return original(value)
+
+    async def no_wait(_):
+        return None
+
+    async def consume():
+        stream = await assignments.stream_my_submissions_grades(test_student, session, token)
+        assert "heartbeat" in await anext(stream.body_iterator)
+        with pytest.raises(StopAsyncIteration):
+            await anext(stream.body_iterator)
+
+    original = assignments.get_current_user_claims
+    monkeypatch.setattr(assignments, "get_current_user_claims", check)
+    monkeypatch.setattr(assignments.asyncio, "sleep", no_wait)
+    asyncio.run(consume())
+    assert len(checked) == 2

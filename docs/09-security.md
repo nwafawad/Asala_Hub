@@ -71,16 +71,18 @@ Public registration creates students only. Passwords must contain at least six c
 
 | Capability | Student | Educator | Admin |
 | :--- | :---: | :---: | :---: |
-| Read courses, modules, assignments | ✓ | ✓ | ✓ |
+| Read courses, modules, assignments in an open catalog | ✓ | ✓ | ✓ |
+| Read courses, modules, assignments and hosted media in enforced mode | Active grant | Owner | ✓ |
 | Create/edit/delete own courses, modules, assignments (REST) | | ✓ (owner) | |
 | Course/module/assignment upsert via `/sync` | | ✓ (owner) | ✓ |
-| Create/edit own submission via `/sync` | ✓ | | |
+| Create, edit, restore or delete own submission via `/sync` | Active grant in enforced mode | | |
+| Read personal submission history after withdrawal | ✓ | | |
 | Grade via REST | | ✓ (owner) | |
 | Grade via `/sync` | | ✓ (owner, reviewed version) | |
 | `/admin/*` | | | ✓ |
 | `/admin/consent/guardian-notify` | | ✓ | |
 
-Guards: `backend/app/core/dependencies.py`. Ownership helpers in `routers/modules.py` and `routers/assignments.py`.
+The guards in `backend/app/core/dependencies.py` and the enrollment queries in `backend/app/crud/enrollment.py` apply the [course access policy](cohorts.md#access-enforcement). Losing the last grant blocks new student submissions and activity. The student keeps personal history and the owner can still grade existing submissions while the course remains available.
 
 ## Client-side protection
 
@@ -139,5 +141,5 @@ Recoverable imports store a Fernet-encrypted report and a digest-derived identif
 | S-9 | Medium | Hosted origins need verification after upgrading | `render.yaml`, `core/middleware.py` | Verify the production allowlist with the deployed frontend and remove unused entries |
 | S-10 | Low | Refresh-token reuse only logs; no family revocation | `services/auth_service.py` | Revoke all user tokens on reuse |
 | S-11 | Low | No rate limiting on login | | Add a limiter at the proxy or app |
-| S-12 | Low | Media upload has no size or type limit; files served publicly under `/uploads` | `routers/modules.py`, `main.py` | Validate and authorise media access |
+| S-12 | Low | Media uploads lack size and type limits. Files are public in `off` and `prepare`. The enforced media route checks course access. | `backend/app/routers/modules.py`, `backend/app/routers/media.py` | Validate uploads and verify that the deployment proxy and storage respect course access. |
 | S-13 | Low | No CSP | middleware / Next config | Add a CSP compatible with Next.js |

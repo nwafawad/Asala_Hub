@@ -24,7 +24,9 @@ export async function loadHostedMedia(value: string, signal: AbortSignal): Promi
     signal: AbortSignal.any([account.abort.signal, signal]),
     headers: { 'X-Asala-Actor': account.ownerId },
     responseType: 'blob',
-    timeout: 120000,
+    // Slow links can take minutes to complete a recording. The learner can
+    // cancel at any time, and closing the viewer or account aborts the request.
+    timeout: 0,
   });
   if (signal.aborted || account !== db || account.abort.signal.aborted) throw new Error('Inactive preview');
   return response.data;

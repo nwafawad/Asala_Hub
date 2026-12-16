@@ -45,8 +45,8 @@ Rules of thumb used in the codebase:
 2. Registers `DomainException` handler.
 3. Middleware (outermost last added): CORS → security headers + access log → gzip request decompression → `GZipMiddleware(minimum_size=500)`.
 4. `GET /health` (liveness) and `GET /healthz` (DB `SELECT 1` + backup freshness).
-5. Includes routers: `auth`, `courses`, `modules`, `assignments`, `sync`, `admin`. **No `/api/v1` prefix.**
-6. Mounts `StaticFiles` at `/uploads` (module media).
+5. Registers the `auth`, `access`, `courses`, `modules`, `assignments`, `sync`, `admin` and `cohorts` routers without an `/api/v1` prefix.
+6. Calls `backend/app/routers/media.py` at startup. In enforced mode, authenticated routes serve authorized module files. The other modes mount public `StaticFiles` at `/uploads`.
 
 In Docker, `entrypoint.sh` validates deployment settings, then waits up to 30 s for Postgres, runs `alembic upgrade head`, optionally runs `seed_admin` when `AUTO_SEED=true`, then `exec`s the command (`uvicorn ... --port ${PORT:-8000}`; prod Compose overrides with `--workers 4`).
 
@@ -63,6 +63,7 @@ In Docker, `entrypoint.sh` validates deployment settings, then waits up to 30 s 
 | `JWT_REFRESH_TOKEN_EXPIRE_DAYS` | `7` | |
 | `POOL_SIZE` / `MAX_OVERFLOW` / `POOL_RECYCLE` / `POOL_TIMEOUT` / `POOL_PRE_PING` | 20 / 10 / 1800 / 30 / true | SQLAlchemy pool |
 | `COOKIE_MAX_AGE`, `COOKIE_SECURE`, `COOKIE_SAMESITE` | 7 days, false, `lax` | Auth cookies |
+| `COHORT_MODE` | `off` | `prepare` enables cohort management and first sign-in for newly issued student and educator accounts. `enforce` also restricts course access and requires campus forwarding and pairing to be disabled. See [rollout](cohorts.md). |
 | `CAMPUS_MODE` | false | Enables upstream push loop |
 | `CLOUD_SYNC_ENDPOINT` | `http://localhost:8000/sync/campus` | Set this to the cloud relay URL on a campus node |
 | `CAMPUS_SERVICE_ACCOUNT_TOKEN` | empty | Paired secret, required for forwarding and receiving |
@@ -78,9 +79,9 @@ Only a subset of these are passed by the Compose files (see [08-deployment.md](0
 
 - `get_token_from_request` prefers an explicit bearer header, then checks the access cookie. `X-Asala-Actor` can pin a request to the expected account.
 - `get_current_user_claims`: decodes the JWT (`sub`, `role`, `iat`, `exp`) without hitting the DB.
-- `get_current_user`: loads the `User` row and rejects suspended users with 403, including users holding an unexpired access token.
+- `get_current_user` loads the account and any pending `FirstLogin` marker. Suspended and pending accounts receive 403 even with an unexpired access token.
 - `require_role(*roles)` / `RoleChecker`: 403 unless the DB role is in the list. `require_admin` is `require_role(admin)`.
-- `get_valid_course`, `get_valid_course_for_educator`: 404 for missing or soft-deleted courses; 403 if the educator is not the owner.
+- `get_valid_course` returns 404 for missing or soft-deleted courses. In enforced mode, reads require an active student grant, educator ownership or administrator access. `get_valid_course_for_educator` always requires the owning educator.
 - Ownership of modules/assignments is checked in the router helpers `_get_module_or_raise` and `_get_assignment_or_raise`.
 
 Full flow and the token lifecycle: [09-security.md](09-security.md).
@@ -89,8 +90,11 @@ Full flow and the token lifecycle: [09-security.md](09-security.md).
 
 | Router | Prefix | Highlights |
 | :--- | :--- | :--- |
-| `routers/auth.py` | `/auth` | student registration, login (OAuth2 form), refresh (rotation), logout (revoke), me. The deprecated switch-role endpoint returns 403. |
-| `routers/courses.py` | `/courses` | Educator CRUD on own courses; list/get for any authenticated user; delete is **soft** |
+| `routers/auth.py` | `/auth` | Student registration, login (OAuth2 form), first password, refresh, logout and profile. The deprecated switch-role endpoint returns 403. |
+| `routers/access.py` | `/auth/me/course-access` | Complete, account-specific course access snapshot with a revision digest |
+| `routers/cohorts.py` | `/admin` | Cohort management, CSV matching, review and application of enrollment changes |
+| `routers/media.py` | `/uploads` | Protected module media in enforced mode, including HEAD and range reads |
+| `routers/courses.py` | `/courses` | Educator CRUD on own courses, scoped list and detail reads, soft deletion after unlinking in preparation and enforcement modes |
 | `routers/modules.py` | `/courses/{course_id}/modules` | Educator CRUD; syllabus list; `POST .../{module_id}/media` multipart upload + background transcoding; delete is hard |
 | `routers/assignments.py` | none (paths start `/courses/...` and `/assignments/...`) | Assignment CRUD under a course; `PUT /assignments/{aid}/submissions/{sid}/grade`; SSE `GET /assignments/my-submissions-stream` |
 | `routers/sync.py` | `/sync` | Client batches and a separate paired campus relay |
@@ -126,6 +130,11 @@ sequenceDiagram
     A->>D: Lock and reread account
     alt Password hash changed or account unavailable
         A-->>C: 401 or 403
+    else Pending first login
+        A-->>C: 409 PASSWORD_CHANGE_REQUIRED
+        C->>A: POST /auth/first-password
+        A->>D: Verify again, update hash, revoke sessions and consume marker
+        A-->>C: 204, then sign in with the new password
     else Verified active account
         A->>A: Copy allowed fields into UserRead
         A->>D: Insert hashed refresh token and commit
@@ -133,7 +142,7 @@ sequenceDiagram
     end
 ```
 
-The diagram follows a password that passed the initial check. Invalid credentials return 401 before locking. Unknown emails use a dummy bcrypt hash. Capturing `UserRead` before the commit avoids reloading the expired ORM row and excludes the password hash. The updated client can skip the separate profile request.
+The diagram follows a password that passed the initial check. Invalid credentials return 401 before locking. Unknown emails use a dummy bcrypt hash. The [first-login challenge](09-security.md#first-login-with-a-temporary-password) issues no session. For a completed sign-in, capturing `UserRead` before the commit avoids reloading the expired ORM row and excludes the password hash. The updated client can skip the separate profile request.
 
 Registration commits guardian fields and the first session together. Refresh locks the account before its token row, commits revocation and replacement together, then sets cookies. Registration and refresh still return `TokenResponse`. Logout revokes the supplied refresh token and clears cookies.
 
@@ -175,7 +184,7 @@ The campus relay selects eligible rows for one actor and sends them to `POST /sy
 
 ## Server-Sent Events
 
-The optional `GET /assignments/my-submissions-stream` endpoint emits grade updates and heartbeats every 15 seconds and holds a database session during the stream. The PWA uses paginated polling instead.
+The optional `GET /assignments/my-submissions-stream` endpoint emits grade updates and heartbeats every 15 seconds and releases its database connection between reads. The stream rechecks token expiry, account status and role before each read. The PWA uses paginated polling instead.
 
 ## Migrations
 

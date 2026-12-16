@@ -41,3 +41,13 @@ Relevant code includes `backend/app/core/config.py`, `backend/app/scripts/cohort
 `backend/app/core/dependencies.py` guards individual reads. The catalog filters before pagination. `backend/app/routers/access.py` returns a full account grant list under a shared placement lock. Grade polling, downloads of the student's own work and the grade stream preserve personal history. The stream checks account status between updates. Shared courses keep the owner's grading authority following withdrawal.
 
 In enforced mode `backend/app/routers/media.py` replaces the static uploads mount. Test the final proxy and storage configuration so clients cannot retrieve protected course files outside this application. Existing copies on disconnected devices or third-party services cannot be recalled by an API change. See [course access](07-api-reference.md#course-access).
+
+### Unlinking a course before deletion
+
+In `prepare` and `enforce`, an educator receives HTTP 409 when deleting a course with an enabled link to any cohort. Draft and archived cohorts retain their links even though they grant no access.
+
+1. In **Admin → Cohorts**, open each linked cohort. For an archived cohort, choose **Restore to draft** and confirm. The cohort remains inactive.
+2. Under **Assigned courses**, select the course and choose **Unlink selected courses**. Review the effect on students before choosing **Confirm changes**.
+3. Once every link is disabled, the owning educator can retry deletion. Soft deletion also hides the course's submission history. To end access while retaining visible history, stop after unlinking.
+
+See `backend/app/routers/courses.py`, `backend/app/services/cohorts.py` and `frontend/src/components/admin/CohortManagement.tsx`.

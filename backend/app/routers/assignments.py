@@ -21,6 +21,7 @@ from app.models import User, Course, Assignment, Submission, UserRole
 from app.core.dependencies import (
     get_current_user,
     get_current_user_claims,
+    get_token_from_request,
     require_role,
     get_valid_course,
     get_valid_course_for_educator,
@@ -211,7 +212,7 @@ def download_visible_submissions(
 async def stream_my_submissions_grades(
     current_user: User = Depends(require_role(UserRole.student)),
     session: Session = Depends(get_session),
-    claims: UserAuthClaims = Depends(get_current_user_claims),
+    token: str = Depends(get_token_from_request),
 ):
     """Personal grade history survives withdrawal. Stop on account suspension."""
     bind = session.get_bind()
@@ -219,6 +220,8 @@ async def stream_my_submissions_grades(
 
     def read_updates(since):
         # Do not reserve a pool connection between heartbeats.
+        # Decode again on each heartbeat so the stream cannot outlive its token.
+        claims = get_current_user_claims(token)
         with Session(bind) as reader:
             actor = get_current_user(claims=claims, x_asala_actor=None, session=reader)
             require_role(UserRole.student)(actor)
