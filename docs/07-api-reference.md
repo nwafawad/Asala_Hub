@@ -59,6 +59,12 @@ Submit the email as `username` and the password as `password` using `application
 
 The profile matches the `UserRead` returned by `GET /auth/me`. Registration and refresh keep their token-only response bodies. Avoid logging passwords, response bodies, cookies or authorization headers. See the [login sequence](09-security.md#online-login-and-token-rotation) and [request-count checks](10-testing.md#login-and-reconnect-checks).
 
+## Course access
+
+`GET /auth/me/course-access` requires a student or educator. The complete snapshot carries `actor_id`, `mode`, `complete`, a content digest `revision` and `courses`. In enforced mode each course entry contains its ID, educator name and applicable cohort IDs and names. The other modes return an empty manifest and keep the open catalog. A network failure must never be interpreted as an empty authorized list.
+
+For the course, module and assignment tables below, **any** means any active signed-in user in open catalog mode. With `COHORT_MODE=enforce`, students need an active grant, educators have their own courses and administrators retain administrative reads. This applies to direct detail links as well as paginated reads. A linked course must be unlinked before deletion. The existing paths under `/uploads/modules/{module_id}/` require authenticated course access in enforced mode. Private external links must be protected by their provider.
+
 ## Courses (`routers/courses.py`)
 
 | Method | Path | Who | Body / query | Response |
@@ -108,7 +114,7 @@ Migration `m2c83de5678f` records deleted curriculum IDs in `curriculumdeletion`,
 | GET | `/assignments/my-submissions` | student or educator | `skip=0` | Up to 50 submissions belonging to the student or the educator’s courses, each with `grade_status` (`pending`, `graded` or `needs_revision`) and `answer_sequence` |
 | GET | `/assignments/my-submissions/metadata` | student or educator | `skip=0` | Up to 200 visible rows with `id`, `version`, `updated_at`, `sync_status`, `student_name` and `assignment_title` |
 | GET | `/assignments/my-submissions/batch` | student or educator | Repeat the `ids` query parameter with 1 to 10 UUIDs | Visible `SubmissionRead[]` for the requested IDs |
-| GET | `/assignments/my-submissions-stream` | any | | `text/event-stream`: `grade_update` events with `[{id, grade, updated_at}]` and `heartbeat` every 15 s |
+| GET | `/assignments/my-submissions-stream` | student | | `text/event-stream`: `grade_update` events with `[{id, grade, updated_at}]` and `heartbeat` every 15 s |
 
 Create submissions through `POST /sync`. The initial list, metadata and batch endpoints all order by submission ID and exclude deleted submissions and courses. Each batch checks visibility again and omits missing or inaccessible IDs. See `backend/app/crud/submission_reads.py`.
 
@@ -199,3 +205,7 @@ All routes below require `require_admin`. `GET /admin/cohort-mode` reports the s
 | POST `/admin/cohort-changes/apply` | Send the same change plus `operation_id` (UUID) and `review_token`. Retry an uncertain outcome with the same body. Reload and preview again after a 409. |
 
 Change fields include `cohort_id`, `revision`, optional `member_ids` and `member_status`, `enable_courses`, `disable_courses` and `status`. A transfer uses `member_ids` and `transfer_to` with two active groups. Active students and courses must be present at activation. Administrators can restore an archive to draft for review.
+
+### First sign-in for issued accounts
+
+New administrator-issued students and educators in preparation or enforcement mode must set a personal password. After valid temporary credentials, `POST /auth/login` returns 409 with `PASSWORD_CHANGE_REQUIRED` and no session. `POST /auth/first-password` accepts `email`, `temporary_password` and `new_password`. A successful change returns 204. Sign in with the personal password to obtain a session. The marker survives a mode change until it is consumed. Existing accounts, public student signup and later password resets have separate semantics. A public student account starts without any grant in enforced mode.

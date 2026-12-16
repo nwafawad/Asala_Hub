@@ -43,7 +43,7 @@ The sync update addressed G-2, G-5 through G-7 and G-9 through G-12. [Grade poll
 | :--- | :--- | :--- | :--- |
 | G-3 | The campus relay supports upstream push only | `campus_sync_service.py` | Test paired live deployments, reconcile historical rows and rehearse [blocked group recovery](05-data-model.md#campus-decisions-and-failed-delivery) and design cloud-to-campus pull |
 | G-8 | Completion is accepted as student activity but has no cross-device read model | `module_progress` | Materialize and return per-user progress |
-| G-13 | `quiz_attempt` and `cohort_enrollment` transactions are accepted but only logged; cohorts exist only on one device | sync, `CohortRoster.tsx` | Decide whether cohorts/quiz attempts are server entities; add tables |
+| G-13 | Admin-managed cohorts and enrollment checks now use server tables. Legacy roster events and quiz attempts remain log-only. | [Cohort policy](cohorts.md), sync | Replace local register reads and design cross-device quiz history separately. |
 | G-14 | `client_timestamp` is not used for conflict decisions, unlike the SRS wording of LWW | `sync_service.py` | Either implement timestamp LWW for course/module edits or update the SRS to describe the version-based policy |
 | G-15 | Shared v7 work lacks reliable ownership | `frontend/src/lib/db.ts` | Preserve isolated originals. Design verified recovery for legacy devices and password resets. |
 | G-16 | SRS §6.1 lists eight server tables. The server also stores backup status, rejected submissions, deleted curriculum IDs and import receipts. | `backend/app/models/backup.py`, `backend/app/models/assignment.py` | Include the four additional tables in the next SRS revision. |
@@ -65,7 +65,7 @@ P-18 was fixed in `ba8efbb`. [Same-tab recovery](03-frontend.md#authentication-o
 | :--- | :--- | :--- |
 | P-1 | Only 4 URLs pre-cached. first offline load after install depends on what was visited | Generate a precache manifest at build time (Serwist / Workbox `injectManifest`), keep custom fetch logic |
 | P-5 | No admin UI for conflict resolution (FR 6.2) although the API exists | Add a Conflicts view to the admin console |
-| P-6 | No self-registration or "must change password" flow in the UI, though the API sets `must_change_password` | Add first-login password change |
+| P-6 | First-password challenge implemented for newly issued accounts in prepare and enforce modes. Public student registration remains API-only. | Review legacy credentials and offline key recovery with each institution before extending the challenge. See [cohorts](cohorts.md). |
 | P-8 | Most screens still hard-code English, including admin pages, toasts and the course browser (review F-11). Shell, offline banner, storage warning, clear-data dialog, admin navigation and new error states now use `dictionary.ts` | Move remaining literals into `dictionary.ts` (en and ar), student screens first |
 | P-9 | "Download for offline" and "Evict" only toggle flags; nothing is fetched or freed (F-13) | Fetch module media on download; delete blobs on evict |
 | P-10 | Tabs use `?tab=` and `router.replace`, so Back skips tab changes. Local overrides can take precedence over URL changes and assignment selection is lost on reload (F-16). | Make navigation follow the URL and support assignment deep links. |

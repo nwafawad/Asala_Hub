@@ -12,8 +12,11 @@ from typing import List, Optional
 from fastapi import Depends, Header, Request
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, ExpiredSignatureError
-from sqlmodel import Session
+from sqlmodel import Session, select
 
+from app.core.config import settings
+from app.crud.enrollment import has_access
+from app.models import FirstLogin
 from app.core.database import get_session
 from app.core.security import decode_access_token
 from app.core.exceptions import (
@@ -85,11 +88,17 @@ def get_current_user(
     """
     if x_asala_actor and x_asala_actor != str(claims.user_id):
         raise PermissionDeniedError("Account changed")
-    user = session.get(User, claims.user_id)
-    if user is None:
+    record = session.exec(
+        select(User, FirstLogin.user_id).outerjoin(FirstLogin, FirstLogin.user_id == User.id)
+        .where(User.id == claims.user_id).execution_options(populate_existing=True)
+    ).first()
+    if record is None:
         raise AuthenticationError("Could not validate credentials")
+    user, challenge = record
     if user.status != AccountStatus.active:
         raise PermissionDeniedError("Your account has been suspended. Contact your administrator.")
+    if challenge is not None:
+        raise PermissionDeniedError("PASSWORD_CHANGE_REQUIRED")
     return user
 
 
@@ -139,9 +148,22 @@ def require_admin(current_user: User = Depends(require_role(UserRole.admin))) ->
 
 # Resource Verification Dependencies
 
+def check_course_access(session: Session, current_user: User, course: Course) -> None:
+    if course.is_deleted:
+        raise ResourceNotFoundError("Course")
+    if settings.COHORT_MODE != "enforce" or current_user.role == UserRole.admin:
+        return
+    if current_user.role == UserRole.educator and course.educator_id == current_user.id:
+        return
+    if current_user.role == UserRole.student and has_access(session, current_user.id, course.id):
+        return
+    raise PermissionDeniedError("Course access required")
+
+
 def get_valid_course(
     course_id: uuid.UUID,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user)
 ) -> Course:
     """
     Fetch course by ID or raise ResourceNotFoundError.
@@ -149,6 +171,7 @@ def get_valid_course(
     course = crud_courses.get_course_by_id(session, course_id)
     if not course:
         raise ResourceNotFoundError("Course", course_id)
+    check_course_access(session, current_user, course)
     return course
 
 
@@ -160,7 +183,7 @@ def get_valid_course_for_educator(
     """
     Fetch course by ID and verify the currently authenticated educator is the owner.
     """
-    course = get_valid_course(course_id, session)
+    course = get_valid_course(course_id, session, current_user)
     if course.educator_id != current_user.id:
         raise PermissionDeniedError("You do not have permission to modify this course")
     return course

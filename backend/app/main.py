@@ -15,7 +15,6 @@ from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Depends, Response, status
-from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 from sqlmodel import Session, select
 
@@ -29,7 +28,7 @@ from app.core.middleware import (
     setup_cors,
 )
 from app.core.database import get_session
-from app.routers import auth, courses, modules, assignments, sync, admin, cohorts
+from app.routers import access, auth, courses, modules, assignments, sync, admin, cohorts, media
 from app.services.campus_sync_service import run_campus_sync_loop
 
 # Configure system logger
@@ -181,6 +180,7 @@ def healthz_check(response: Response, session: Session = Depends(get_session)):
 
 # Include feature routers
 app.include_router(auth.router)
+app.include_router(access.router)
 app.include_router(courses.router)
 app.include_router(modules.router)
 app.include_router(assignments.router)
@@ -188,9 +188,5 @@ app.include_router(sync.router)
 app.include_router(admin.router)
 app.include_router(cohorts.router)
 
-# Mount media uploads directory for serving static media assets
-uploads_dir = settings.MEDIA_UPLOAD_DIR
-os.makedirs(uploads_dir, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=uploads_dir), name="uploads")
-
-
+os.makedirs(settings.MEDIA_UPLOAD_DIR, exist_ok=True)
+media.register_media(app)

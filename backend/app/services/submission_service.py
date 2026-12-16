@@ -11,7 +11,9 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlmodel import Session, select
 
+from app.core.config import settings
 from app.core.exceptions import MutationRejected
+from app.crud.enrollment import has_access
 from app.models import Assignment, Course, Module, Submission, SyncStatus, TransactionLog, User, UserRole
 from app.models.module import CurriculumDeletion
 from app.schemas.assignments import GradeUpdate
@@ -271,7 +273,9 @@ def apply_submission(
     parent_id = incoming.assignment_id if incoming else existing_parent
     if not parent_id:
         raise MutationRejected("Missing submission", "missing_submission", True)
-    _lock_parents(session, parent_id)
+    course = _lock_parents(session, parent_id)
+    if settings.COHORT_MODE == "enforce" and not has_access(session, actor.id, course.id):
+        raise MutationRejected("Course enrollment required", "enrollment_required", status_code=403)
     if incoming:
         # The locked assignment cannot be retired while this write is in flight.
         # Client clocks may be wrong or the work may have been held offline.

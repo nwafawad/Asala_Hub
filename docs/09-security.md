@@ -26,14 +26,23 @@ sequenceDiagram
     participant B as Browser (AuthContext + api.ts)
     participant A as FastAPI /auth
     participant DB as Postgres
-    B->>B: Derive AES-GCM key from password and email salt (PBKDF2, 310k iterations)
     B->>A: POST /auth/login (form)
     A->>DB: user by email, bcrypt check, status check
+    opt Account has a FirstLogin row
+        A-->>B: 409 PASSWORD_CHANGE_REQUIRED
+        B->>A: POST /auth/first-password
+        A->>DB: Verify again, replace password and consume FirstLogin
+        A-->>B: 204
+        B->>A: POST /auth/login with personal password
+        A->>DB: Verify credentials and status
+    end
     A->>DB: insert RefreshToken(sha256)
     A-->>B: {access, refresh, user} + Set-Cookie x2
     opt Older server omitted user
         B->>A: GET /auth/me (Bearer)
     end
+    B->>B: Derive AES-GCM key from password and email salt (PBKDF2, 310k iterations)
+    B->>B: Check any existing offline verifier before replacing the session
     B->>B: Encrypt tokens and verifier, seal key material for this tab
     Note over B,A: ...15 minutes later...
     B->>A: GET /courses/ → 401
@@ -43,6 +52,18 @@ sequenceDiagram
     B->>B: Re-encrypt the rotated tokens in IndexedDB
     B->>A: retry original request
 ```
+
+### First login with a temporary password
+
+With `COHORT_MODE=prepare` or `enforce`, `backend/app/services/admin_accounts.py` creates a `FirstLogin` row in the same transaction as each new student or educator created by an administrator, including CSV imports. Administrators, self-registered students and previously provisioned accounts keep their existing sign-in behavior. The older `must_change_password` flag alone cannot trigger this flow. Switching back to `off` leaves outstanding challenges in place.
+
+1. Sign in online with the issued password. The server checks the credentials and account status. A pending challenge returns HTTP 409 with `detail` set to `PASSWORD_CHANGE_REQUIRED`. Login issues no tokens or cookies. Refresh and protected requests are blocked while the marker exists.
+2. Choose a different password and confirm it. It must contain at least six characters, fit in 72 UTF-8 bytes and avoid leading or trailing whitespace and invisible marks stripped by the form. `POST /auth/first-password` accepts JSON fields `email`, `temporary_password` and `new_password`. The route verifies the temporary password again and checks for an active account with a pending challenge. Under the account lock, the service updates the hash, clears the flag, revokes refresh sessions and deletes the marker in one commit. It returns HTTP 204.
+3. The browser signs in with the personal password. Only this successful login establishes the offline verifier and sealed session. If connectivity drops while saving, try the new password online, then the temporary password if needed. An administrator can reset the temporary password while a challenge is pending. A reset of an established account leaves that account outside the challenge flow to protect existing encrypted work.
+
+`frontend/src/context/AuthContext.tsx` checks any saved verifier before adopting a server session. If a changed password cannot open existing work, the client requests revocation of the unused refresh token, preserves the original verifier and session and asks the user to contact the institution. Keep the original device data intact. Clearing it can permanently remove unsent work. See [G-15](12-roadmap-and-known-gaps.md#sync-and-data-integrity-g).
+
+The credential checks live in `backend/app/routers/auth.py` and `backend/app/services/auth_service.py`. Regression tests cover challenge consumption, suspension, reset and import recovery in `backend/tests/test_first_password.py` and bilingual login and key preservation in `frontend/tests/reload.test.tsx`.
 
 ## RBAC
 

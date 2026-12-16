@@ -10,11 +10,12 @@ import json
 import asyncio
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Header, Query, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from sqlmodel import Session
 
 from app.core.database import get_session
-from app.core.exceptions import ResourceNotFoundError, PermissionDeniedError
+from app.core.exceptions import DomainException, ResourceNotFoundError, PermissionDeniedError
 from app.models.base import get_naive_utc_now
 from app.models import User, Course, Assignment, Submission, UserRole
 from app.core.dependencies import (
@@ -78,22 +79,21 @@ def list_assignments(
 ) -> List[Assignment]:
     """
     List all assignments for a specific course.
-    Any authenticated user can list assignments.
+    Users with current course access can list assignments.
     """
     return crud_assignments.get_assignments_by_course(session, course.id, skip=skip, limit=limit)
 
 
 @router.get("/courses/{course_id}/assignments/{assignment_id}", response_model=AssignmentRead)
 def get_assignment(
-    course_id: uuid.UUID,
     assignment_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    course: Course = Depends(get_valid_course),
     session: Session = Depends(get_session)
 ) -> Assignment:
     """
     Get details of a single assignment.
     """
-    return _get_assignment_or_raise(session, assignment_id, course_id)
+    return _get_assignment_or_raise(session, assignment_id, course.id)
 
 
 @router.put("/courses/{course_id}/assignments/{assignment_id}", response_model=AssignmentRead)
@@ -209,36 +209,33 @@ def download_visible_submissions(
 
 @router.get("/assignments/my-submissions-stream")
 async def stream_my_submissions_grades(
-    current_user: User = Depends(get_current_user),
-    session: Session = Depends(get_session)
+    current_user: User = Depends(require_role(UserRole.student)),
+    session: Session = Depends(get_session),
+    claims: UserAuthClaims = Depends(get_current_user_claims),
 ):
-    """
-    Server-Sent Events (SSE) stream for real-time grade push updates.
-    Pushes instantaneous grade change events to connected client browsers.
-    """
+    """Personal grade history survives withdrawal. Stop on account suspension."""
+    bind = session.get_bind()
+    session.rollback()
+
+    def read_updates(since):
+        # Do not reserve a pool connection between heartbeats.
+        with Session(bind) as reader:
+            actor = get_current_user(claims=claims, x_asala_actor=None, session=reader)
+            require_role(UserRole.student)(actor)
+            return submission_reads.grade_updates(reader, actor, since)
+
     async def event_generator():
         last_check = get_naive_utc_now()
         while True:
+            started = get_naive_utc_now()
             try:
-                # Query submissions updated since last check
-                subs = session.query(Submission).filter(
-                    Submission.student_id == current_user.id,
-                    Submission.grade != None,
-                    Submission.updated_at >= last_check
-                ).all()
-
-                if subs:
-                    data = [
-                        {"id": str(s.id), "grade": s.grade, "updated_at": s.updated_at.isoformat()}
-                        for s in subs
-                    ]
-                    yield f"event: grade_update\ndata: {json.dumps(data)}\n\n"
-                    last_check = get_naive_utc_now()
-
-                yield f"event: heartbeat\ndata: {json.dumps({'status': 'alive'})}\n\n"
-            except Exception:
-                pass
-
+                data = await run_in_threadpool(read_updates, last_check)
+            except DomainException:
+                return
+            if data:
+                yield f"event: grade_update\ndata: {json.dumps(data)}\n\n"
+            last_check = started
+            yield f"event: heartbeat\ndata: {json.dumps({'status': 'alive'})}\n\n"
             await asyncio.sleep(15)
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")

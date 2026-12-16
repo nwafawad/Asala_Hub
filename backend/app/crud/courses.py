@@ -5,6 +5,7 @@ from typing import List, Optional
 from sqlmodel import Session, select, func, or_, col
 from sqlalchemy.orm import selectinload, joinedload
 from app.models import Course
+from app.crud.enrollment import student_courses
 from app.models.base import get_naive_utc_now
 from app.schemas.courses import CourseCreate, CourseUpdate
 from app.services import curriculum_service
@@ -41,7 +42,8 @@ def get_courses(
     skip: int = 0,
     limit: int = 100,
     educator_id: Optional[uuid.UUID] = None,
-    search: Optional[str] = None
+    search: Optional[str] = None,
+    student_id: Optional[uuid.UUID] = None
 ) -> List[Course]:
     """
     Retrieve a list of active non-deleted courses, optionally filtered by educator_id and search term.
@@ -56,6 +58,8 @@ def get_courses(
         List[Course]: List of matching Course model instances.
     """
     query = select(Course).where(col(Course.is_deleted) == False).order_by(col(Course.created_at).desc(), col(Course.id))
+    if student_id is not None:
+        query = query.where(col(Course.id).in_(student_courses(student_id)))
     if educator_id is not None:
         query = query.where(col(Course.educator_id) == educator_id)
     if search:

@@ -78,8 +78,8 @@ export function mapModuleReadToCached(dto: ModuleReadDTO): CachedModule {
     durationMinutes: dto.duration_minutes ?? undefined,
     points: dto.points ?? undefined,
     dueDate: dto.due_date || undefined,
-    audioUrl: dto.content_type === 'audio' ? dto.media_url || undefined : undefined,
-    videoUrl: dto.content_type === 'video' ? dto.media_url || undefined : undefined,
+    audioUrl: dto.content_type === 'audio' ? dto.media_url || dto.media_variants?.audio || undefined : undefined,
+    videoUrl: dto.content_type === 'video' ? dto.media_url || dto.media_variants?.original || undefined : undefined,
   };
 }
 

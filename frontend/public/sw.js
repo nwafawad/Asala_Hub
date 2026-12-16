@@ -1,5 +1,5 @@
 // Bump this version when the cached home page references new JS or CSS bundles.
-const CACHE_NAME = 'asala-lms-v6';
+const CACHE_NAME = 'asala-lms-v7';
 const STATIC_ASSETS = [
   '/',
   '/icon-32.png',
@@ -31,6 +31,14 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cache) => {
+          // Older versions could store a module file in the public audio cache.
+          if (cache === 'asala-audio-v1') {
+            return caches.open(cache).then(async audio => {
+              const entries = await audio.keys();
+              await Promise.all(entries.filter(r => new URL(r.url).pathname.startsWith('/uploads/'))
+                .map(r => audio.delete(r)));
+            });
+          }
           if (cache.startsWith('asala-lms-') && cache !== CACHE_NAME) {
             return caches.delete(cache);
           }
@@ -51,7 +59,7 @@ self.addEventListener('fetch', (event) => {
 
   // Authenticated responses belong in the active account's IndexedDB.
   // Cache Storage otherwise matches by URL even after a change of student.
-  const isApiRequest = /^\/(api|auth|courses|assignments|admin|sync|health|healthz|modules)(\/|$)/.test(url.pathname);
+  const isApiRequest = /^\/(api|auth|courses|assignments|admin|sync|health|healthz|modules|uploads)(\/|$)/.test(url.pathname);
   if (isApiRequest || event.request.headers.has('Authorization')) {
     event.respondWith(fetch(event.request, { cache: 'no-store' }));
     return;

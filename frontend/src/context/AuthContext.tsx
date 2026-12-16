@@ -51,6 +51,29 @@ const isSuspended = (error: any) => error?.response?.status === 403 &&
   (String(error.response.data?.detail ?? '').toLowerCase().includes('suspended') ||
     error.response.data?.error_code === 'ACCOUNT_SUSPENDED');
 
+// Some RTL keyboards attach invisible direction marks when pasting credentials.
+const cleanLoginField = (value: string) => value.replace(/[\u200B-\u200F\uFEFF\u202A-\u202E]/g, '').trim();
+
+const needsFirstPassword = (error: any) =>
+  error?.response?.status === 409 && error.response.data?.detail === 'PASSWORD_CHANGE_REQUIRED';
+
+export async function setFirstPassword(email: string, temporary: string, password: string) {
+  if (!navigator.onLine) return 'offline';
+  const initial = cleanLoginField(temporary);
+  if (password === initial || cleanLoginField(password) !== password || [...password].length < 6 ||
+      new TextEncoder().encode(password).length > 72) return 'invalid';
+  try {
+    await api.post('/auth/first-password', {
+      email: cleanLoginField(email).toLowerCase(), temporary_password: initial, new_password: password,
+    });
+    return 'ok';
+  } catch (error: any) {
+    if (isSuspended(error)) return 'suspended';
+    if (error?.response?.status === 422) return 'invalid';
+    return 'unconfirmed';
+  }
+}
+
 async function authenticate(email: string, password: string, signal?: AbortSignal) {
   const { data } = await api.post('/auth/login', new URLSearchParams({ username: email, password }), {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal,
@@ -259,90 +282,93 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Login handler connecting to FastAPI REST API with IndexedDB fallback
   const login = useCallback(
     async (emailInput: string, passInput: string, rememberMe: boolean): Promise<LoginResult> => {
-      // Strip invisible Unicode directional markers (e.g. \u200E, \u200F, \u202A-\u202E) attached by RTL keyboards
-      const cleanEmail = emailInput
-        .replace(/[\u200B-\u200D\uFEFF\u200E\u200F\u202A-\u202E]/g, '')
-        .trim()
-        .toLowerCase();
-      const cleanPassword = passInput
-        .replace(/[\u200B-\u200D\uFEFF\u200E\u200F\u202A-\u202E]/g, '')
-        .trim();
-
+      const cleanEmail = cleanLoginField(emailInput).toLowerCase();
+      const cleanPassword = cleanLoginField(passInput);
       let keyMaterial: Uint8Array<ArrayBuffer> | undefined;
+      let unusedRefresh: string | undefined;
       try {
-
-        const SEVEN_DAYS_MS = 3600000 * 24 * 7; // 7-Day Session Duration (FR-13)
-
-        // Derive in-memory AES-GCM key from user password — mix in email for per-user salt (Security #1)
-        keyMaterial = await deriveKeyMaterial(cleanPassword, undefined, cleanEmail);
-        const derivedCryptoKey = await importAesKey(keyMaterial);
-        purgeAllSessionStorage();
-        setInMemoryKey(derivedCryptoKey);
-
+        const SEVEN_DAYS_MS = 3600000 * 24 * 7;
+        let online: Awaited<ReturnType<typeof authenticate>> | undefined;
         if (navigator.onLine) {
           try {
-            const { accessToken, refreshToken, profile } = await authenticate(cleanEmail, cleanPassword);
-
-            const expiresAt = new Date(Date.now() + SEVEN_DAYS_MS).toISOString();
-            const encryptedToken = await encryptText(accessToken);
-            if (!encryptedToken.startsWith('enc:')) throw new Error('Encryption unavailable');
-            const encryptedRefresh = refreshToken ? await encryptText(refreshToken) : undefined;
-            const sessionObj: UserSession = {
-              id: 'current_session',
-              token: encryptedToken,
-              refreshToken: encryptedRefresh?.startsWith('enc:') ? encryptedRefresh : undefined,
-              tabSeal: (await sealForTab(keyMaterial)) ?? undefined,
-              user: profile,
-              rememberMe,
-              expiresAt,
-              lastLoginAt: new Date().toISOString(),
-              hasAcceptedConsent: true,
-            };
-
-            profile.offlineVerifier = await encryptText(profile.id);
-            if (!profile.offlineVerifier.startsWith('enc:')) throw new Error('Encryption unavailable');
-            activateAccount(profile.id);
-            await db.userSession.put(sessionObj);
-
-            if (rememberMe) localStorage.setItem('asala_email', profile.email);
-            await db.users.put(profile);
-
-            setUser(profile);
-            setToken(accessToken);
-            setAuthToken(accessToken, refreshToken ?? null);
-            setIsOfflineSession(false);
-            notifyStorageUpdated();
-            return { success: true, role: profile.role };
+            online = await authenticate(cleanEmail, cleanPassword);
+            unusedRefresh = online.refreshToken;
           } catch (apiErr: any) {
             if (apiErr instanceof ProfileMismatch) {
-              revokeRefresh(apiErr.refresh);
-              zeroKey();
+              unusedRefresh = apiErr.refresh;
               return { success: false, error: 'OFFLINE_LOCKED' };
             }
-            // Intercept 403 ACCOUNT_SUSPENDED error from backend
-            if (isSuspended(apiErr)) {
-              return { success: false, error: 'ACCOUNT_SUSPENDED' };
-            }
-            // Return invalid credentials error immediately for 401/400 online auth responses
+            if (needsFirstPassword(apiErr)) return { success: false, error: 'PASSWORD_CHANGE_REQUIRED' };
+            if (isSuspended(apiErr)) return { success: false, error: 'ACCOUNT_SUSPENDED' };
             if (apiErr?.response?.status === 401 || apiErr?.response?.status === 400) {
-              return { success: false, error: 'Invalid email or password.' };
+              return { success: false, error: 'INVALID_CREDENTIALS' };
             }
             console.warn('API auth unreachable, checking offline access.');
           }
         }
 
+        // A challenged temporary credential must never establish an offline identity.
+        keyMaterial = await deriveKeyMaterial(cleanPassword, undefined, cleanEmail);
+        const derivedCryptoKey = await importAesKey(keyMaterial);
+        if (online) {
+          const { accessToken, refreshToken, profile } = online;
+          const existing = await db.users.get(profile.id);
+          if (existing?.offlineVerifier && (!existing.offlineVerifier.startsWith('enc:') ||
+              await decryptText(existing.offlineVerifier, derivedCryptoKey) !== profile.id)) {
+            return { success: false, error: 'PASSWORD_CHANGED' };
+          }
+          purgeAllSessionStorage();
+          setInMemoryKey(derivedCryptoKey);
+          const expiresAt = new Date(Date.now() + SEVEN_DAYS_MS).toISOString();
+          const encryptedToken = await encryptText(accessToken);
+          if (!encryptedToken.startsWith('enc:')) throw new Error('Encryption unavailable');
+          const encryptedRefresh = refreshToken ? await encryptText(refreshToken) : undefined;
+          const sessionObj: UserSession = {
+            id: 'current_session',
+            token: encryptedToken,
+            refreshToken: encryptedRefresh?.startsWith('enc:') ? encryptedRefresh : undefined,
+            tabSeal: (await sealForTab(keyMaterial)) ?? undefined,
+            user: profile,
+            rememberMe,
+            expiresAt,
+            lastLoginAt: new Date().toISOString(),
+            hasAcceptedConsent: true,
+          };
+
+          profile.offlineVerifier = await encryptText(profile.id);
+          if (!profile.offlineVerifier.startsWith('enc:')) throw new Error('Encryption unavailable');
+          await db.transaction('rw', db.userSession, db.users, async () => {
+            const latest = await db.users.get(profile.id);
+            if (latest?.offlineVerifier !== existing?.offlineVerifier) throw new Error('Account changed');
+            await db.userSession.put(sessionObj);
+            await db.users.put(profile);
+          });
+          activateAccount(profile.id);
+
+          if (rememberMe) localStorage.setItem('asala_email', profile.email);
+
+          setUser(profile);
+          setToken(accessToken);
+          setAuthToken(accessToken, refreshToken ?? null);
+          unusedRefresh = undefined;
+          setIsOfflineSession(false);
+          notifyStorageUpdated();
+          return { success: true, role: profile.role };
+        }
+
         // Offline / Fallback Mode: Validate credentials against IndexedDB db.users
-        let matchUser = await db.users.where('email').equalsIgnoreCase(cleanEmail).first();
+        const matchUser = await db.users.where('email').equalsIgnoreCase(cleanEmail).first();
         if (!matchUser) {
-          return { success: false, error: 'Account not found in local offline storage. Connect online to sign in.' };
+          return { success: false, error: 'OFFLINE_LOCKED' };
         }
 
         if (!matchUser.offlineVerifier || !matchUser.offlineVerifier.startsWith('enc:') ||
-            await decryptText(matchUser.offlineVerifier) !== matchUser.id) {
-          zeroKey();
+            await decryptText(matchUser.offlineVerifier, derivedCryptoKey) !== matchUser.id) {
           return { success: false, error: 'OFFLINE_LOCKED' };
         }
         if (matchUser) {
+          purgeAllSessionStorage();
+          setInMemoryKey(derivedCryptoKey);
           const expiresAt = new Date(Date.now() + SEVEN_DAYS_MS).toISOString();
           // Reopen only this verified account's unexpired session. The usual 401
           // interceptor rotates its refresh token on the first request after reconnect.
@@ -397,6 +423,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         zeroKey();
         return { success: false, error: 'Authentication failed.' };
       } finally {
+        if (unusedRefresh) revokeRefresh(unusedRefresh);
         keyMaterial?.fill(0);
       }
     },
@@ -412,7 +439,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let unused: string | undefined;
     try {
       const email = user.email.toLowerCase();
-      const clean = password.replace(/[\u200B-\u200D\uFEFF\u200E\u200F\u202A-\u202E]/g, '').trim();
+      const clean = cleanLoginField(password);
       const { accessToken, refreshToken, profile } = await authenticate(email, clean, store.abort.signal);
       unused = refreshToken;
       if (profile.id !== user.id || profile.role !== user.role) return 'mismatch';
@@ -438,6 +465,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         unused = error.refresh;
         return 'mismatch';
       }
+      if (needsFirstPassword(error)) return 'password_changed';
       const status = error?.response?.status;
       return status === 401 || status === 400 ? 'invalid' : isSuspended(error) ? 'suspended' : 'unavailable';
     } finally {

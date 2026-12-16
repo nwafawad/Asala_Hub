@@ -11,9 +11,9 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlmodel import Session
 
 from app.core.database import get_session
-from app.core.exceptions import PermissionDeniedError
-from app.models import User
-from app.schemas.auth import LoginResponse, UserRegister, TokenResponse, TokenRefreshRequest, UserRead, RoleSwitchRequest
+from app.core.exceptions import AuthenticationError, DomainException, PermissionDeniedError
+from app.models import FirstLogin, User
+from app.schemas.auth import FirstPassword, LoginResponse, UserRegister, TokenResponse, TokenRefreshRequest, UserRead, RoleSwitchRequest
 from app.core.dependencies import get_current_user
 from app.services import auth_service
 
@@ -47,6 +47,27 @@ def login(
         password=form_data.password,
         response=response,
     )
+
+
+def require_first_login(
+    body: FirstPassword, session: Session = Depends(get_session)
+) -> tuple[User, FirstLogin, str]:
+    """Require both the temporary password and a pending first login, never a bearer token."""
+    user, pending = auth_service.verify_account(session, body.email, body.temporary_password)
+    if not pending:
+        raise AuthenticationError("Invalid or already used temporary password")
+    if body.new_password == body.temporary_password:
+        raise DomainException("Choose a different password", status_code=422)
+    return user, pending, body.new_password
+
+
+@router.post("/first-password", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
+def first_password(
+    verified: tuple[User, FirstLogin, str] = Depends(require_first_login),
+    session: Session = Depends(get_session),
+) -> None:
+    """Set the first personal password. A separate sign-in establishes the session."""
+    auth_service.complete_first_login(session, *verified)
 
 
 @router.post("/refresh", response_model=TokenResponse)

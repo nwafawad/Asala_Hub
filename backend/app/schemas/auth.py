@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
 from typing import Annotated, Literal, Optional
-from pydantic import AfterValidator, BaseModel, EmailStr, ConfigDict
+from pydantic import AfterValidator, BaseModel, EmailStr, ConfigDict, ValidationError, model_validator
 from app.core.exceptions import DomainException
 from app.models import UserRole
 
@@ -16,6 +17,28 @@ def _check_password(password: str) -> str:
 
 
 NewPassword = Annotated[str, AfterValidator(_check_password)]
+
+
+def check_login_password(password: str) -> str:
+    """Reject characters removed by the login form before key derivation."""
+    if password != password.strip() or re.search(r"[\u200B-\u200F\uFEFF\u202A-\u202E]", password):
+        raise DomainException("Remove surrounding spaces and invisible directional marks", status_code=422)
+    return password
+
+
+class FirstPassword(BaseModel):
+    email: EmailStr
+    temporary_password: str
+    new_password: Annotated[NewPassword, AfterValidator(check_login_password)]
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def redact_invalid_payload(cls, data, handler):
+        # A missing field would otherwise echo the entire request, including both secrets.
+        try:
+            return handler(data)
+        except ValidationError:
+            raise DomainException("Invalid first password request", status_code=422) from None
 
 
 class UserRegister(BaseModel):

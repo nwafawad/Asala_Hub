@@ -216,7 +216,7 @@ def _lock_batch_parents(session: Session, actor: User, items: list[SyncTransacti
 
 
 def _activity_modules(session: Session, actor: User, transactions: list[SyncTransactionIn],
-                      existing: dict) -> dict[uuid.UUID, bool]:
+                      existing: dict) -> dict[uuid.UUID, crud_sync.ModuleAccess]:
     """Check every new student activity target in one read-only query.
 
     A target that another item in this batch writes is left out, so its
@@ -225,15 +225,16 @@ def _activity_modules(session: Session, actor: User, transactions: list[SyncTran
     if actor.role != UserRole.student:
         return {}
     written = {t.entity_id for t in transactions if not _is_activity(t)}
-    return crud_sync.get_active_module_ids(session, (
+    return crud_sync.get_module_access(session, (
         t.entity_id for t in transactions
         if _is_activity(t) and t.entity_id not in written and t.transaction_id not in existing
-    ))
+    ), actor.id if settings.COHORT_MODE == "enforce" else None)
 
 
 def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
            existing: TransactionLog | SubmissionConflict | None,
-           active_modules: dict[uuid.UUID, bool] | None = None, *, from_campus: bool = False) -> SyncTransactionResult:
+           active_modules: dict[uuid.UUID, crud_sync.ModuleAccess] | None = None,
+           *, from_campus: bool = False) -> SyncTransactionResult:
     if not MIN_SUPPORTED_SCHEMA_VERSION <= tx.schema_version <= CURRENT_SCHEMA_VERSION:
         return SyncTransactionResult(transaction_id=tx.transaction_id, status="unsupported_schema_version",
                                      code="upgrade", error="Unsupported schema version")
@@ -292,11 +293,14 @@ def _apply(session: Session, actor: User, tx: SyncTransactionIn, sequence: int,
     elif _is_activity(tx):
         if actor.role != UserRole.student:
             raise Rejection("Unauthorized student activity", "forbidden")
-        active = (active_modules or {}).get(tx.entity_id)
-        if active is None:
-            module = session.get(Module, tx.entity_id)
-            active = bool(module and not module.course.is_deleted)
-        if not active:
+        access = (active_modules or {}).get(tx.entity_id)
+        if access is None:
+            # A target touched by another item skipped the batch lookup.
+            student_id = actor.id if settings.COHORT_MODE == "enforce" else None
+            access = crud_sync.get_module_access(session, [tx.entity_id], student_id)[tx.entity_id]
+        if access == "unenrolled":
+            raise Rejection("Course enrollment required", "enrollment_required", status_code=403)
+        if access == "missing":
             if session.get(CurriculumDeletion, tx.entity_id):
                 raise Rejection("Curriculum item was deleted", "deleted_parent")
             raise Rejection("Missing module", "missing_parent", True)
@@ -333,6 +337,11 @@ def process_sync_batch(session: Session, user_id: uuid.UUID, batch: SyncBatchReq
     transactions = sorted(batch.transactions, key=lambda t: (priority.get(t.entity_type, 2), t.entity_id))
     ids = [t.transaction_id for t in transactions]
     if session.get_bind().dialect.name == "postgresql":
+        if actor.role == UserRole.student and settings.COHORT_MODE == "enforce":
+            # Cohort auditing imports the campus relay, which uses this module.
+            from app.services.cohorts import lock_placements
+
+            lock_placements(session, shared=True)
         # Serialize simultaneous retries before looking up the durable receipts.
         keys = sorted({int.from_bytes(i.bytes[:8], "big", signed=True) for i in ids})
         session.execute(sa_text(

@@ -13,7 +13,7 @@ from app.core.database import get_session
 from app.core.exceptions import PermissionDeniedError
 from app.core.dependencies import get_current_user, get_current_user_claims
 from app.schemas.auth import UserAuthClaims
-from app.models.user import User
+from app.models import FirstLogin, User
 from app.schemas.sync import SyncBatchRequest, SyncBatchResponse
 from app.services import campus_decisions, sync_service
 
@@ -70,7 +70,7 @@ def require_campus(authorization: str = Header(default="")) -> None:
 @router.post("/campus", response_model=SyncBatchResponse, dependencies=[Depends(require_campus)])
 def receive_campus_batch(batch: SyncBatchRequest, db: Session = Depends(get_session)):
     actor = db.get(User, batch.actor_id) if batch.actor_id else None
-    if not actor or actor.role == "admin":
+    if not actor or actor.role == "admin" or db.get(FirstLogin, actor.id):
         raise PermissionDeniedError()
     if any(tx.entity_type == campus_decisions.DECISION for tx in batch.transactions):
         if len(batch.transactions) != 1:

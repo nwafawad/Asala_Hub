@@ -3,10 +3,12 @@
  * Enables students to pre-fetch audio lectures for offline playback.
  */
 
+import { hostedMediaPath } from './hostedMedia';
+
 const AUDIO_CACHE_NAME = 'asala-audio-v1';
 
 export async function isAudioCached(audioUrl: string): Promise<boolean> {
-  if (typeof window === 'undefined' || !('caches' in window) || !audioUrl) return false;
+  if (typeof window === 'undefined' || !('caches' in window) || !audioUrl || hostedMediaPath(audioUrl)) return false;
   try {
     const cache = await caches.open(AUDIO_CACHE_NAME);
     const match = await cache.match(audioUrl);
@@ -18,11 +20,11 @@ export async function isAudioCached(audioUrl: string): Promise<boolean> {
 }
 
 export async function cacheAudioLecture(audioUrl: string): Promise<boolean> {
-  if (typeof window === 'undefined' || !('caches' in window) || !audioUrl) return false;
+  if (typeof window === 'undefined' || !('caches' in window) || !audioUrl || hostedMediaPath(audioUrl)) return false;
   try {
     const cache = await caches.open(AUDIO_CACHE_NAME);
     const response = await fetch(audioUrl);
-    if (response.ok) {
+    if (response.ok && !response.redirected && !/no-store|private/i.test(response.headers.get('Cache-Control') || '')) {
       await cache.put(audioUrl, response);
       return true;
     }
@@ -34,7 +36,7 @@ export async function cacheAudioLecture(audioUrl: string): Promise<boolean> {
 }
 
 export async function getCachedAudioObjectUrl(audioUrl: string): Promise<string | null> {
-  if (typeof window === 'undefined' || !('caches' in window) || !audioUrl) return null;
+  if (typeof window === 'undefined' || !('caches' in window) || !audioUrl || hostedMediaPath(audioUrl)) return null;
   try {
     const cache = await caches.open(AUDIO_CACHE_NAME);
     const response = await cache.match(audioUrl);
@@ -64,7 +66,7 @@ export function revokeAudioObjectUrl(url: string | null): void {
 }
 
 export async function evictAudioCache(audioUrl: string): Promise<boolean> {
-  if (typeof window === 'undefined' || !('caches' in window) || !audioUrl) return false;
+  if (typeof window === 'undefined' || !('caches' in window) || !audioUrl || hostedMediaPath(audioUrl)) return false;
   try {
     const cache = await caches.open(AUDIO_CACHE_NAME);
     return await cache.delete(audioUrl);

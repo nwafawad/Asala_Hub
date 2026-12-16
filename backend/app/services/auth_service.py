@@ -24,10 +24,11 @@ from app.core.security import (
     set_auth_cookies,
     clear_auth_cookies,
 )
-from app.models import User, RefreshToken, AccountStatus
+from app.models import User, FirstLogin, RefreshToken, AccountStatus
 from app.models.base import get_naive_utc_now
 from app.schemas.auth import LoginResponse, UserRead, UserRegister, TokenResponse
 from app.crud import user as crud_user
+from app.services.admin_accounts import revoke_user_sessions
 
 logger = logging.getLogger("asala_hub.auth")
 
@@ -86,16 +87,8 @@ def register_new_user(
     return _issue_tokens_and_session(session, new_user, response)
 
 
-def authenticate_user(
-    session: Session,
-    email: str,
-    password: str,
-    response: Response
-) -> LoginResponse:
-    """
-    Business workflow for user login authentication.
-    Verifies user credentials with uniform timing protection, issues access/refresh tokens.
-    """
+def verify_account(session: Session, email: str, password: str) -> tuple[User, Optional[FirstLogin]]:
+    """Verify credentials before reporting the account's first-login status."""
     user = crud_user.get_user_by_email(session, email)
     user_hash = user.password_hash if user else None
 
@@ -107,14 +100,39 @@ def authenticate_user(
 
     # Serialize issuance with suspension and password changes. Keep bcrypt
     # outside the lock and reject a password changed while we were checking it.
-    user = session.get(User, user.id, with_for_update=True, populate_existing=True)
-    if not user or user.password_hash != user_hash:
+    row = session.exec(
+        select(User, FirstLogin).outerjoin(FirstLogin, FirstLogin.user_id == User.id)
+        .where(User.id == user.id).with_for_update(of=User).execution_options(populate_existing=True)
+    ).first()
+    if not row or row[0].password_hash != user_hash:
         raise AuthenticationError("Incorrect email or password")
+    user, pending = row
     if user.status != AccountStatus.active:
         raise DomainException(
             "Your account has been suspended. Contact your administrator.",
             status_code=status.HTTP_403_FORBIDDEN
         )
+
+    return user, pending
+
+
+def complete_first_login(session: Session, user: User, pending: FirstLogin, password: str) -> None:
+    """Consume the first-login marker under the same account lock as verification."""
+    crud_user.update_user_password(session, user, password, commit=False)
+    revoke_user_sessions(session, user.id, commit=False)
+    session.delete(pending)
+    session.commit()
+
+
+def authenticate_user(
+    session: Session,
+    email: str,
+    password: str,
+    response: Response
+) -> LoginResponse:
+    user, pending = verify_account(session, email, password)
+    if pending:
+        raise ResourceConflictError("PASSWORD_CHANGE_REQUIRED")
 
     # Snapshot the checked row before commit expires it, avoiding a second query.
     profile = UserRead.model_validate(user)
@@ -140,7 +158,8 @@ def refresh_tokens(
     # of its session rows. Re-read both after waiting on concurrent requests.
     user = session.exec(
         select(User).join(RefreshToken, RefreshToken.user_id == User.id)
-        .where(RefreshToken.token_hash == token_hash)
+        .where(RefreshToken.token_hash == token_hash,
+               ~select(FirstLogin).where(FirstLogin.user_id == User.id).exists())
         .with_for_update(of=User).execution_options(populate_existing=True)
     ).first()
     if not user or user.status != AccountStatus.active:

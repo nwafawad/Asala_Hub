@@ -49,3 +49,10 @@ def submission_details(session: Session, actor: User, *, skip: int = 0, ids: lis
     else:
         query = query.offset(skip).limit(50)
     return session.exec(query).mappings().all()
+
+
+def grade_updates(session: Session, actor: User, since):
+    """Use the same history and deletion policy as grade polling."""
+    rows = session.exec(_visible(actor, Submission.grade).where(
+        Submission.grade.is_not(None), Submission.updated_at >= since))
+    return [dict(id=str(row.id), grade=row.grade, updated_at=row.updated_at.isoformat()) for row in rows]

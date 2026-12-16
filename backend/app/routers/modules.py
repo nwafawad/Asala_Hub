@@ -66,7 +66,7 @@ def list_modules(
 ) -> List[Module]:
     """
     List all modules for a specific course (syllabus).
-    Any authenticated user can read modules of a course.
+    Users with current course access can read modules of a course.
     """
     return crud_modules.get_course_syllabus(session, course.id, skip=skip, limit=limit)
 
@@ -84,15 +84,14 @@ def list_full_modules(
 
 @router.get("/{course_id}/modules/{module_id}", response_model=ModuleRead)
 def get_module(
-    course_id: uuid.UUID,
     module_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    course: Course = Depends(get_valid_course),
     session: Session = Depends(get_session)
 ) -> Module:
     """
     Get details of a single module.
     """
-    return _get_module_or_raise(session, module_id, course_id)
+    return _get_module_or_raise(session, module_id, course.id)
 
 
 @router.put("/{course_id}/modules/{module_id}", response_model=ModuleRead)

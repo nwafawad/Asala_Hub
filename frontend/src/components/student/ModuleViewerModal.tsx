@@ -1,6 +1,7 @@
 'use client';
 
 import { enqueue } from '@/lib/offline';
+import { hostedMediaPath, loadHostedMedia } from '@/lib/hostedMedia';
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { sanitizeHtml } from '@/lib/sanitize';
@@ -152,9 +153,31 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
     }
   }, [module]);
 
+  const hostedPath = module?.type === 'video' ? hostedMediaPath(module.videoUrl)
+    : module?.type === 'audio' ? hostedMediaPath(module.audioUrl) : null;
+  const [preview, setPreview] = useState<{ path: string; url: string | null }>();
+  const hostedUrl = preview?.path === hostedPath ? preview?.url : undefined;
+  useEffect(() => {
+    setPreview(undefined);
+    if (!isOpen || !hostedPath) return;
+    const controller = new AbortController();
+    let objectUrl: string | undefined;
+    loadHostedMedia(hostedPath, controller.signal).then(blob => {
+      if (controller.signal.aborted) return;
+      objectUrl = URL.createObjectURL(blob);
+      setPreview({ path: hostedPath, url: objectUrl });
+    }).catch(() => {
+      if (!controller.signal.aborted) setPreview({ path: hostedPath, url: null });
+    });
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [isOpen, hostedPath, isOnline]);
+
   // Load/unload HTML5 audio lecture
   useEffect(() => {
-    if (!module || module.type !== 'audio' || !module.audioUrl) {
+    if (!isOpen || !module || module.type !== 'audio' || !module.audioUrl) {
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current.src = '';
@@ -164,7 +187,12 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
 
     let revokeUrl: string | null = null;
 
+    let active = true;
     async function loadAudio() {
+      if (hostedPath) {
+        if (audioRef.current && hostedUrl) audioRef.current.src = hostedUrl;
+        return;
+      }
       if (module?.audioArrayBuffer) {
         const blob = new Blob([module.audioArrayBuffer], { type: 'audio/webm' });
         const objUrl = URL.createObjectURL(blob);
@@ -173,6 +201,10 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
         return;
       }
       const blobUrl = await getCachedAudioObjectUrl(module!.audioUrl!);
+      if (!active) {
+        if (blobUrl) revokeAudioObjectUrl(blobUrl);
+        return;
+      }
       if (blobUrl) {
         revokeUrl = blobUrl;
         if (audioRef.current) audioRef.current.src = blobUrl;
@@ -184,6 +216,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
     loadAudio();
 
     return () => {
+      active = false;
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current.src = '';
@@ -192,7 +225,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
       setIsPlaying(false);
       setCurrentTime(0);
     };
-  }, [module?.audioUrl, module?.type, module?.audioArrayBuffer]);
+  }, [isOpen, hostedPath, hostedUrl, module?.audioUrl, module?.type, module?.audioArrayBuffer]);
 
   // Sequence sorting for Next/Previous module navigation
   const sortedModulesList = useMemo(() => {
@@ -278,7 +311,8 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
     xl: 'text-lg leading-relaxed',
   };
 
-  const formattedYouTubeEmbedUrl = getYouTubeEmbedUrl(module.videoUrl);
+  const formattedYouTubeEmbedUrl = hostedPath ? null : getYouTubeEmbedUrl(module.videoUrl);
+  const mediaStatus = hostedUrl === null ? t.coursesPage.mediaUnavailable : t.coursesPage.loadingMedia;
 
   return (
     <div
@@ -489,7 +523,10 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                   {/* YouTube Portal Mode */}
                   {videoTabMode === 'portal' && (
                     <div className="flex flex-col gap-3">
-                      {formattedYouTubeEmbedUrl ? (
+                      {hostedPath ? (
+                        hostedUrl ? <video controls playsInline className="w-full aspect-video rounded-2xl" src={hostedUrl} />
+                          : <p role="status">{mediaStatus}</p>
+                      ) : formattedYouTubeEmbedUrl ? (
                         <div className="relative aspect-video w-full rounded-2xl bg-black overflow-hidden border border-border shadow-xl group">
                           <iframe
                             src={formattedYouTubeEmbedUrl}
@@ -526,7 +563,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                               {modalLang === 'ar' && module.titleAr ? module.titleAr : module.title}
                             </h4>
                             <p className="text-[11px] text-muted-foreground">
-                              YouTube Video Lecture • Intranet Streaming Portal
+                              {hostedPath ? t.coursesPage.onlineOnly : 'YouTube Video Lecture • Intranet Streaming Portal'}
                             </p>
                           </div>
                         </div>
@@ -572,11 +609,11 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-semibold text-primary">
                       <Volume2 className="w-4 h-4" />
-                      <span>Audio Lecture Player (Offline Intranet Stream)</span>
+                      <span>{hostedPath ? t.coursesPage.onlineOnly : 'Audio Lecture Player (Offline Intranet Stream)'}</span>
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <button
+                      {!hostedPath && <button
                         onClick={async () => {
                           if (module.audioUrl) {
                             const success = await cacheAudioLecture(module.audioUrl);
@@ -591,7 +628,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                       >
                         <Radio className="w-3 h-3 text-primary" />
                         <span>{isAudioCachedState ? 'Audio Cached in SW' : 'Prefetch Audio'}</span>
-                      </button>
+                      </button>}
 
                       {module.durationMinutes && (
                         <span className="text-xs text-muted-foreground flex items-center gap-1 font-mono">
@@ -602,9 +639,11 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                     </div>
                   </div>
 
+                  {hostedPath && !hostedUrl && <p role="status">{mediaStatus}</p>}
                   {/* Audio Controls */}
                   <div className="flex items-center gap-4 bg-card/80 p-3 rounded-xl border border-border">
                     <button
+                      disabled={!!hostedPath && !hostedUrl}
                       onClick={async () => {
                         if (!audioRef.current) return;
                         if (isPlaying) {
@@ -612,8 +651,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                           setIsPlaying(false);
                         } else {
                           audioRef.current.playbackRate = playbackSpeed;
-                          await audioRef.current.play().catch(() => {});
-                          setIsPlaying(true);
+                          await audioRef.current.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
                         }
                       }}
                       className="p-3 rounded-xl bg-primary text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer shadow-xs"

@@ -11,16 +11,18 @@ from typing import Optional
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, func, select, update
 
+from app.core.config import settings
 from app.core.exceptions import DomainException, ResourceConflictError
 from app.core.security import get_password_hash
 from app.crud.admin import create_audit_event
-from app.models import AccountStatus, RefreshToken, Submission, SyncStatus, User
+from app.models import AccountStatus, FirstLogin, RefreshToken, Submission, SyncStatus, User, UserRole
 from app.models.audit import AdminActionType
 from app.models.base import get_naive_utc_now
 from app.schemas.admin import (
     AdminUserCreatePayload, AdminUserCreateResponse, AdminUserRead,
     BulkUserCreatedItem, BulkUserImportError, BulkUserImportResponse,
 )
+from app.schemas.auth import check_login_password
 from app.services.import_recovery import claim_receipt, seal_result
 
 
@@ -41,6 +43,18 @@ def _account(payload: AdminUserCreatePayload) -> tuple[User, str]:
                 preferred_language=payload.preferred_language or "en"), password
 
 
+def _store_new_account(session: Session, user: User, password: str) -> None:
+    require_change = settings.COHORT_MODE in ("prepare", "enforce") and user.role in (
+        UserRole.student, UserRole.educator
+    )
+    if require_change:
+        check_login_password(password)
+    session.add(user)
+    session.flush()
+    if require_change:
+        session.add(FirstLogin(user_id=user.id))
+
+
 def _duplicate_email(exc: IntegrityError) -> bool:
     constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
     return constraint in {"ix_user_email", "user_email_key"} or "UNIQUE constraint failed: user.email" in str(exc.orig)
@@ -53,8 +67,7 @@ def create_user_by_admin(session: Session, payload: AdminUserCreatePayload,
         raise ResourceConflictError("An account with that email already exists.")
     user, password = _account(payload)
     try:
-        session.add(user)
-        session.flush()
+        _store_new_account(session, user, password)
         create_audit_event(session, admin_user.id, AdminActionType.account_created, user.id,
                            {"created_email": email, "assigned_role": user.role.value,
                             "creation_mode": payload.mode}, commit=False)
@@ -130,8 +143,7 @@ def bulk_import_users_by_admin(
     for (number, _), (user, password) in zip(pending, accounts):
         try:
             with session.begin_nested():
-                session.add(user)
-                session.flush()
+                _store_new_account(session, user, password)
         except IntegrityError as exc:
             if not _duplicate_email(exc):
                 raise
@@ -173,6 +185,8 @@ def reset_user_password(
     else:
         temp_pass = secrets.token_urlsafe(10)
 
+    if mode == "custom" and session.get(FirstLogin, u.id):
+        check_login_password(temp_pass)
     u.password_hash = get_password_hash(temp_pass)
     u.must_change_password = True
     u.updated_at = get_naive_utc_now()

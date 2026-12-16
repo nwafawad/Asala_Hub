@@ -200,3 +200,7 @@ Use synthetic accounts on a disposable deployment. For a paired rehearsal, provi
 cd backend
 PYTHONPATH=. pytest tests/test_sync.py::test_sync_three_way_merge_overlapping_conflict -vv
 ```
+
+## Cohort regression suites
+
+Run `python -m pytest -q tests/test_cohort*.py tests/test_enrollment.py` with the environment described above. Include migrated PostgreSQL for concurrent confirmations and submission vs. withdrawal ordering. The suites cover the aggregate inventory, role guards, CSV matching, dormant and overlapping grants, deleted content, direct resources, media, personal history, activity query counts and lost receipts. The frontend placement and admin tests exercise the gated console, CSV review and credential-free handoff.

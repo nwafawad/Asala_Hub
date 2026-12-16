@@ -8,13 +8,18 @@ and deleting Courses. Enforces role checking and course ownership.
 import uuid
 from typing import List, Optional
 from fastapi import APIRouter, Depends, status
-from sqlmodel import Session
+from sqlmodel import Session, col, select
+from app.core.config import settings
+from app.core.exceptions import ResourceConflictError
+from app.models import CohortCourse
+from app.services.cohorts import lock_placements
 
 from app.core.database import get_session
 from app.core.exceptions import ResourceNotFoundError
 from app.models import User, Course, UserRole
 from app.core.dependencies import (
     get_current_user,
+    check_course_access,
     require_role,
     get_valid_course_for_educator,
 )
@@ -51,10 +56,18 @@ def list_courses(
     session: Session = Depends(get_session)
 ) -> List[Course]:
     """
-    List all courses.
+    List courses visible to the current account.
     Optional query parameter `educator_id` filters courses owned by a specific educator.
     """
-    return crud_courses.get_courses(session, skip=skip, limit=limit, educator_id=educator_id)
+    student_id = None
+    if settings.COHORT_MODE == "enforce":
+        if current_user.role == UserRole.student:
+            student_id = current_user.id
+        elif current_user.role == UserRole.educator:
+            if educator_id and educator_id != current_user.id:
+                return []
+            educator_id = current_user.id
+    return crud_courses.get_courses(session, skip=skip, limit=limit, educator_id=educator_id, student_id=student_id)
 
 
 @router.get("/{course_id}", response_model=CourseReadWithModules)
@@ -69,6 +82,7 @@ def get_course(
     course = crud_courses.get_course_with_modules(session, course_id)
     if not course:
         raise ResourceNotFoundError("Course", course_id)
+    check_course_access(session, current_user, course)
     return course
 
 
@@ -94,5 +108,11 @@ def delete_course(
     Delete a course.
     Only the owning educator of the course is authorized to delete it.
     """
+    if settings.COHORT_MODE != "off":
+        lock_placements(session)
+        linked = session.exec(select(CohortCourse.id).where(
+            CohortCourse.course_id == course.id, col(CohortCourse.enabled).is_(True))).first()
+        if linked:
+            raise ResourceConflictError("Unlink this course from its cohorts before deleting it")
     crud_courses.delete_course(session, course)
     return None
