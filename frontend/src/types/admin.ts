@@ -1,7 +1,10 @@
 export type UserRoleType = 'student' | 'educator' | 'admin';
 export type AccountStatusType = 'active' | 'suspended';
 
+export type CohortMode = 'off' | 'prepare' | 'enforce';
+
 export interface AdminUserRead {
+  cohort_mode?: CohortMode;
   id: string;
   full_name: string;
   email: string;
@@ -19,7 +22,7 @@ export interface AdminUserRead {
 export interface CourseBasicInfo {
   id: string;
   title: string;
-  code: string;
+  cohorts?: { id: string; name: string }[];
 }
 
 export interface SubmissionBasicInfo {
@@ -102,6 +105,10 @@ export interface AuditEventRead {
 }
 
 export interface AdminDashboardStats {
+  cohort_mode?: CohortMode;
+  placed_students?: number;
+  unplaced_students?: number;
+  suspended_students?: number;
   total_students: number;
   total_educators: number;
   active_accounts: number;

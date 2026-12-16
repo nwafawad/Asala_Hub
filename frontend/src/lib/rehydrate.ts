@@ -99,7 +99,9 @@ async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
       pages<ModuleReadDTO>(store, '/courses/' + course.id + '/modules/full', 100).catch(failedPage)));
     modules.push(...group.flat().filter(m => !allowed || allowed.has(m.course_id)));
   }
-  const submissions = await submissionPages(store, gradesOnly, dirty, replaceable).catch(() => []);
+  // A complete roster with only a partial submission list cannot establish
+  // missing work. Mark the full pull for retry even if its courses arrived.
+  const submissions = await submissionPages(store, gradesOnly, dirty, replaceable).catch(failedPage);
   if (gradesOnly && !submissions.length) return;
   assertActive(store);
   // Do asynchronous cryptography outside IndexedDB's transaction lifetime.
@@ -158,7 +160,7 @@ async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
   if (!gradesOnly && !incomplete) unfinished.delete(store);
   rememberSubmissions(store, applied);
   if (store === db && queueChanged) window.dispatchEvent(new Event(QUEUE_CHANGED));
-  if (store === db && (applied.length || modules.length || courses.length)) notifyStorageUpdated();
+  if (store === db && (incomplete || applied.length || modules.length || courses.length)) notifyStorageUpdated();
 }
 
 export async function rehydrateStorage(force = false, gradesOnly = false) {

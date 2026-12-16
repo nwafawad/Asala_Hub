@@ -101,6 +101,7 @@ export function mapSubmissionReadToCached(
     assignmentId: dto.assignment_id,
     assessmentGeneration: dto.assessment_generation ?? 0,
     assignmentTitle: dto.assignment_title ?? assignmentTitle,
+    studentId: dto.student_id,
     studentName: dto.student_name ?? studentName,
     feedback: dto.feedback ?? undefined,
     attachments: dto.attachments?.map(f => ({ name: f.name, type: f.type, size: f.size,

@@ -1,5 +1,5 @@
 // Bump this version when the cached home page references new JS or CSS bundles.
-const CACHE_NAME = 'asala-lms-v8';
+const CACHE_NAME = 'asala-lms-v9';
 const STATIC_ASSETS = [
   '/',
   '/icon-32.png',

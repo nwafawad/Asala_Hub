@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { CourseCountLabel } from './PlacementReport';
 import type { PlaceStudents } from './PlaceStudentsButton';
 import dynamic from 'next/dynamic';
 import { useUserManagement } from '@/hooks/useUserManagement';
@@ -50,6 +51,7 @@ const UserTableRow: React.FC<UserTableRowProps> = React.memo(({
   onReactivate,
   onForceLogout,
 }) => {
+  const { t } = useI18n();
   return (
     <tr className="hover:bg-muted/30 transition-colors">
       <td className="py-3.5 px-4 font-semibold text-foreground">
@@ -61,7 +63,7 @@ const UserTableRow: React.FC<UserTableRowProps> = React.memo(({
             <span className="truncate">{u.full_name}</span>
             {u.must_change_password && (
               <span className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
-                Password Reset Required
+                {t.placementReport.resetFlag}
               </span>
             )}
           </div>
@@ -72,13 +74,13 @@ const UserTableRow: React.FC<UserTableRowProps> = React.memo(({
 
       <td className="py-3.5 px-4 font-semibold text-foreground">
         <span className="px-2 py-0.5 rounded bg-muted text-[11px] font-mono">
-          {u.course_count} {u.course_count === 1 ? 'course' : 'courses'}
+          {u.course_count}
         </span>
       </td>
 
       <td className="py-3.5 px-4">
         <StatusPill status={u.status === 'active' ? 'synced' : 'error'}>
-          {u.status.toUpperCase()}
+          {t.placement[u.status]}
         </StatusPill>
       </td>
 
@@ -342,17 +344,17 @@ export const UserManagementView: React.FC<{ onPlaceStudents?: PlaceStudents }> =
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full text-start border-collapse">
               <thead>
                 <tr className="border-b border-border bg-muted/30 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <th className="py-3.5 px-4">User Name</th>
-                  <th className="py-3.5 px-4">Email Address</th>
+                  <th className="py-3.5 px-4">{t.placementReport.name}</th>
+                  <th className="py-3.5 px-4">{t.placementReport.email}</th>
                   <th className="py-3.5 px-4">
-                    {activeRoleTab === 'educator' ? 'Assigned Courses' : 'Enrolled Courses'}
+                    <CourseCountLabel role={activeRoleTab} mode={users[0]?.cohort_mode} />
                   </th>
-                  <th className="py-3.5 px-4">Account Status</th>
-                  <th className="py-3.5 px-4">Last Activity</th>
-                  <th className="py-3.5 px-4 text-right">Actions</th>
+                  <th className="py-3.5 px-4">{t.placementReport.status}</th>
+                  <th className="py-3.5 px-4">{t.placementReport.updated}</th>
+                  <th className="py-3.5 px-4 text-right">{t.placementReport.menu}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border text-xs">

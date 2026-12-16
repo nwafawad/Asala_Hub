@@ -77,6 +77,7 @@ For the course, module and assignment tables below, **any** means any active sig
 | :--- | :--- | :--- | :--- | :--- |
 | POST | `/courses/` | educator | `CourseCreate {title (1-200), description (≤2000)}` | 201 `CourseRead` |
 | GET | `/courses/` | any | `skip=0`, `limit=100`, `educator_id?` | `CourseRead[]` (not deleted, newest first) |
+| GET | `/courses/{course_id}/roster` | owner or admin | `skip=0`, `limit=100` (1–100), optional `cohort_id` and `search` | [Course roster](#course-roster) |
 | GET | `/courses/{course_id}` | any | | `CourseReadWithModules` (includes full `ModuleRead[]`) |
 | PUT | `/courses/{course_id}` | edu-owner | `CourseUpdate {title?, description?}` | `CourseRead` |
 | DELETE | `/courses/{course_id}` | edu-owner | | 204 soft delete. In `prepare` or `enforce`, 409 while any cohort link is enabled. See [unlinking a course](cohorts.md#unlinking-a-course-before-deletion). |
@@ -173,7 +174,7 @@ All require role `admin` unless noted.
 | GET | `/admin/conflicts` | `skip`, `limit` | Unresolved conflicts with student, assignment, `conflict_transaction_id` and stored `conflict_payload` |
 | POST | `/admin/conflicts/{submission_id}/resolve` | `{conflict_transaction_id, strategy: keep_server\|accept_client\|manual_merge, content?, grade?, feedback?, grade_status?, resolution_note?}` | `ConflictSubmissionRead` on success. A changed answer clears the old grade, status and feedback unless `grade` is supplied. Echo the ID you reviewed. A mismatch returns 409. Only pre-migration candidates can omit the ID. Returns 400 if there is no unresolved conflict. |
 | GET | `/admin/health` | | `{status, database, total_transaction_logs, unresolved_conflicts, max_server_sequence, users_count{role: n}}` |
-| GET | `/admin/dashboard-stats` | | `{total_students, total_educators, active_accounts, suspended_accounts, unresolved_conflicts, pending_sync_items, recent_audit_events[]}` |
+| GET | `/admin/dashboard-stats` | | `{cohort_mode, total_students, total_educators, active_accounts, suspended_accounts, placed_students, unplaced_students, suspended_students, unresolved_conflicts, pending_sync_items, recent_audit_events[]}` |
 | POST | `/admin/users` | `{full_name, email, role=student, preferred_language, mode: generate\|custom, custom_password?}` | 201 `{user, temporary_password, message}`. Sets `must_change_password` and records `account_created`. |
 | POST | `/admin/users/bulk-import` | Multipart `file` (CSV with `full_name`, `email`, optional `role`, `preferred_language`/`language`) and optional `recovery_key` | `{import_id, total_rows, success_count, skipped_count, created_users[{..., temporary_password, credential_invalidated}], errors[{row_number, email, reason}], message}`. Audit event `bulk_accounts_created`. |
 | GET | `/admin/users` | `skip`, `limit`, `role?`, `status?`, `search?` | `AdminUserRead[]` with `course_count`, `submission_count`, `pending_sync_count` |
@@ -212,3 +213,11 @@ All routes below require `require_admin`. `GET /admin/cohort-mode` reports the s
 | POST `/admin/cohort-changes/apply` | Send the same change plus `operation_id` (UUID) and `review_token`. Retry an uncertain outcome with the same body. Reload and preview again after a 409. |
 
 Change fields include `cohort_id`, `revision`, optional `member_ids` and `member_status`, `enable_courses`, `disable_courses` and `status`. A transfer uses `member_ids` and `transfer_to` with two active groups. Active students and courses must be present at activation. Administrators can restore an archive to draft for review.
+
+## Course roster
+
+`GET /courses/{course_id}/roster` takes an authenticated course owner or administrator. In `off` mode it returns 404. In both `prepare` and `enforce` it reports distinct active learners in this course even before their first submission. Search matches student names and email addresses within that scope. A cohort filter restricts the students while retaining their other active sources for this course.
+
+The response includes `course_id`, `revision`, filtered `total`, active linked `cohorts` with IDs, names, codes and terms, and a page of `students` with `student_id`, `full_name`, `email` and `cohort_ids`. The revision tracks displayed fields and grant paths. Restart pagination if it changes. A disabled register returns 404 with `code=ROSTER_DISABLED`. A deleted course returns a plain 404. See `backend/app/crud/enrollment.py` and `backend/app/schemas/courses.py`.
+
+In preparation and enforcement modes, the admin directory and user detail return the student's distinct assigned `course_count` and up to five course previews with source cohorts. In preparation mode this previews placement while the catalog is open. In off mode the existing catalog count is retained. The dashboard separates placed and unplaced active learners from suspended learners. Hide placement figures when the mode is off.

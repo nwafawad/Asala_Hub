@@ -5,6 +5,8 @@ from datetime import datetime
 from typing import Optional, List, Dict, Literal
 from pydantic import BaseModel, Field, EmailStr
 
+from app.core.config import settings
+from app.schemas.courses import CourseCohort
 from app.models.assignment import SyncStatus
 from app.models.user import UserRole, AccountStatus
 from app.models.audit import AdminActionType
@@ -97,6 +99,7 @@ class AdminUserRead(BaseModel):
     preferred_language: str
     created_at: datetime
     updated_at: datetime
+    cohort_mode: str = Field(default_factory=lambda: settings.COHORT_MODE)
     course_count: int = 0
     submission_count: int = 0
     pending_sync_count: int = 0
@@ -109,6 +112,7 @@ class AdminUserRead(BaseModel):
 class CourseBasicInfo(BaseModel):
     id: uuid.UUID
     title: str
+    cohorts: list[CourseCohort] = Field(default_factory=list)
 
 
 class SubmissionBasicInfo(BaseModel):
@@ -234,7 +238,11 @@ class AdminDashboardStats(BaseModel):
     """
     Aggregated summary statistics for the admin dashboard.
     """
+    cohort_mode: str = Field(default_factory=lambda: settings.COHORT_MODE)
     total_students: int = 0
+    placed_students: int = 0
+    unplaced_students: int = 0
+    suspended_students: int = 0
     total_educators: int = 0
     active_accounts: int = 0
     suspended_accounts: int = 0

@@ -38,6 +38,12 @@ class ResourceNotFoundError(DomainException):
         super().__init__(message=message, status_code=status.HTTP_404_NOT_FOUND)
 
 
+class RosterDisabledError(DomainException):
+    def __init__(self):
+        super().__init__("Roster unavailable", status_code=status.HTTP_404_NOT_FOUND,
+                         details={"code": "ROSTER_DISABLED"})
+
+
 class PermissionDeniedError(DomainException):
     """Raised when an authenticated user lacks permission to access or modify a resource."""
 
@@ -66,8 +72,11 @@ class AuthenticationError(DomainException):
 async def domain_exception_handler(request: Request, exc: DomainException) -> JSONResponse:
     """FastAPI global exception handler for DomainException subclasses."""
     headers = exc.details.get("headers") if exc.details else None
+    content = {"detail": exc.message}
+    if "code" in exc.details:
+        content["code"] = exc.details["code"]
     return JSONResponse(
         status_code=exc.status_code,
-        content={"detail": exc.message},
+        content=content,
         headers=headers,
     )

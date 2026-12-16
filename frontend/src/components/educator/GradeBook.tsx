@@ -1,104 +1,26 @@
 'use client';
 
-import { hasConfirmedGrade, readSubmissions, queueSubmission } from '@/lib/offline';
-
-import React, { useState, useEffect } from 'react';
-import { db, CachedSubmission, TransactionLogItem } from '@/lib/db';
+import React, { useState } from 'react';
+import { Eye, FileCheck, Paperclip, Search, User } from 'lucide-react';
+import { db, type CachedSubmission, type TransactionLogItem } from '@/lib/db';
 import { generateUUID } from '@/lib/uuid';
-import { rehydrateStorage } from '@/lib/rehydrate';
+import { hasConfirmedGrade, queueSubmission } from '@/lib/offline';
 import { useI18n } from '@/context/I18nContext';
 import { useOverlay } from '@/context/OverlayContext';
 import { useAuth } from '@/context/AuthContext';
-import { useStorageUpdateListener } from '@/hooks/useStorageUpdateListener';
+import { AssessmentFilters, AssignmentSummary, useAssessmentReports } from './AssessmentReports';
 import { SubmissionGrader } from './SubmissionGrader';
-import {
-  FileCheck,
-  ShieldCheck,
-  CheckCircle2,
-  Clock,
-  AlertCircle,
-  Search,
-  Filter,
-  Eye,
-  Award,
-  User,
-  Paperclip,
-} from 'lucide-react';
-import { StatusPill } from '@/components/ui/StatusPill';
-import { InfoTooltip } from '@/components/ui/InfoTooltip';
 
 export const GradeBook: React.FC = () => {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const labels = t.educator.gradeBook;
   const { user } = useAuth();
   const { showToast } = useOverlay();
-  const [submissions, setSubmissions] = useState<CachedSubmission[]>([]);
-  const [moduleMetrics, setModuleMetrics] = useState({ avgCompletion: 0, cacheReadiness: 0 });
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [activeTab, setActiveTab] = useState<'assignments' | 'modules'>('assignments');
+  const data = useAssessmentReports();
+  const [history, setHistory] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'graded'>('all');
   const [activeGraderSubmission, setActiveGraderSubmission] = useState<CachedSubmission | null>(null);
-
-  const loadSubmissions = async () => {
-    const subList = await readSubmissions();
-    setSubmissions(subList);
-  };
-
-  const [triggerRefresh, setTriggerRefresh] = useState(0);
-
-  useStorageUpdateListener(React.useCallback(() => {
-    setTriggerRefresh(prev => prev + 1);
-  }, []));
-
-  useEffect(() => {
-    let isMounted = true;
-
-    async function init() {
-      try {
-        setIsLoading(true);
-        // 1. Instant Load from IndexedDB cache
-        const [subList, moduleList] = await Promise.all([
-          readSubmissions(),
-          db.cachedModules.toArray(),
-        ]);
-        if (isMounted) {
-          setSubmissions(subList);
-
-          const totalModules = moduleList.length;
-          if (totalModules > 0) {
-            const completedCount = moduleList.filter(m => m.isCompleted).length;
-            const cachedCount = moduleList.filter(m => m.isCachedOffline).length;
-            setModuleMetrics({
-              avgCompletion: Math.round((completedCount / totalModules) * 100),
-              cacheReadiness: Math.round((cachedCount / totalModules) * 100),
-            });
-          } else {
-            setModuleMetrics({ avgCompletion: 0, cacheReadiness: 0 });
-          }
-          setIsLoading(false);
-        }
-
-        // Storage notifications already reflect the latest local data. Hydrate only on entry.
-        if (triggerRefresh === 0 && navigator.onLine) {
-          await rehydrateStorage();
-          if (isMounted) {
-            const updatedSubList = await readSubmissions();
-            setSubmissions(updatedSubList);
-          }
-        }
-      } catch (err) {
-        console.error('Error loading submissions for GradeBook:', err);
-      } finally {
-        if (isMounted) setIsLoading(false);
-      }
-    }
-
-    init();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [triggerRefresh]);
 
   const handleSaveGrade = async (
     submissionId: string,
@@ -114,7 +36,7 @@ export const GradeBook: React.FC = () => {
           sub.syncStatus !== row.syncStatus || sub.pendingId !== row.pendingId) {
         setActiveGraderSubmission(null);
         showToast(t.syncStatus.staleGrade, 'warning');
-        await loadSubmissions();
+        data.reload();
         return;
       }
 
@@ -157,244 +79,115 @@ export const GradeBook: React.FC = () => {
       showToast(
         t.educator.gradeBook.awaitingSync,
         'success',
-        t.educator?.gradeBook?.gradeSavedToast || 'Grade saved locally. Logged for server sync.'
+        labels.gradeSavedToast
       );
 
       setActiveGraderSubmission(null);
-      await loadSubmissions();
+      data.reload();
     } catch (err) {
       console.error('Error saving grade:', err);
       showToast(t.syncStatus.saveFailed, 'error');
     }
   };
 
-  const filteredSubmissions = React.useMemo(() => {
-    return submissions.filter(sub => {
-      const matchesSearch =
-        sub.studentName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        sub.assignmentTitle.toLowerCase().includes(searchQuery.toLowerCase());
-
-      const isGraded = hasConfirmedGrade(sub);
-      if (statusFilter === 'pending' && isGraded) return false;
-      if (statusFilter === 'graded' && !isGraded) return false;
-
-      return matchesSearch;
-    });
-  }, [submissions, searchQuery, statusFilter]);
-
-  const totalCount = submissions.length;
+  // Unlinked legacy answers and students who left the course remain gradable.
+  // Without an active roster the normal grade queue stays available.
+  const fallback = data.register.disabled || data.owned.disabled ||
+    (!data.owned.loading && !data.owned.error && !data.owned.courseId);
+  const showHistory = history || fallback;
+  const submissions = showHistory ? data.submissions.filter(sub => sub.syncStatus !== 'draft')
+    : data.visible.flatMap(report => report.rows);
+  const students = new Map(data.register.students.map(student => [student.student_id, student]));
+  const identity = (sub: CachedSubmission) => !showHistory && sub.studentId ? students.get(sub.studentId) : undefined;
+  const query = searchQuery.trim().toLocaleLowerCase();
+  const filteredSubmissions = submissions.filter(sub => {
+    const student = identity(sub);
+    if (query && ![sub.studentName, sub.assignmentTitle, student?.full_name, student?.email]
+      .some(text => text?.toLocaleLowerCase().includes(query))) return false;
+    const graded = hasConfirmedGrade(sub);
+    return statusFilter === 'all' || (statusFilter === 'graded' ? graded : !graded);
+  });
   const gradedCount = submissions.filter(hasConfirmedGrade).length;
-  const pendingCount = totalCount - gradedCount;
+  const filters = [
+    ['all', labels.all, submissions.length],
+    ['pending', labels.awaiting, submissions.length - gradedCount],
+    ['graded', labels.confirmedCount, gradedCount],
+  ] as const;
 
   return (
-    <div className="flex flex-col gap-8 max-w-7xl mx-auto animate-in fade-in duration-200">
-      {/* Header Banner */}
-      <div className="p-6 rounded-2xl bg-card border border-border shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <h2 className="text-2xl font-bold font-heading text-foreground">
-              {t.educator?.gradeBook?.title || 'Offline Grade Book & Submissions Grader'}
-            </h2>
-            <InfoTooltip
-              title={t.educator?.gradeBook?.title}
-              content={t.educator?.gradeBook?.precedenceBanner}
-            />
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {t.educator?.gradeBook?.subtitle ||
-              'Review student submissions and record authoritative grades locally.'}
-          </p>
-        </div>
-      </div>
+    <div className="mx-auto flex w-full min-w-0 max-w-7xl flex-col gap-5">
+      <header className="space-y-2 rounded-2xl border border-border bg-card p-5 shadow-xs">
+        <h2 className="font-heading text-2xl font-bold">{labels.title}</h2>
+        <p className="text-sm text-muted-foreground">{labels.subtitle} {labels.precedenceBanner}</p>
+      </header>
 
-      {/* Sub-tab Navigation Bar */}
-      <div className="grid grid-cols-2 lg:flex lg:self-start gap-2 p-1.5 rounded-2xl bg-muted border border-border">
-        <button
-          onClick={() => setActiveTab('assignments')}
-          className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 max-lg:min-h-11 px-2 sm:px-4 py-2 rounded-xl text-xs font-bold text-balance transition-all cursor-pointer ${
-            activeTab === 'assignments'
-              ? 'bg-card text-foreground shadow-xs'
-              : 'text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <FileCheck className="size-4 shrink-0 text-amber-500" />
-          <span>Assignments & Graded Work</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('modules')}
-          className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 max-lg:min-h-11 px-2 sm:px-4 py-2 rounded-xl text-xs font-bold text-balance transition-all cursor-pointer ${
-            activeTab === 'modules'
-              ? 'bg-card text-foreground shadow-xs'
-              : 'text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <CheckCircle2 className="size-4 shrink-0 text-emerald-500" />
-          <span>Module Completion & Reading Progress</span>
-        </button>
-      </div>
-
-      {activeTab === 'assignments' ? (
-        <>
-          {/* Prominent Educator Precedence Banner */}
-          <div className="p-4 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs flex items-center gap-3">
-            <ShieldCheck className="w-5 h-5 shrink-0 text-amber-600 dark:text-amber-400" />
-            <span className="font-medium leading-relaxed">
-              {t.educator?.gradeBook?.precedenceBanner}
-            </span>
-          </div>
-
-          {/* Stats Summary Cards */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            <div className="p-5 rounded-2xl bg-card border border-border flex items-center justify-between">
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground">Total Submissions</span>
-                <span className="text-2xl font-bold font-heading text-foreground">{totalCount}</span>
-              </div>
-              <div className="p-3 rounded-xl bg-primary/10 text-primary">
-                <FileCheck className="w-5 h-5" />
-              </div>
-            </div>
-
-            <div className="p-5 rounded-2xl bg-card border border-border flex items-center justify-between">
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground">Pending Review</span>
-                <span className="text-2xl font-bold font-heading text-amber-600 dark:text-amber-400">
-                  {pendingCount}
-                </span>
-              </div>
-              <div className="p-3 rounded-xl bg-amber-500/10 text-amber-500">
-                <Clock className="w-5 h-5" />
-              </div>
-            </div>
-
-            <div className="p-5 rounded-2xl bg-card border border-border flex items-center justify-between">
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground">Graded & Verified</span>
-                <span className="text-2xl font-bold font-heading text-emerald-600 dark:text-emerald-400">
-                  {gradedCount}
-                </span>
-              </div>
-              <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-500">
-                <CheckCircle2 className="w-5 h-5" />
-              </div>
-            </div>
-          </div>
-        </>
-      ) : (
-        /* Module Completion & Reading Progress Sub-view */
-        <div className="p-6 rounded-2xl bg-card border border-border flex flex-col gap-6">
-          <div className="flex flex-col gap-3 items-start sm:flex-row sm:items-center justify-between">
-            <div>
-              <h3 className="text-base font-bold text-foreground">Learning Content Reading & Consumption Progress</h3>
-              <p className="text-xs text-muted-foreground">
-                Track offline caching readiness and reading/listening completion across all enrolled students.
-              </p>
-            </div>
-            <span className="px-3 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 text-xs font-bold">
-              Completion Tracking Active
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 rounded-xl bg-muted/30 border border-border flex flex-col gap-2">
-              <span className="text-xs font-semibold text-muted-foreground">Average Module Completion Rate</span>
-              <div className="flex items-center justify-between">
-                <span className="text-2xl font-bold text-foreground">{moduleMetrics.avgCompletion}%</span>
-                <div className="w-24 bg-muted rounded-full h-2 overflow-hidden">
-                  <div className="bg-emerald-500 h-full transition-all duration-300" style={{ width: `${moduleMetrics.avgCompletion}%` }} />
-                </div>
-              </div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-muted/30 border border-border flex flex-col gap-2">
-              <span className="text-xs font-semibold text-muted-foreground">Offline Audio & Media Cache Readiness</span>
-              <div className="flex items-center justify-between">
-                <span className="text-2xl font-bold text-foreground">{moduleMetrics.cacheReadiness}%</span>
-                <div className="w-24 bg-muted rounded-full h-2 overflow-hidden">
-                  <div className="bg-primary h-full transition-all duration-300" style={{ width: `${moduleMetrics.cacheReadiness}%` }} />
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+      {!fallback && <div className="grid grid-cols-2 gap-2 rounded-2xl border border-border bg-muted p-1.5 sm:self-start">
+        {[false, true].map(show => (
+          <button type="button" key={String(show)} aria-pressed={history === show}
+            onClick={() => setHistory(show)}
+            className="min-h-11 rounded-xl px-3 text-xs font-semibold text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs">
+            {show ? labels.history : labels.current}
+          </button>
+        ))}
+      </div>}
+      {!history && <AssessmentFilters data={data} />}
+      {!showHistory && !data.current && data.register.offline && !data.register.loading && (
+        <p role="status" className="text-sm text-muted-foreground">{labels.offlineHistory}</p>
       )}
+      {showHistory && <p className="text-xs text-muted-foreground">
+        {fallback && <strong className="me-2">{labels.history}</strong>}
+        {labels.historyHint}
+      </p>}
+      {!showHistory && data.selected && <AssignmentSummary key={data.selected.item.id} report={data.selected}
+        certainty={data.missingCertainty(data.selected)} />}
 
-      {/* Filter & Search Bar */}
-      <div className="p-4 rounded-2xl bg-card border border-border flex flex-col lg:flex-row items-center justify-between gap-4">
-        <div className="relative w-full lg:w-80">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground rtl:left-auto rtl:right-3.5" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search by student or assignment..."
-            className="w-full max-lg:min-h-11 ps-9 pe-4 py-2 rounded-xl bg-background border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/50 text-foreground"
-          />
-        </div>
-
-        <div className="grid grid-cols-3 w-full gap-1 sm:gap-2 lg:flex lg:w-auto lg:shrink-0">
-          <button
-            onClick={() => setStatusFilter('all')}
-            className={`max-lg:min-h-11 px-1 sm:px-3.5 py-1.5 rounded-xl text-xs font-semibold text-balance transition-colors cursor-pointer ${
-              statusFilter === 'all'
-                ? 'bg-primary text-primary-foreground'
-                : 'bg-muted/50 text-muted-foreground hover:bg-muted'
-            }`}
-          >
-            All Submissions
-          </button>
-          <button
-            onClick={() => setStatusFilter('pending')}
-            className={`max-lg:min-h-11 px-1 sm:px-3.5 py-1.5 rounded-xl text-xs font-semibold text-balance transition-colors cursor-pointer ${
-              statusFilter === 'pending'
-                ? 'bg-amber-500 text-white'
-                : 'bg-muted/50 text-muted-foreground hover:bg-muted'
-            }`}
-          >
-            Needs Grading
-          </button>
-          <button
-            onClick={() => setStatusFilter('graded')}
-            className={`max-lg:min-h-11 px-1 sm:px-3.5 py-1.5 rounded-xl text-xs font-semibold text-balance transition-colors cursor-pointer ${
-              statusFilter === 'graded'
-                ? 'bg-emerald-600 text-white'
-                : 'bg-muted/50 text-muted-foreground hover:bg-muted'
-            }`}
-          >
-            Graded
-          </button>
+      {(showHistory || data.current) && <>
+      <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 lg:flex-row lg:items-center">
+        <label className="relative min-w-0 flex-1">
+          <Search aria-hidden className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <input type="search" aria-label={labels.search} placeholder={labels.search} value={searchQuery}
+            onChange={event => setSearchQuery(event.target.value)}
+            className="min-h-11 w-full rounded-xl border border-border bg-background ps-9 pe-3 text-xs" />
+        </label>
+        <div role="group" aria-label={labels.filterStatus} className="grid grid-cols-3 gap-1 text-xs lg:max-w-2xl">
+          {filters.map(([key, label, count]) => <button key={key} type="button"
+            aria-pressed={statusFilter === key} onClick={() => setStatusFilter(key)}
+            className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-xl bg-muted/50 p-2 text-balance font-semibold wrap-anywhere aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+            {label} <span className="tabular-nums">{count}</span>
+          </button>)}
         </div>
       </div>
 
       {/* Submissions Master Table */}
       <div className="p-5 rounded-2xl bg-card border border-border overflow-hidden">
-        {filteredSubmissions.length === 0 ? (
-          <div className="p-12 text-center flex flex-col items-center justify-center gap-3">
+        {data.failed ? <p role="alert">{labels.failed}</p> :
+          data.loading ? <p role="status">{labels.loading}</p> : filteredSubmissions.length === 0 ? (
+          <div className="py-8 text-center flex flex-col items-center justify-center gap-3">
             <FileCheck className="w-10 h-10 text-muted-foreground/40" />
-            <p className="text-xs text-muted-foreground">No submissions found matching your filters.</p>
+            <p className="text-xs text-muted-foreground">{labels.empty}</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-start border-collapse max-xl:block">
               <thead className="max-xl:sr-only">
                 <tr className="border-b border-border text-muted-foreground font-semibold">
-                  <th className="py-3 px-4 text-start">{t.educator?.gradeBook?.studentName || 'Student Name'}</th>
-                  <th className="py-3 px-4 text-start">{t.educator?.gradeBook?.assignment || 'Assignment'}</th>
-                  <th className="py-3 px-4 text-start">{t.educator?.gradeBook?.submittedAt || 'Submitted At'}</th>
-                  <th className="py-3 px-4 text-center">Attachments</th>
-                  <th className="py-3 px-4 text-center">{t.educator?.gradeBook?.score || 'Score'}</th>
-                  <th className="py-3 px-4 text-center">{t.educator?.gradeBook?.gradeStatus || 'Status'}</th>
-                  <th className="py-3 px-4 text-end">{t.educator?.gradeBook?.actions || 'Actions'}</th>
+                  <th className="py-3 px-4 text-start">{labels.studentName}</th>
+                  <th className="py-3 px-4 text-start">{labels.assignment}</th>
+                  <th className="py-3 px-4 text-start">{labels.submittedAt}</th>
+                  <th className="py-3 px-4 text-center">{labels.attachments}</th>
+                  <th className="py-3 px-4 text-center">{labels.score}</th>
+                  <th className="py-3 px-4 text-center">{labels.gradeStatus}</th>
+                  <th className="py-3 px-4 text-end">{labels.actions}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border max-xl:block">
                 {filteredSubmissions.map(sub => {
+                  const student = identity(sub);
                   const isGraded = hasConfirmedGrade(sub);
-                  const status = sub.syncStatus === 'pending' ? t.educator?.gradeBook?.awaitingSync :
-                    sub.syncStatus === 'failed' && sub.pendingId ? t.educator?.gradeBook?.gradeRejected :
-                    sub.syncStatus === 'failed' ? t.educator?.gradeBook?.inConflict :
-                    t.educator?.gradeBook?.needsReview;
+                  const status = sub.syncStatus === 'pending' ? labels.awaitingSync :
+                    sub.syncStatus === 'failed' && sub.pendingId ? labels.gradeRejected :
+                    sub.syncStatus === 'failed' ? labels.inConflict :
+                    labels.needsReview;
                   const hasAttachments = sub.attachments && sub.attachments.length > 0;
 
                   return (
@@ -402,18 +195,21 @@ export const GradeBook: React.FC = () => {
                       <td className="col-span-2 xl:py-3.5 xl:px-4 font-bold text-foreground">
                         <span className="inline-flex items-center gap-2">
                           <User className="size-4 shrink-0 text-primary" />
-                          {sub.studentName}
+                          <span className="min-w-0 wrap-anywhere">
+                            <bdi>{student?.full_name ?? sub.studentName}</bdi>
+                            {student && <bdi className="block font-normal text-muted-foreground">{student.email}</bdi>}
+                          </span>
                         </span>
                       </td>
                       <td className="col-span-2 xl:py-3.5 xl:px-4 font-medium text-foreground">{sub.assignmentTitle}</td>
                       <td className="xl:py-3.5 xl:px-4 text-muted-foreground font-mono text-[11px]">
-                        {new Date(sub.submittedAt).toLocaleDateString()}
+                        {new Date(sub.submittedAt).toLocaleDateString(language)}
                       </td>
                       <td className="xl:py-3.5 xl:px-4 text-end xl:text-center font-mono">
                         {hasAttachments ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-primary/10 text-primary text-[10px] font-bold">
                             <Paperclip className="w-3 h-3" />
-                            {sub.attachments?.length} files
+                            {sub.attachments?.length} {labels.files}
                           </span>
                         ) : (
                           <span className="hidden xl:inline text-muted-foreground/60">—</span>
@@ -432,11 +228,11 @@ export const GradeBook: React.FC = () => {
                       <td className="xl:py-3.5 xl:px-4 text-end xl:text-center [&>span]:inline-block">
                         {isGraded && sub.gradeStatus === 'needs_revision' ? (
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                            {t.educator?.gradeBook?.needsRevision}
+                            {labels.needsRevision}
                           </span>
                         ) : isGraded ? (
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                            {t.educator?.gradeBook?.confirmed}
+                            {labels.confirmed}
                           </span>
                         ) : (
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400">
@@ -451,7 +247,7 @@ export const GradeBook: React.FC = () => {
                           className="inline-flex items-center justify-center max-xl:w-full max-xl:min-h-11 gap-1.5 px-3 py-1.5 rounded-xl bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <Eye className="w-3.5 h-3.5" />
-                          <span>{t.educator?.gradeBook?.gradeAction || 'Inspect & Grade'}</span>
+                          <span>{labels.gradeAction}</span>
                         </button>
                       </td>
                     </tr>
@@ -462,6 +258,8 @@ export const GradeBook: React.FC = () => {
           </div>
         )}
       </div>
+
+      </>}
 
       {/* Submission Grader Drawer / Modal */}
       {activeGraderSubmission && (

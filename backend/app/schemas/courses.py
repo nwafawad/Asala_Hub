@@ -42,3 +42,27 @@ class CourseReadWithModules(CourseRead):
     """
     modules: List[ModuleRead] = Field(default_factory=list)
 
+
+class CourseCohort(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class RosterCohort(CourseCohort):
+    code: str
+    term: str
+
+
+class RosterStudent(BaseModel):
+    student_id: uuid.UUID
+    full_name: str
+    email: str
+    cohort_ids: list[uuid.UUID]
+
+
+class CourseRoster(BaseModel):
+    course_id: uuid.UUID
+    revision: str
+    total: int
+    cohorts: list[RosterCohort]
+    students: list[RosterStudent]

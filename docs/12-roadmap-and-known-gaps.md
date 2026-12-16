@@ -43,10 +43,12 @@ The sync update addressed G-2, G-5 through G-7 and G-9 through G-12. [Grade poll
 | :--- | :--- | :--- | :--- |
 | G-3 | The campus relay supports upstream push only | `campus_sync_service.py` | Test paired live deployments, reconcile historical rows and rehearse [blocked group recovery](05-data-model.md#campus-decisions-and-failed-delivery) and design cloud-to-campus pull |
 | G-8 | Completion is accepted as student activity but has no cross-device read model | `module_progress` | Materialize and return per-user progress |
-| G-13 | Admin-managed cohorts and enrollment checks now use server tables. Legacy roster events and quiz attempts remain log-only. | [Cohort policy](cohorts.md), sync | Replace local register reads and design cross-device quiz history separately. |
+| G-13 | Admin-managed cohorts and enrollment checks now use server tables. Legacy roster events and quiz attempts remain log-only. | [Cohort policy](cohorts.md), sync | The read-only register uses server placements. Design cross-device quiz history separately. In enforced mode, a course created before the latest access snapshot and accepted after it can stay hidden from **Curriculum** until the next snapshot. The data is not removed. Offline reports never count missing work. See [authoring ownership](03-frontend.md#course-authoring-ownership). |
 | G-14 | `client_timestamp` is not used for conflict decisions, unlike the SRS wording of LWW | `sync_service.py` | Either implement timestamp LWW for course/module edits or update the SRS to describe the version-based policy |
 | G-15 | Shared v7 work lacks reliable ownership | `frontend/src/lib/db.ts` | Preserve isolated originals. Design verified recovery for legacy devices and password resets. |
-| G-16 | SRS §6.1 lists eight server tables. The server also stores backup status, rejected submissions, deleted curriculum IDs and import receipts. | `backend/app/models/backup.py`, `backend/app/models/assignment.py` | Include the four additional tables in the next SRS revision. |
+| G-16 | SRS §6.1 lists eight server tables. The server also stores backup status, rejected submissions, deleted curriculum IDs, import receipts and five tables for placement and first login. | `backend/app/models/backup.py`, `backend/app/models/assignment.py` | Reconcile the next SRS revision with the [seventeen server tables](05-data-model.md). |
+| G-17 | Each register page scans all matching grants to verify consistency. | `backend/app/crud/enrollment.py` | Benchmark larger classes before expansion. Consider a maintained roster revision if the scan exceeds the refresh budget. |
+| G-18 | Authors can specify assignment points while educators enter grades as percentages. | `frontend/src/components/educator/ModuleEditor.tsx` | Clarify the scale with teachers before introducing point-based grading. |
 
 ## Security (S)
 

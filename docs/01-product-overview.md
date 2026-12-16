@@ -54,7 +54,7 @@ flowchart LR
         UC6[Build course and modules]
         UC7[Author quiz / assignment]
         UC8[Grade submissions]
-        UC9[Manage cohort roster]
+        UC9[View course roster]
         UC10[View performance analytics]
         UC11[Upload lecture video]
     end
@@ -65,24 +65,24 @@ flowchart LR
         UC14[Resolve sync conflicts]
         UC15[Review audit trail]
         UC16[Monitor health and backups]
+        UC17[Manage cohort memberships and course links]
     end
 
     SYNC{{Synchronize offline data}}
 
     S --> UC1 & UC2 & UC3 & UC4 & UC5
     E --> UC6 & UC7 & UC8 & UC9 & UC10 & UC11
-    A --> UC12 & UC13 & UC14 & UC15 & UC16
+    A --> UC12 & UC13 & UC14 & UC15 & UC16 & UC17
 
     UC3 -. include .-> SYNC
     UC4 -. include .-> SYNC
     UC6 -. include .-> SYNC
     UC7 -. include .-> SYNC
     UC8 -. include .-> SYNC
-    UC9 -. include .-> SYNC
     UC14 -. resolves .-> SYNC
 ```
 
-Drafts stay on the device until submitted. For a submission, the client saves the encrypted snapshot and queue entry in the same IndexedDB transaction. A matching server receipt changes the display from queued to submitted. Module completion, quiz attempts and cohort membership have no cross-device read model yet. See [the sync engine](06-sync-engine.md).
+Drafts stay on the device until submitted. For a submission, the client saves the encrypted snapshot and queue entry in the same IndexedDB transaction. A matching server receipt changes the display from queued to submitted. Module completion and quiz attempts remain device-local with log-only server writes. An administrator manages [cohort placement](cohorts.md) online. Educators read their own course rosters and can reopen encrypted copies offline. See [the sync engine](06-sync-engine.md).
 
 ## Functional modules (SRS §2.2)
 

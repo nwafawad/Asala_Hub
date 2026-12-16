@@ -4,7 +4,7 @@ There are two databases: the **server** PostgreSQL schema (authoritative) and th
 
 ## Server: PostgreSQL 16
 
-Of the twelve application tables in `backend/app/models/`, eleven share the mixins in `models/base.py`. `BackupStatus` inherits directly from `SQLModel` and stores a single backup receipt with `id = 1`.
+Fifteen of the seventeen application tables in `backend/app/models/` use the mixins in `models/base.py`. `FirstLogin` uses the account ID as its key. `BackupStatus` stores a single backup receipt with `id = 1`.
 
 - `BaseIDModel`: `id UUID PK` (uuid4 by default; clients may supply their own UUIDs through `/sync`).
 - `TimestampModel`: `created_at`, `updated_at` as **naive UTC** datetimes (`get_naive_utc_now()`), `updated_at` auto-bumped on update.
@@ -16,6 +16,12 @@ Enums are stored as strings (`native_enum=False`), so adding a value needs no Po
 
 ```mermaid
 erDiagram
+    USER ||--o| FIRSTLOGIN : "awaits personal password"
+    USER ||--o{ COHORTRECEIPT : "confirms changes"
+    USER ||--o{ COHORTMEMBER : "joins"
+    COHORT ||--o{ COHORTMEMBER : "groups"
+    COHORT ||--o{ COHORTCOURSE : "offers"
+    COURSE ||--o{ COHORTCOURSE : "linked by"
     USER ||--o{ IMPORTRECEIPT : "requests (actor_id)"
     CURRICULUMDELETION {
         uuid id PK
@@ -190,7 +196,7 @@ Dexie version 11 in `frontend/src/lib/db.ts`. `AsalaHubDB` holds identities and 
 | `cachedSubmissions` | `id` | `assignmentId`, `studentName`, `syncStatus`, `serverSeqNum`, `[assignmentId+syncStatus]` | Encrypted snapshot, version and pending transaction ID. `draft` means local autosave only. |
 | `users` | `id` | `email`, `role`, `status` | Cached profile and encrypted offline verifier |
 | `userSession` | `id` (always `'current_session'`) | `token`, `rememberMe`, `expiresAt` | Encrypted access or offline token, optional encrypted refresh token, `tabSeal` for [same-tab recovery](09-security.md#offline-login), profile, PIN and expiry |
-| `privateCache` | `id` | None | Sealed account access snapshot and preserved module notes and completion after withdrawal |
+| `privateCache` | `id` | None | Sealed account access, preserved notes and completion after withdrawal, owned course index and educator roster snapshots |
 | `cachedCohorts` | `id` | `name`, `courseId`, `educatorId` | Legacy educator groups, excluded from grants |
 | `cohortEnrollments` | `id` (`cohortId_studentId`) | `cohortId`, `studentId`, `studentName`, `status` | Legacy device flags and rows, excluded from grants |
 

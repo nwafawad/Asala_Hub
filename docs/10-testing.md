@@ -211,3 +211,9 @@ Run `python -m pytest -q tests/test_cohort*.py tests/test_enrollment.py tests/te
 Run from `frontend/` with `npm test -- --run tests/courseAccess.test.ts tests/accessHydration.test.ts tests/myWork.test.tsx tests/enrollmentRecovery.test.tsx tests/session.test.ts`. These tests use fake IndexedDB. They cover a populated v10 upgrade, independent device stores, blocked writes, stale responses, switching accounts, interrupted downloads, protected notes, retained files, a zero grade and reviewed recovery. The browser tests in the [pilot procedure](cohorts.md) supplement these simulations.
 
 For a manual check, open a lesson on one device and disconnect a second one. Withdraw the final grant, refresh the first device and reconnect the second. Check My work on both. A blocked file should remain on the originating device. Restore access and check the original assignment before retry. Repeat with a changed assessment or confirmed grade and verify the old upload stays blocked.
+
+### Register and reporting checks
+
+Run `tests/test_course_roster.py` and `tests/test_course_roster_postgres.py` in the backend suite. The migrated database case splits 101 students with the same name and two grants each across two pages. It checks the dashboard, directory and course list against the same learners. SQLite also checks role guards, cross-course isolation and the query count for each page. A roster revision scans the matching grant identifiers for every page, so test larger classes before extending the pilot.
+
+In `frontend/`, run `npm test`. The register tests cover encrypted caching, interrupted pagination and filter state. The reporting tests include a zero grade, a queued local grade, an ungraded submission and students with no submissions. Verify that all current counts exclude historical submissions from a former member.

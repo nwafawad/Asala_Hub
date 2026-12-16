@@ -88,3 +88,13 @@ it('retains prior content on incomplete pulls and marks the catalog for another 
   await rehydrateStorage(true);
   expect(catalogIncomplete(db)).toBe(false);
 });
+
+it('flags missing submission data even when the course and all its lessons arrived', async () => {
+  get.mockResolvedValueOnce({ data: [course] }).mockResolvedValueOnce({ data: [lesson] })
+    .mockRejectedValueOnce(new Error('Interrupted submission page'));
+  await rehydrateStorage(true);
+  expect((await readStudentCatalog()).courses).toHaveLength(1);
+  expect(catalogIncomplete(db)).toBe(true);
+  await rehydrateStorage(true);
+  expect(catalogIncomplete(db)).toBe(false);
+});

@@ -7,10 +7,11 @@ and deleting Courses. Enforces role checking and course ownership.
 
 import uuid
 from typing import List, Optional
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlmodel import Session, col, select
 from app.core.config import settings
-from app.core.exceptions import ResourceConflictError
+from app.core.exceptions import PermissionDeniedError, ResourceConflictError, ResourceNotFoundError, RosterDisabledError
+from app.crud.enrollment import course_roster
 from app.models import CohortCourse
 from app.services.cohorts import lock_placements
 
@@ -27,6 +28,7 @@ from app.schemas.courses import (
     CourseUpdate,
     CourseRead,
     CourseReadWithModules,
+    CourseRoster,
 )
 import app.crud.courses as crud_courses
 
@@ -73,6 +75,30 @@ def list_courses(
 def get_course(course: Course = Depends(get_valid_course)) -> CourseReadWithModules:
     """Only materialize the nested lesson bodies after the access check."""
     return CourseReadWithModules.model_validate(course)
+
+
+@router.get("/{course_id}/roster", response_model=CourseRoster)
+def get_course_roster(
+    course_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+    search: Optional[str] = Query(None, max_length=200),
+    cohort_id: Optional[uuid.UUID] = None,
+    skip: int = Query(0, ge=0, le=2**63 - 101),
+    limit: int = Query(100, ge=1, le=100),
+):
+    """The open catalog in preparation mode never implies permission to read a class list."""
+    if settings.COHORT_MODE == "off":
+        raise RosterDisabledError()
+    if current_user.role not in (UserRole.admin, UserRole.educator):
+        raise PermissionDeniedError()
+    lock_placements(session, shared=True)
+    course = crud_courses.get_course_by_id(session, course_id)
+    if not course:
+        raise ResourceNotFoundError("Course")
+    if current_user.role == UserRole.educator and course.educator_id != current_user.id:
+        raise PermissionDeniedError()
+    return course_roster(session, course_id, search, cohort_id, skip, limit)
 
 
 @router.put("/{course_id}", response_model=CourseRead)
