@@ -6,6 +6,7 @@ from app.models.course import Course
 from app.models.module import Module, ContentType
 from app.models.assignment import Assignment, Submission, SubmissionConflict, SyncStatus
 from app.models.transaction import TransactionLog
+from app.models.cohort import Cohort, CohortMember, CohortCourse, CohortReceipt, FirstLogin
 from app.models.audit import AdminAuditEvent, AdminActionType
 
 __all__ = [
@@ -26,6 +27,11 @@ __all__ = [
     "SubmissionConflict",
     "SyncStatus",
     "TransactionLog",
+    "Cohort",
+    "CohortMember",
+    "CohortCourse",
+    "CohortReceipt",
+    "FirstLogin",
     "AdminAuditEvent",
     "AdminActionType",
 ]
