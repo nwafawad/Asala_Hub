@@ -1,3 +1,4 @@
+import { confirmCourses, seedAssignment } from './studentCatalogFixture';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { activateAccount, db } from '@/lib/db';
 import { setInMemoryKey, zeroKey } from '@/lib/crypto';
@@ -207,6 +208,8 @@ it('sends the reviewed base on a rapid edit while retaining the actual receipt r
 it('keeps the reviewed version when the workspace stays open through a merge', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const original = { ...submission(), content: 'base\nlocal' };
+  await confirmCourses();
+  await seedAssignment(original.assignment_id);
   await queueSubmission(db, mapSubmissionReadToCached(original));
   let root!: ReactTestRenderer;
   const input = () => root.root.findByType('textarea');

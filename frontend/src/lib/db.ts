@@ -209,6 +209,7 @@ export class AsalaHubDatabase extends Dexie {
   cachedModules!: Table<CachedModule, string>;
   cachedCohorts!: Table<CachedCohort, string>;
   cohortEnrollments!: Table<CohortEnrollment, string>;
+  privateCache!: Table<{ id: string; sealed: string }, string>;
 
   readonly abort = new AbortController();
 
@@ -297,6 +298,19 @@ export class AsalaHubDatabase extends Dexie {
       cachedModules: 'id, courseId, type, sequenceOrder, isCachedOffline, [courseId+sequenceOrder]',
       cachedCohorts: 'id, name, courseId, educatorId',
       cohortEnrollments: 'id, cohortId, studentId, studentName, status',
+    });
+
+    // Access, personal module state and rosters stay encrypted in the account store.
+    this.version(11).stores({
+      transactionLogs: '++id, offlineId, ownerId, action, entityType, entityId, timestamp, status, serverSeqNum, [status+id], [status+nextRetryAt]',
+      cachedCourses: 'id, title, code, educatorName',
+      cachedSubmissions: 'id, assignmentId, studentName, syncStatus, serverSeqNum, [assignmentId+syncStatus]',
+      users: 'id, email, role, status',
+      userSession: 'id, token, rememberMe, expiresAt',
+      cachedModules: 'id, courseId, type, sequenceOrder, isCachedOffline, [courseId+sequenceOrder]',
+      cachedCohorts: 'id, name, courseId, educatorId',
+      cohortEnrollments: 'id, cohortId, studentId, studentName, status',
+      privateCache: 'id',
     });
   }
 }

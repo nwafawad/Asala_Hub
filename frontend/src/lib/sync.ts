@@ -1,5 +1,7 @@
 import { type AsalaHubDatabase, type TransactionLogItem, db } from './db';
 import { api } from './api';
+import { assertCourseAccessCurrent } from './courseAccess';
+import { verifyEnrollmentRetry, type EnrollmentReview, type RecoveryBlock } from './enrollmentRecovery';
 import { assertActive, seal, unseal, QUEUE_CHANGED } from './offline';
 import { notifyStorageUpdated } from './events';
 import { forgetSubmission } from './hydrationReads';
@@ -16,17 +18,41 @@ export async function nextDue(store: AsalaHubDatabase) {
     .between(['pending', ''], ['pending', '\uffff']).first())?.nextRetryAt;
 }
 
-export async function retryItem(store: AsalaHubDatabase, item: TransactionLogItem) {
+export async function retryItem(store: AsalaHubDatabase, item: TransactionLogItem,
+  review?: EnrollmentReview): Promise<RecoveryBlock | undefined> {
   assertActive(store);
-  if (!item.id || item.ownerId !== store.ownerId) return;
-  await store.transaction('rw', store.transactionLogs, store.cachedSubmissions, async () => {
+  if (!item.id || item.ownerId !== store.ownerId) return 'enrollment_changed';
+  if (review && (review.log.offlineId !== item.offlineId || review.log.ownerId !== store.ownerId))
+    return 'enrollment_changed';
+  const proof = review && await verifyEnrollmentRetry(store, review);
+  if (typeof proof === 'string') return proof;
+  assertActive(store);
+  const blocked = await store.transaction('rw', [store.transactionLogs, store.cachedSubmissions,
+    store.cachedModules, store.privateCache], async () => {
     const current = await store.transactionLogs.get(item.id!);
-    if (!current || current.offlineId !== item.offlineId || current.status === 'synced' || current.status === 'superseded') return;
+    if (!current || current.ownerId !== store.ownerId || current.offlineId !== item.offlineId ||
+        current.status === 'synced' || current.status === 'superseded') return 'enrollment_changed';
+    const sub = await store.cachedSubmissions.get(current.entityId);
+    // Inspect the persisted error, even when a stale queue view still says pending.
+    if (current.errorMessage === 'enrollment_required') {
+      if (!review || !proof) return 'enrollment_required';
+      await assertCourseAccessCurrent(store, proof);
+      const module = await store.cachedModules.get(review.moduleId);
+      if (!module || module.courseId !== review.courseId ||
+          (module.assessmentGeneration ?? 0) !== review.generation) return 'stale_assessment';
+      if (current.status !== 'failed' || current.payload.sealed !== review.log.payload.sealed)
+        return 'enrollment_changed';
+      if (current.entityType.toLowerCase() === 'submission' &&
+          (sub?.pendingId !== current.offlineId || sub.syncStatus !== 'failed' ||
+           sub.assignmentId !== module.id || (sub.assessmentGeneration ?? 0) !== review.generation))
+        return 'enrollment_changed';
+      if (current.action === 'COMPLETE_MODULE' && module.isCompleted !== review.completed) return 'enrollment_changed';
+    } else if (review) return 'enrollment_changed';
     await store.transactionLogs.update(item.id!, { status: 'pending', errorMessage: undefined,
       retryCount: 0, nextRetryAt: new Date().toISOString() });
-    const sub = await store.cachedSubmissions.get(item.entityId);
-    if (sub?.pendingId === item.offlineId) await store.cachedSubmissions.update(sub.id, { syncStatus: 'pending' });
+    if (sub?.pendingId === current.offlineId) await store.cachedSubmissions.update(sub.id, { syncStatus: 'pending' });
   });
+  if (blocked) return blocked;
   if (store === db) window.dispatchEvent(new Event(QUEUE_CHANGED));
 }
 
@@ -48,7 +74,8 @@ async function record(store: AsalaHubDatabase, item: Entry, payload: Payload, re
   // A refusal of the newest schema means the server is behind the app, not
   // that this work is obsolete. Keep it queued until the server catches up.
   const outdated = unsupported && serverIsBehind(item);
-  const rejected = (unsupported && !outdated) || (result?.status === 'rejected' && !result.retryable);
+  const rejected = (unsupported && !outdated) ||
+    (result?.status === 'rejected' && (!result.retryable || result.code === 'enrollment_required'));
   const errorMessage = outdated ? 'server_outdated' : unsupported ? 'upgrade' :
     result?.status === 'accepted' ? 'unconfirmed' : result ? result.code ?? result.status : failure ?? 'unconfirmed';
   const retries = (item.retryCount || 0) + 1;

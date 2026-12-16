@@ -1,33 +1,18 @@
 'use client';
 
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { startViewTransition } from '@/lib/view-transition';
-import { db, seedInitialMockData, type CachedCourse, type CachedModule, isAssignmentModule } from '@/lib/db';
-import { rehydrateStorage } from '@/lib/rehydrate';
-import { useAuth } from '@/context/AuthContext';
+import { db, type CachedCourse, type CachedModule } from '@/lib/db';
+import { assertCourseAccessCurrent } from '@/lib/courseAccess';
 import { useI18n } from '@/context/I18nContext';
 import { useOverlay } from '@/context/OverlayContext';
 import { useStorage } from '@/context/StorageContext';
-import { useStorageUpdateListener } from '@/hooks/useStorageUpdateListener';
-import { StatusPill } from '@/components/ui/StatusPill';
-import { InfoTooltip } from '@/components/ui/InfoTooltip';
+import { useSync } from '@/context/SyncContext';
+import { useStudentCatalog } from '@/hooks/useStudentCatalog';
 import { SkeletonCard } from '@/components/ui/Skeletons';
 import { CourseDetail } from '@/components/student/CourseDetail';
 import { ModuleViewerModal } from '@/components/student/ModuleViewerModal';
-import { useCourseSearch } from '@/hooks/useCourseSearch';
-import {
-  BookOpen,
-  HardDrive,
-  Download,
-  Trash2,
-  Search,
-  User,
-  FolderOpen,
-  RefreshCw,
-  Layers,
-  ChevronRight,
-  ChevronLeft,
-} from 'lucide-react';
+import { BookOpen, Download, FolderOpen, RefreshCw, Search, Trash2, User } from 'lucide-react';
 
 interface CourseBrowserProps {
   onOpenAssignment?: (assignmentId: string) => void;
@@ -35,528 +20,219 @@ interface CourseBrowserProps {
 
 export const CourseBrowser: React.FC<CourseBrowserProps> = ({ onOpenAssignment }) => {
   const { t, language } = useI18n();
+  const text = t.studentAccess;
   const { showToast } = useOverlay();
-  const { usedMb, quotaMb, usagePercent, daysSinceLastSync, refreshStorageEstimate } = useStorage();
-  const { isOfflineSession, token } = useAuth();
+  const { usedMb, quotaMb, daysSinceLastSync, refreshStorageEstimate } = useStorage();
+  const { isOnline, syncNow, refreshAccess, refreshingAccess, accessError, clearSyncedLogs } = useSync();
+  const { access, courses, modules, loading, error, reload } = useStudentCatalog();
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [sort, setSort] = useState('code');
+  const [selectedId, setSelectedId] = useState<string>();
+  const [lessonId, setLessonId] = useState<string>();
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const [removed, setRemoved] = useState(false);
+  const store = db;
 
-  const [courses, setCourses] = useState<CachedCourse[]>([]);
-  const [modulesMap, setModulesMap] = useState<Record<string, CachedModule[]>>({});
-  const [loading, setLoading] = useState<boolean>(true);
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
-  const [activeModule, setActiveModule] = useState<CachedModule | null>(null);
-  const [isViewerOpen, setIsViewerOpen] = useState<boolean>(false);
-
-  const loadCourses = useCallback(async (localOnly = false) => {
-    try {
-      await seedInitialMockData();
-
-      // 1. Instant Load from IndexedDB cache
-      const [allCourses, allModules] = await Promise.all([
-        db.cachedCourses.toArray(),
-        db.cachedModules.toArray(),
-      ]);
-
-      const grouped: Record<string, CachedModule[]> = {};
-      allModules.forEach(mod => {
-        if (!grouped[mod.courseId]) grouped[mod.courseId] = [];
-        grouped[mod.courseId].push(mod);
-      });
-
-      setCourses(allCourses);
-      setModulesMap(grouped);
-      setLoading(false);
-
-      if (!localOnly && !isOfflineSession && token) {
-        await rehydrateStorage();
-        setCourses(await db.cachedCourses.toArray());
-        const updated: Record<string, CachedModule[]> = {};
-        for (const mod of await db.cachedModules.toArray()) (updated[mod.courseId] ??= []).push(mod);
-        setModulesMap(updated);
-      }
-
-      await refreshStorageEstimate();
-    } catch (err) {
-      console.error('Error loading courses from IndexedDB:', err);
-    } finally {
-      setLoading(false);
+  const catalog = useMemo(() => {
+    const byCourse = new Map<string, CachedModule[]>();
+    for (const lesson of modules) {
+      if (!byCourse.has(lesson.courseId)) byCourse.set(lesson.courseId, []);
+      byCourse.get(lesson.courseId)!.push(lesson);
     }
-  }, [refreshStorageEstimate, isOfflineSession, token]);
-
-  const [filterTab, setFilterTab] = useState<'all' | 'downloaded' | 'in_progress' | 'completed'>('all');
-  const [sortBy, setSortBy] = useState<'code' | 'title' | 'progress' | 'size'>('code');
-
-  const searchInputRef = useRef<HTMLInputElement>(null);
-
+    return courses.map(course => {
+      const lessons = byCourse.get(course.id) ?? [];
+      const done = lessons.filter(m => m.isCompleted).length;
+      const cached = lessons.filter(m => m.isCachedOffline).length;
+      const total = lessons.length || course.moduleCount;
+      return { course, lessons, done, cached, total, progress: total ? done / total : 0 };
+    });
+  }, [courses, modules]);
+  const selected = catalog.find(item => item.course.id === selectedId);
+  const lesson = selected?.lessons.find(m => m.id === lessonId);
   useEffect(() => {
-    loadCourses();
-  }, [loadCourses]);
+    if (loading) return;
+    if (selectedId && !selected) setSelectedId(undefined);
+    if (lessonId && !lesson) setLessonId(undefined);
+    if ((selectedId && !selected) || (lessonId && !lesson)) setRemoved(true);
+  }, [loading, selected, selectedId, lessonId, lesson]);
 
-  useStorageUpdateListener(useCallback(() => { void loadCourses(true); }, [loadCourses]));
-
-
-
-  const toggleCourseCache = async (course: CachedCourse) => {
-    const newStatus = !course.isCachedOffline;
-    await db.cachedCourses.update(course.id, { isCachedOffline: newStatus });
-
-    // Also update all modules for this course
-    const courseMods = modulesMap[course.id] || [];
-    await Promise.all(
-      courseMods.map(m => db.cachedModules.update(m.id, { isCachedOffline: newStatus }))
-    );
-
-    await loadCourses();
-
-    if (newStatus) {
-      showToast(t.coursesPage.cachedOffline, 'success', `${course.code} package and modules saved to IndexedDB.`);
-    } else {
-      showToast('Cache Evicted', 'info', `${course.code} package removed to free local space.`);
+  const refresh = async () => {
+    setRefreshFailed(false);
+    try {
+      if (refreshAccess) await refreshAccess();
+      else await syncNow(true);
+      await reload();
+    } catch {
+      setRefreshFailed(true);
     }
   };
 
-  const toggleModuleCache = async (moduleItem: CachedModule) => {
-    const newStatus = !moduleItem.isCachedOffline;
-    await db.cachedModules.update(moduleItem.id, { isCachedOffline: newStatus });
-
-    // Update active module state if currently open in modal
-    if (activeModule && activeModule.id === moduleItem.id) {
-      setActiveModule({ ...activeModule, isCachedOffline: newStatus });
-    }
-
-    await loadCourses();
-
-    if (newStatus) {
-      showToast('Module Downloaded', 'success', `${moduleItem.title} cached offline.`);
-    } else {
-      showToast('Module Evicted', 'info', `${moduleItem.title} removed from offline cache.`);
+  const setCache = async (id: string, enabled: boolean, moduleId?: string) => {
+    if (!access || store !== db) return;
+    try {
+      await store.transaction('rw', store.privateCache, store.cachedCourses, store.cachedModules, async () => {
+        await assertCourseAccessCurrent(store, access);
+        if (moduleId) {
+          await store.cachedModules.update(moduleId, { isCachedOffline: enabled });
+        } else {
+          await store.cachedCourses.update(id, { isCachedOffline: enabled });
+          await store.cachedModules.where('courseId').equals(id).modify({ isCachedOffline: enabled });
+        }
+      });
+      await reload();
+      await refreshStorageEstimate();
+    } catch {
+      showToast(t.syncStatus.saveFailed, 'error');
     }
   };
+  const toggleCourse = (course: CachedCourse) => setCache(course.id, !course.isCachedOffline);
+  const toggleModule = (module: CachedModule) => setCache(module.courseId, !module.isCachedOffline, module.id);
+  const refreshButton = (
+    <button type="button" onClick={refresh} disabled={!isOnline || refreshingAccess}
+      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60">
+      <RefreshCw aria-hidden className="size-4" />
+      {refreshingAccess ? text.checking : text.refresh}
+    </button>
+  );
+  const missing = access?.mode === 'enforce' && courses.length < access.courses.length;
+  const status = (
+    <div role="status" className="space-y-1 text-sm text-muted-foreground">
+      {access && <p>{text.verified} <time dateTime={access.verifiedAt}>
+        {new Date(access.verifiedAt).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' })}
+      </time></p>}
+      {!isOnline && access && <p>{text.offline}</p>}
+      {isOnline && (error || accessError || refreshFailed) && <p className="text-destructive">{text.failed}</p>}
+      {missing && !refreshingAccess && <p>{text.missing}</p>}
+      {removed && <p>{text.removed}</p>}
+    </div>
+  );
 
-  const handleSelectModule = (mod: CachedModule) => {
-    setActiveModule(mod);
-    setIsViewerOpen(true);
-  };
+  if (selected) return (
+    <div className="space-y-4">
+      {status}
+      <CourseDetail course={selected.course} modules={selected.lessons}
+        onBack={() => { setSelectedId(undefined); setLessonId(undefined); }}
+        onSelectModule={item => { setRemoved(false); setLessonId(item.id); }}
+        onToggleModuleCache={toggleModule} onToggleCourseCache={toggleCourse} />
+      {lesson && <ModuleViewerModal key={lesson.id + '/' + (lesson.assessmentGeneration ?? 0)}
+        module={lesson} modulesList={selected.lessons} isOpen
+        onClose={() => { setLessonId(undefined); void reload(); }}
+        onSelectModule={item => setLessonId(item.id)} onDownloadModule={toggleModule}
+        onOpenAssignment={onOpenAssignment} />}
+    </div>
+  );
 
-  const filteredCourses = React.useMemo(() => {
-    let list = courses.filter(c => {
-      const titleMatch = c.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        c.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (c.titleAr && c.titleAr.includes(searchQuery));
-      if (!titleMatch) return false;
+  const query = search.trim().toLocaleLowerCase();
+  const visible = catalog.filter(({ course, progress, cached }) => {
+    if (filter === 'downloaded' && !cached && !course.isCachedOffline) return false;
+    if (filter === 'started' && (progress === 0 || progress === 1)) return false;
+    if (filter === 'complete' && progress !== 1) return false;
+    return [course.title, course.titleAr, course.code, course.educatorName, ...course.cohorts.map(c => c.name)]
+      .some(value => value?.toLocaleLowerCase().includes(query));
+  }).sort((a, b) => {
+    if (sort === 'progress') return b.progress - a.progress;
+    if (sort === 'size') return b.course.sizeMb - a.course.sizeMb;
+    if (sort === 'title') return a.course.title.localeCompare(b.course.title, language);
+    return a.course.code.localeCompare(b.course.code);
+  });
+  const checking = loading || (refreshingAccess && !courses.length);
+  const empty = !access ? text.unconfirmed : access.mode === 'enforce' ? text.empty : text.openEmpty;
+  const hint = !access ? text.unconfirmedHelp : access.mode === 'enforce' ? text.emptyHelp : text.openHelp;
 
-      const mods = modulesMap[c.id] || [];
-      const cachedCount = mods.filter(m => m.isCachedOffline).length;
-      const completedCount = mods.filter(m => m.isCompleted).length;
-      const totalCount = mods.length || 1;
-
-      if (filterTab === 'downloaded') return c.isCachedOffline || cachedCount > 0;
-      if (filterTab === 'in_progress') return completedCount > 0 && completedCount < totalCount;
-      if (filterTab === 'completed') return completedCount === totalCount && totalCount > 0;
-      return true;
-    });
-
-    return list.sort((a, b) => {
-      if (sortBy === 'title') return a.title.localeCompare(b.title);
-      if (sortBy === 'size') return b.sizeMb - a.sizeMb;
-      if (sortBy === 'progress') {
-        const modsA = modulesMap[a.id] || [];
-        const modsB = modulesMap[b.id] || [];
-        const pctA = modsA.length ? (modsA.filter(m => m.isCompleted).length / modsA.length) : 0;
-        const pctB = modsB.length ? (modsB.filter(m => m.isCompleted).length / modsB.length) : 0;
-        return pctB - pctA;
-      }
-      return a.code.localeCompare(b.code);
-    });
-  }, [courses, modulesMap, searchQuery, filterTab, sortBy]);
-
-  const selectedCourse = courses.find(c => c.id === selectedCourseId);
-  const selectedCourseModules = selectedCourseId ? modulesMap[selectedCourseId] || [] : [];
-
-  // Detail View Mode
-  if (selectedCourse) {
-    return (
-      <>
-        <CourseDetail
-          course={selectedCourse}
-          modules={selectedCourseModules}
-          onBack={() => setSelectedCourseId(null)}
-          onSelectModule={handleSelectModule}
-          onToggleModuleCache={toggleModuleCache}
-          onToggleCourseCache={toggleCourseCache}
-        />
-        <ModuleViewerModal
-          module={activeModule}
-          isOpen={isViewerOpen}
-          onClose={() => {
-            setIsViewerOpen(false);
-            setActiveModule(null);
-            loadCourses();
-          }}
-          onDownloadModule={toggleModuleCache}
-        />
-      </>
-    );
-  }
-
-  // Grid View Mode
   return (
-    <div className="flex flex-col gap-6 max-w-7xl mx-auto animate-in fade-in duration-200">
-      {/* Header Banner & Storage Meter */}
-      <div className="p-6 rounded-2xl bg-card border border-border shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-xl font-bold font-heading text-foreground flex items-center gap-2">
-            <BookOpen className="w-5 h-5 text-primary" />
-            <span>{t.coursesPage.title}</span>
-            <InfoTooltip
-              title="Offline Course Catalog"
-              content="Browse and download course modules for offline study. Downloaded content is stored locally in your device storage."
-              position="bottom"
-            />
+    <div className="mx-auto flex max-w-7xl min-w-0 flex-col gap-5">
+      <header className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-border bg-card p-4 sm:p-6">
+        <div className="min-w-0 space-y-2">
+          <h2 className="flex items-center gap-2 font-heading text-xl font-bold">
+            <BookOpen className="size-5 text-primary" aria-hidden />{text.title}
           </h2>
-          <p className="text-xs text-muted-foreground">{t.coursesPage.subtitle}</p>
+          {status}
         </div>
-
-        {/* IndexedDB Storage Quota Meter & 30-Day Offline Duration Warning (FR-18, NFR-13) */}
-        <div className="p-3.5 rounded-xl bg-muted/40 border border-border flex flex-col gap-2 min-w-[260px]">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-foreground flex items-center gap-1.5">
-              <HardDrive className="w-3.5 h-3.5 text-primary" />
-              {t.coursesPage.storageUsage}
-            </span>
-            <span className="text-muted-foreground font-mono">
-              {usedMb} MB / {quotaMb} MB
-            </span>
+        {refreshButton}
+      </header>
+      {courses.length > 0 && <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap">
+        <label className="relative min-w-0 flex-1 sm:basis-60">
+          <span className="sr-only">{text.search}</span>
+          <Search aria-hidden className="absolute start-3 top-3.5 size-4 text-muted-foreground" />
+          <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={text.search}
+            className="min-h-11 w-full rounded-xl border border-border bg-card pe-3 ps-9 text-sm" />
+        </label>
+        <select aria-label={text.filters} value={filter} onChange={e => setFilter(e.target.value)}
+          className="min-h-11 rounded-xl border border-border bg-card px-3 text-sm">
+          <option value="all">{text.all} ({catalog.length})</option>
+          <option value="downloaded">{text.downloaded}</option>
+          <option value="started">{text.started}</option>
+          <option value="complete">{text.complete}</option>
+        </select>
+        <select aria-label={text.sort} value={sort} onChange={e => setSort(e.target.value)}
+          className="min-h-11 rounded-xl border border-border bg-card px-3 text-sm">
+          <option value="code">{text.code}</option>
+          <option value="title">{text.name}</option>
+          <option value="progress">{t.coursesPage.academicProgress}</option>
+          <option value="size">{text.size}</option>
+        </select>
+      </div>}
+      {checking ? <div role="status"><span className="sr-only">{text.checking}</span><SkeletonCard /></div>
+        : !visible.length ? (
+          <div role="status" className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card p-6 text-center">
+            <FolderOpen aria-hidden className="size-9 text-muted-foreground" />
+            {courses.length ? <>
+              <h3 className="font-bold">{text.noResults}</h3>
+              <button className="min-h-11 font-semibold text-primary underline" onClick={() => { setSearch(''); setFilter('all'); }}>
+                {text.clear}
+              </button>
+            </> : !missing && <>
+              <h3 className="font-bold">{empty}</h3>
+              <p className="max-w-sm text-sm text-muted-foreground">{hint}</p>
+            </>}
           </div>
-          <div
-            className="w-full h-2 rounded-full bg-muted overflow-hidden"
-            role="meter"
-            aria-label="IndexedDB Storage Quota Meter"
-            aria-valuenow={usedMb}
-            aria-valuemin={0}
-            aria-valuemax={quotaMb}
-          >
-            <div
-              className={`h-full rounded-full transition-all duration-300 ${
-                usagePercent > 90
-                  ? 'bg-rose-500'
-                  : usagePercent > 70
-                  ? 'bg-amber-500'
-                  : 'bg-emerald-500'
-              }`}
-              style={{ width: `${usagePercent}%` }}
-            />
-          </div>
-
-          {daysSinceLastSync > 30 && (
-            <div className="p-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-              ⚠️ Offline duration: {daysSinceLastSync} days (Limit: 30 days). Connect to intranet to sync.
-            </div>
-          )}
-
-          <div className="flex justify-end pt-1">
-            <button
-              onClick={async () => {
-                await db.transactionLogs.where('status').equals('synced').delete();
-                showToast('Storage Optimization', 'success', 'Purged synced logs to free space.');
-                await refreshStorageEstimate();
-                await loadCourses();
-              }}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-3 py-2 text-xs font-mono text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 border border-border/60 rounded-xl hover:bg-muted/50 transition-colors cursor-pointer"
-              aria-label="Purge stale synced storage"
-            >
-              Purge Stale Storage
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Filter Tabs, Search & Sort Control Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-        {/* Filter Tabs */}
-        <div className="flex items-center gap-1 p-1 rounded-xl border border-border bg-card overflow-x-auto" role="tablist" aria-label="Course Filter Tabs">
-          <button
-            role="tab"
-            aria-selected={filterTab === 'all'}
-            onClick={() => setFilterTab('all')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-              filterTab === 'all'
-                ? 'bg-primary text-primary-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            All Courses ({courses.length})
-          </button>
-          <button
-            role="tab"
-            aria-selected={filterTab === 'downloaded'}
-            onClick={() => setFilterTab('downloaded')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-              filterTab === 'downloaded'
-                ? 'bg-primary text-primary-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            Downloaded ({courses.filter(c => c.isCachedOffline || (modulesMap[c.id] || []).some(m => m.isCachedOffline)).length})
-          </button>
-          <button
-            role="tab"
-            aria-selected={filterTab === 'in_progress'}
-            onClick={() => setFilterTab('in_progress')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-              filterTab === 'in_progress'
-                ? 'bg-primary text-primary-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            In Progress
-          </button>
-          <button
-            role="tab"
-            aria-selected={filterTab === 'completed'}
-            onClick={() => setFilterTab('completed')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-              filterTab === 'completed'
-                ? 'bg-primary text-primary-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            Completed
-          </button>
-        </div>
-
-        {/* Search & Sort Input Controls */}
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1 sm:w-64">
-            <label htmlFor="course-search-input" className="sr-only">Search courses</label>
-            <Search className="w-4 h-4 absolute left-3 rtl:left-auto rtl:right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <input
-              id="course-search-input"
-              ref={searchInputRef}
-              type="text"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Search within enrolled courses & modules..."
-              aria-label="Search courses"
-              className="w-full h-10 pl-9 rtl:pl-3 rtl:pr-9 pr-3 rounded-xl border border-border bg-card text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
-            />
-          </div>
-
-          <select
-            value={sortBy}
-            onChange={e => setSortBy(e.target.value as any)}
-            aria-label="Sort courses by"
-            className="h-10 px-3 rounded-xl border border-border bg-card text-xs text-foreground font-medium focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all cursor-pointer"
-          >
-            <option value="code">Sort by Code</option>
-            <option value="title">Sort by Title</option>
-            <option value="progress">Sort by Progress</option>
-            <option value="size">Sort by Size</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Zero Enrolled Courses Empty State */}
-      {!loading && filteredCourses.length === 0 ? (
-        <div className="p-12 rounded-2xl bg-card border border-border flex flex-col items-center justify-center text-center gap-4 my-8">
-          <div className="p-4 rounded-full bg-muted text-muted-foreground">
-            <FolderOpen className="w-10 h-10" />
-          </div>
-          <div className="flex flex-col gap-1 max-w-sm">
-            <h3 className="text-lg font-bold font-heading text-foreground">
-              {t.coursesPage.emptyTitle}
-            </h3>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              {t.coursesPage.emptySubtitle}
-            </p>
-          </div>
-          <button
-            onClick={() => loadCourses()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs mt-2"
-          >
-            <RefreshCw className="w-4 h-4" />
-            <span>Re-Sync Enrolled Courses</span>
-          </button>
-        </div>
-      ) : (
-        /* Course Cards Grid */
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {loading ? (
-            <>
-              <SkeletonCard />
-              <SkeletonCard />
-              <SkeletonCard />
-            </>
-          ) : (
-            filteredCourses.map(course => {
-              const mods = modulesMap[course.id] || [];
-              const cachedModsCount = mods.filter(m => m.isCachedOffline).length;
-              const totalModsCount = mods.length || course.moduleCount || 1;
-              const cachePct = Math.round((cachedModsCount / totalModsCount) * 100);
-
-              const ChevronIcon = language === 'ar' ? ChevronLeft : ChevronRight;
-
-              return (
-                <div
-                  key={course.id}
-                  onClick={() => {
-                    startViewTransition(() => {
-                      setSelectedCourseId(course.id);
-                    });
-                  }}
-                  style={{ viewTransitionName: `course-card-${course.id}` }}
-                  className="p-5 rounded-2xl border border-border bg-card shadow-xs hover:shadow-md hover:border-primary/40 transition-all flex flex-col justify-between gap-5 group cursor-pointer"
-                >
-                  <div className="flex flex-col gap-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-primary/10 text-primary uppercase tracking-wider">
-                        {course.code}
-                      </span>
-                      <StatusPill
-                        label={
-                          cachePct === 100
-                            ? t.coursesPage.cachedOffline
-                            : cachePct > 0
-                            ? `${cachedModsCount}/${totalModsCount} ${t.coursesPage.partiallySynced}`
-                            : t.coursesPage.onlineOnly
-                        }
-                        variant={
-                          cachePct === 100
-                            ? 'success'
-                            : cachePct > 0
-                            ? 'warning'
-                            : 'neutral'
-                        }
-                      />
-                    </div>
-
-                    <div>
-                      <h3 className="text-base font-bold font-heading text-foreground group-hover:text-primary transition-colors flex items-center justify-between">
-                        <span>{language === 'ar' && course.titleAr ? course.titleAr : course.title}</span>
-                        <ChevronIcon className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors shrink-0" />
-                      </h3>
-                      <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1.5">
-                        <User className="w-3.5 h-3.5" />
-                        {course.educatorName}
-                      </p>
-                    </div>
-
-                    {/* Partial Offline Cache & Academic Progress Meters on Card */}
-                    <div className="flex flex-col gap-2 pt-2">
-                      <div className="flex flex-col gap-1">
-                        <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
-                          <span className="flex items-center gap-1">
-                            <Layers className="w-3 h-3 text-primary" />
-                            {cachedModsCount} of {totalModsCount} Cached Offline
-                          </span>
-                          <span className="font-mono">{cachePct}%</span>
-                        </div>
-                        <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
-                          <div
-                            className="h-full bg-primary/70 rounded-full transition-all duration-300"
-                            style={{ width: `${cachePct}%` }}
-                          />
-                        </div>
-                      </div>
-
-                      {(() => {
-                        const completedCount = mods.filter(m => m.isCompleted).length;
-                        const compPct = Math.round((completedCount / totalModsCount) * 100);
-                        return (
-                          <div className="flex flex-col gap-1">
-                            <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
-                              <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                                Academic Progress ({completedCount}/{totalModsCount})
-                              </span>
-                              <span className="font-mono font-bold text-foreground">{compPct}%</span>
-                            </div>
-                            <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
-                              <div
-                                className="h-full bg-emerald-500 rounded-full transition-all duration-300"
-                                style={{ width: `${compPct}%` }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  </div>
-
-                  <div className="pt-4 border-t border-border flex items-center justify-between gap-2">
-                    <span className="text-xs text-muted-foreground font-medium">
-                      {totalModsCount} {t.coursesPage.modules}
-                    </span>
-
-                    <div className="flex items-center gap-2">
-                      {cachePct < 100 && (
-                        <button
-                          onClick={e => {
-                            e.stopPropagation();
-                            toggleCourseCache(course);
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs min-h-[44px]"
-                          title="Cache all remaining modules for offline access"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>
-                            {cachePct > 0
-                              ? `Download Remaining (${totalModsCount - cachedModsCount})`
-                              : t.coursesPage.downloadOffline}
-                          </span>
-                        </button>
-                      )}
-
-                      {cachedModsCount > 0 && (
-                        <button
-                          onClick={e => {
-                            e.stopPropagation();
-                            // Evict cache for this course
-                            db.cachedCourses.update(course.id, { isCachedOffline: false }).then(async () => {
-                              const courseMods = modulesMap[course.id] || [];
-                              await Promise.all(
-                                courseMods.map(m => db.cachedModules.update(m.id, { isCachedOffline: false }))
-                              );
-                              await loadCourses();
-                              showToast('Cache Evicted', 'info', `${course.code} offline package evicted.`);
-                            });
-                          }}
-                          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-3 rounded-xl bg-muted text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
-                          title="Evict local offline package"
-                          aria-label={`Evict local offline package for ${course.code}`}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+            {visible.map(({ course, cached, total, done, progress }) => (
+              <article key={course.id} style={{ viewTransitionName: 'course-card-' + course.id }}
+                className="flex min-w-0 flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-4 shadow-xs">
+                <div className="space-y-2 [overflow-wrap:anywhere]">
+                  <span className="text-xs font-semibold text-primary"><bdi>{course.code}</bdi></span>
+                  <h3 className="font-heading text-lg font-bold">
+                    <button className="min-h-11 w-full text-start hover:text-primary hover:underline"
+                      onClick={() => startViewTransition(() => { setRemoved(false); setSelectedId(course.id); })}>
+                      <bdi>{language === 'ar' && course.titleAr ? course.titleAr : course.title}</bdi>
+                    </button>
+                  </h3>
+                  <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <User aria-hidden className="size-4 shrink-0" /><span className="sr-only">{text.educator}</span>
+                    <bdi>{course.educatorName}</bdi>
+                  </p>
+                  {course.cohorts.length > 0 && <ul aria-label={text.cohort} className="flex flex-wrap gap-2">
+                    {course.cohorts.map(label => <li key={label.id} className="rounded-md bg-primary/10 px-2 py-1 text-xs font-medium text-primary">
+                      <bdi>{label.name}</bdi>
+                    </li>)}
+                  </ul>}
+                </div>
+                <div className="space-y-2">
+                  <p className="text-xs">{t.coursesPage.academicProgress} <bdi>{done}/{total}</bdi></p>
+                  <progress aria-label={t.coursesPage.academicProgress} max={1} value={progress} className="h-2 w-full accent-primary" />
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs">
+                    <span>{text.saved} <bdi>{cached}/{total}</bdi></span>
+                    {cached < total && <button className="inline-flex min-h-11 items-center gap-1 font-semibold text-primary"
+                      onClick={() => setCache(course.id, true)}><Download aria-hidden className="size-4" />{t.coursesPage.downloadOffline}</button>}
+                    {cached > 0 && <button className="inline-flex size-11 items-center justify-center rounded-xl bg-muted"
+                      onClick={() => setCache(course.id, false)} aria-label={t.coursesPage.evictCache + ' ' + course.title}>
+                      <Trash2 aria-hidden className="size-4" />
+                    </button>}
                   </div>
                 </div>
-              );
-            })
-          )}
-        </div>
-      )}
-
-      {/* Module Viewer Modal when opened from Grid or Detail */}
-      <ModuleViewerModal
-        module={activeModule}
-        modulesList={selectedCourseId ? (modulesMap[selectedCourseId] || []) : []}
-        isOpen={isViewerOpen}
-        onClose={() => {
-          setIsViewerOpen(false);
-          setActiveModule(null);
-        }}
-        onSelectModule={handleSelectModule}
-        onDownloadModule={toggleModuleCache}
-        onOpenAssignment={assignmentId => {
-          setIsViewerOpen(false);
-          setActiveModule(null);
-          if (onOpenAssignment) {
-            onOpenAssignment(assignmentId);
-          } else {
-            showToast('Assignment Selected', 'info', `Opening workspace for assignment ${assignmentId}`);
-          }
-        }}
-      />
+              </article>
+            ))}
+          </div>
+        )}
+      <details className="rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">
+        <summary className="cursor-pointer">{text.storage} <bdi>{usedMb} MB / {quotaMb} MB</bdi></summary>
+        <p className="pt-2">{text.cacheHelp}</p>
+        {daysSinceLastSync > 30 && <p>{text.reconnect}</p>}
+        <button type="button" className="min-h-11 text-primary underline" onClick={clearSyncedLogs}>{text.clean}</button>
+      </details>
     </div>
   );
 };

@@ -21,14 +21,15 @@ afterEach(() => {
 it('never serves another account’s work from the service worker during an outage', async () => {
   const handlers: Record<string, (event: unknown) => void> = {};
   const self = {
+    location: { origin: "https://school.example" },
     addEventListener(name: string, handler: (event: unknown) => void) { handlers[name] = handler; },
     clients: { claim: vi.fn() },
   };
   const audio = { keys: async () => [{url:'https://school.example/uploads/modules/test.mp3'},
     {url:'https://school.example/public.mp3'}], delete: vi.fn() };
   const caches = {
-    match: vi.fn(() => 'private work'), open: vi.fn(async () => audio), delete: vi.fn(),
-    keys: async () => ['asala-lms-v1', 'asala-lms-v2', 'asala-lms-v3', 'asala-lms-v4', 'asala-lms-v5', 'asala-lms-v6', 'asala-lms-v7', 'asala-audio-v1', 'other'],
+    match: vi.fn(async () => 'private work'), open: vi.fn(async () => audio), delete: vi.fn(),
+    keys: async () => ['asala-lms-v1', 'asala-lms-v2', 'asala-lms-v3', 'asala-lms-v4', 'asala-lms-v5', 'asala-lms-v6', 'asala-lms-v7', 'asala-lms-v8', 'asala-audio-v1', 'other'],
   };
   const fetch = vi.fn().mockRejectedValue(new Error('offline'));
   runInNewContext(readFileSync('public/sw.js', 'utf8'), { self, caches, fetch, URL });
@@ -36,10 +37,10 @@ it('never serves another account’s work from the service worker during an outa
   const receive = (p: Promise<unknown>) => { result = p; };
   handlers.activate({ waitUntil: receive });
   await result;
-  expect(caches.delete.mock.calls).toEqual([['asala-lms-v1'], ['asala-lms-v2'], ['asala-lms-v3'], ['asala-lms-v4'], ['asala-lms-v5'], ['asala-lms-v6']]);
+  expect(caches.delete.mock.calls).toEqual([['asala-lms-v1'], ['asala-lms-v2'], ['asala-lms-v3'], ['asala-lms-v4'], ['asala-lms-v5'], ['asala-lms-v6'], ['asala-lms-v7']]);
   expect(audio.delete.mock.calls).toEqual([[{url:'https://school.example/uploads/modules/test.mp3'}]]);
   caches.open.mockClear();
-  for (const path of ['/auth/me', '/courses/', '/assignments/my-submissions', '/uploads/modules/test.mp3']) {
+  for (const path of ['/auth/me', '/auth/me/course-access', '/courses/test/roster', '/courses/', '/assignments/my-submissions', '/uploads/modules/test.mp3']) {
     const request = new Request('https://school.example' + path);
     handlers.fetch({ request, respondWith: receive });
     await expect(result).rejects.toThrow('offline');
@@ -47,6 +48,11 @@ it('never serves another account’s work from the service worker during an outa
   }
   expect(caches.match).not.toHaveBeenCalled();
   expect(caches.open).not.toHaveBeenCalled();
+  caches.match.mockResolvedValueOnce('').mockResolvedValueOnce('public shell');
+  handlers.fetch({ request: { url: 'https://school.example/?tab=myWork', headers: new Headers(),
+    method: 'GET', mode: 'navigate' }, respondWith: receive });
+  await expect(result).resolves.toBe('public shell');
+  expect(caches.match).toHaveBeenLastCalledWith('/');
 });
 
 it('discards a late token rotation when the shared device has changed accounts', async () => {
@@ -126,4 +132,24 @@ it.each(['valid', 'expired', 'missing', 'unreachable'])('handles a %s refresh on
     expect(paths).toEqual(mode === 'missing' ? ['/sync'] : ['/sync', '/auth/refresh']);
   }
   expect(expired).toHaveBeenCalledTimes(mode === 'expired' || mode === 'missing' ? 1 : 0);
+});
+
+it('rotates expired credentials for an access refresh without replaying login requests', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  vi.stubGlobal('window', new EventTarget());
+  const url = '/auth/me/course-access';
+  const attempts: string[] = [];
+  setAuthToken('expired', 'refresh');
+  api.defaults.adapter = async config => {
+    attempts.push(config.url!);
+    if (config.url === '/auth/refresh') return { status: 200, statusText: '', headers: {}, config,
+      data: { access_token: 'renewed', refresh_token: 'replacement' } };
+    if (config.url === url && config.headers.Authorization === 'Bearer renewed') {
+      return { data: {}, status: 200, statusText: '', headers: {}, config };
+    }
+    throw { config, response: { status: 401 } };
+  };
+  await api.get(url);
+  await expect(api.post('/auth/first-password')).rejects.toBeDefined();
+  expect(attempts).toEqual([url, '/auth/refresh', url, '/auth/first-password']);
 });

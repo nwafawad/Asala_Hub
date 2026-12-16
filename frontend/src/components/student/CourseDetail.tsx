@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 
 interface CourseDetailProps {
-  course: CachedCourse;
+  course: CachedCourse & { cohorts?: { id: string; name: string }[] };
   modules: CachedModule[];
   onBack: () => void;
   onSelectModule: (module: CachedModule) => void;
@@ -49,8 +49,8 @@ export const CourseDetail: React.FC<CourseDetailProps> = ({
   }, [modules]);
 
   const cachedCount = sortedModules.filter(m => m.isCachedOffline).length;
-  const totalCount = sortedModules.length || course.moduleCount || 1;
-  const cachePercentage = Math.round((cachedCount / totalCount) * 100);
+  const totalCount = sortedModules.length || course.moduleCount;
+  const cachePercentage = totalCount ? Math.round((cachedCount / totalCount) * 100) : 0;
 
   const getModuleIcon = (mod: CachedModule) => {
     if (isAssignmentModule(mod)) {
@@ -83,11 +83,7 @@ export const CourseDetail: React.FC<CourseDetailProps> = ({
 
         <InfoTooltip
           title={course.isCachedOffline ? t.coursesPage.cachedOffline : t.coursesPage.partiallySynced}
-          content={
-            course.isCachedOffline
-              ? 'All modules and media resources in this course are fully downloaded and available offline.'
-              : 'Some modules in this course are cached locally for offline study.'
-          }
+          content={t.studentAccess.cacheHelp}
           position="bottom"
         />
       </div>
@@ -109,11 +105,16 @@ export const CourseDetail: React.FC<CourseDetailProps> = ({
               </span>
             </div>
 
-            <h1 className="text-2xl font-bold font-heading text-foreground">
+            {!!course.cohorts?.length && <ul aria-label={t.studentAccess.cohort} className="flex flex-wrap gap-2">
+              {course.cohorts.map(c => <li key={c.id} className="rounded-md bg-primary/10 px-2 py-1 text-xs text-primary">
+                <bdi>{c.name}</bdi>
+              </li>)}
+            </ul>}
+            <h1 className="text-2xl font-bold font-heading text-foreground [overflow-wrap:anywhere]">
               {language === 'ar' && course.titleAr ? course.titleAr : course.title}
             </h1>
             <p className="text-xs text-muted-foreground leading-relaxed max-w-3xl">
-              Structured sequence of offline readings, audio lectures, syllabus materials, and offline-first assignments.
+              {t.studentAccess.cacheHelp}
             </p>
           </div>
 
@@ -271,7 +272,9 @@ export const CourseDetail: React.FC<CourseDetailProps> = ({
                           : 'text-muted-foreground group-hover:text-foreground'
                       }`}
                     >
-                      {language === 'ar' && mod.titleAr ? mod.titleAr : mod.title}
+                      <button type="button" className="min-h-11 text-start [overflow-wrap:anywhere]">
+                        {language === 'ar' && mod.titleAr ? mod.titleAr : mod.title}
+                      </button>
                     </h3>
 
                     {/* Uncached Inline Label */}
@@ -295,7 +298,7 @@ export const CourseDetail: React.FC<CourseDetailProps> = ({
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 text-white hover:bg-amber-600 shadow-xs transition-colors cursor-pointer"
                     >
                       <ClipboardList className="w-4 h-4" />
-                      <span>Open Workspace</span>
+                      <span>{t.assignmentPage.title}</span>
                     </button>
                   ) : (
                     <>

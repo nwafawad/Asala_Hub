@@ -1,5 +1,5 @@
 // Bump this version when the cached home page references new JS or CSS bundles.
-const CACHE_NAME = 'asala-lms-v7';
+const CACHE_NAME = 'asala-lms-v8';
 const STATIC_ASSETS = [
   '/',
   '/icon-32.png',
@@ -79,6 +79,14 @@ self.addEventListener('fetch', (event) => {
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, cloned));
         }
         return networkResponse;
+      }).catch(async error => {
+        // Search parameters select a local tab. The same public shell serves
+        // all tabs even when that exact URL has never been opened online.
+        if (event.request.mode === 'navigate' && url.pathname === '/') {
+          const shell = await caches.match('/');
+          if (shell) return shell;
+        }
+        throw error;
       });
     })
   );

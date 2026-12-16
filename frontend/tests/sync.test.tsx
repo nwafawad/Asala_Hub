@@ -1,3 +1,4 @@
+import { confirmCourses, seedAssignment } from './studentCatalogFixture';
 import React, { act } from 'react';
 import { create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -239,6 +240,8 @@ it('reopens a draft, keeps A’s offline work out of B’s session and drains au
     await act(async () => { await wait(50); });
     await login();
     vi.stubGlobal('navigator', { onLine: false });
+    await confirmCourses();
+    await seedAssignment('work');
     await render(true);
     await act(async () => root.root.findByType('textarea').props.onChange({ target: { value: 'private answer' } }));
     await act(async () => { await wait(1700); });

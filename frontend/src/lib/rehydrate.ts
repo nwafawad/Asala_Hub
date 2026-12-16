@@ -1,3 +1,4 @@
+import { assertCourseAccessCurrent, readCourseAccess, readModuleState } from './courseAccess';
 import { pages, rememberSubmissions, submissionPages } from './hydrationReads';
 import { db, type CachedSubmission, type AsalaHubDatabase, type TransactionLogItem } from './db';
 import { QUEUE_CHANGED, assertActive, openSubmission, protectSubmission } from './offline';
@@ -6,6 +7,11 @@ import type { CourseReadDTO, ModuleReadDTO, SubmissionReadDTO } from '@/types/ap
 import { notifyStorageUpdated } from './events';
 
 const requests = new WeakMap<AsalaHubDatabase, Promise<void>>();
+const unfinished = new WeakSet<AsalaHubDatabase>();
+export function catalogIncomplete(store: AsalaHubDatabase) {
+  return unfinished.has(store);
+}
+
 const lastRefresh = new WeakMap<AsalaHubDatabase, number>();
 
 // Whether every line of the earlier text is still in the later text.
@@ -72,18 +78,26 @@ async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
         if (log.status === 'failed' && log.entityType.toLowerCase() === 'submission' &&
             log.ownerId === store.ownerId && log.id && log.id <= startId) {
           failures.set(log.offlineId, { id: log.id, action: log.action, errorMessage: log.errorMessage });
-        } else {
+        } else if (log.action !== 'COMPLETE_MODULE' && !['module_progress', 'quiz_attempt'].includes(log.entityType)) {
+          // Activity logs never author teaching content. They must not prevent
+          // a restored grant from downloading the lesson again.
           dirty.add(log.entityId);
         }
       });
   };
   await collect();
-  const courses = gradesOnly ? [] : await pages<CourseReadDTO>(store, '/courses/', 100).catch(() => []);
+  const access = gradesOnly ? undefined : await readCourseAccess(store);
+  const allowed = access?.mode === 'enforce' ? new Set(access.courses.map(course => course.id)) : undefined;
+  let incomplete = false;
+  const failedPage = () => { incomplete = true; return []; };
+  const catalog = gradesOnly ? [] : await pages<CourseReadDTO>(store, '/courses/', 100).catch(failedPage);
+  const courses = allowed ? catalog.filter(course => allowed.has(course.id)) : catalog;
+  if (allowed && new Set(courses.map(c => c.id)).size !== allowed.size) incomplete = true;
   const modules: ModuleReadDTO[] = [];
   for (let i = 0; i < courses.length; i += 5) {
     const group = await Promise.all(courses.slice(i, i + 5).map(course =>
-      pages<ModuleReadDTO>(store, '/courses/' + course.id + '/modules/full', 100).catch(() => [])));
-    modules.push(...group.flat());
+      pages<ModuleReadDTO>(store, '/courses/' + course.id + '/modules/full', 100).catch(failedPage)));
+    modules.push(...group.flat().filter(m => !allowed || allowed.has(m.course_id)));
   }
   const submissions = await submissionPages(store, gradesOnly, dirty, replaceable).catch(() => []);
   if (gradesOnly && !submissions.length) return;
@@ -101,10 +115,13 @@ async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
     rows.push({ row: encrypted, dto });
   }
   assertActive(store);
+  const saved = modules.length ? await readModuleState(store, modules.map(m => m.id)) : undefined;
+  assertActive(store);
   let queueChanged = false;
   const applied: SubmissionReadDTO[] = [];
   await store.transaction('rw', [store.cachedCourses, store.cachedModules, store.cachedSubmissions,
-    store.transactionLogs], async () => {
+    store.transactionLogs, store.privateCache], async () => {
+    if (!gradesOnly) await assertCourseAccessCurrent(store, access);
     await collect();
     for (const dto of courses) {
       if (dirty.has(dto.id)) continue;
@@ -118,8 +135,9 @@ async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
       if (dirty.has(dto.id)) continue;
       const old = await store.cachedModules.get(dto.id);
       const fresh = mapModuleReadToCached(dto);
+      const state = old ?? saved?.get(dto.id);
       await store.cachedModules.put({ ...fresh, isCachedOffline: old?.isCachedOffline ?? true,
-        isCompleted: old?.isCompleted, userNotes: old?.userNotes, audioArrayBuffer: old?.audioArrayBuffer,
+        isCompleted: state?.isCompleted, userNotes: state?.userNotes, audioArrayBuffer: old?.audioArrayBuffer,
         attachmentFile: old?.attachmentFile, videoOfflineText: fresh.videoOfflineText ?? old?.videoOfflineText });
     }
     for (const { row, dto } of rows) {
@@ -137,6 +155,7 @@ async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
       applied.push(dto);
     }
   });
+  if (!gradesOnly && !incomplete) unfinished.delete(store);
   rememberSubmissions(store, applied);
   if (store === db && queueChanged) window.dispatchEvent(new Event(QUEUE_CHANGED));
   if (store === db && (applied.length || modules.length || courses.length)) notifyStorageUpdated();
@@ -146,8 +165,17 @@ export async function rehydrateStorage(force = false, gradesOnly = false) {
   const store = db;
   if (!store.ownerId || typeof window === 'undefined' || !navigator.onLine) return;
   const running = requests.get(store);
-  if (running) return running;
+  if (running) {
+    if (!force || gradesOnly) return running;
+    // A grant change must be followed by a full pull even when a previous
+    // grade poll or a now-obsolete catalog request was already in flight.
+    await running;
+    if (store !== db || !navigator.onLine) return;
+    const next = requests.get(store);
+    if (next) return next;
+  }
   if (!force && !gradesOnly && Date.now() - (lastRefresh.get(store) ?? 0) < 10000) return;
+  if (!gradesOnly) unfinished.add(store);
   const task = pull(store, gradesOnly).catch(() => {
     // Keep the current offline copy on transport, session or decryption failure.
   }).finally(() => {

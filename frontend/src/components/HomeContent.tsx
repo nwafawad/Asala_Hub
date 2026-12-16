@@ -7,6 +7,7 @@ import { AppShell } from '@/components/shell/AppShell';
 import { GuestEntry } from '@/components/landing/GuestEntry';
 import { LoginForm } from '@/components/auth/LoginForm';
 import { AppShellSkeleton, SkeletonCard } from '@/components/ui/Skeletons';
+import { MyWork } from '@/components/student/MyWork';
 import { CourseBrowser } from '@/components/student/CourseBrowser';
 import { AssignmentListView } from '@/components/student/AssignmentListView';
 import { AssignmentWorkspace } from '@/components/student/AssignmentWorkspace';
@@ -109,7 +110,7 @@ export function HomeContent() {
   let currentTab = overrideTab || rawTab || defaultTab;
 
   // Role Sanitization Guard
-  if (isEducator && (currentTab === 'courses' || currentTab === 'dashboard')) {
+  if (isEducator && ['courses', 'dashboard', 'myWork', 'assignments', 'progress'].includes(currentTab)) {
     currentTab = 'curriculum';
   } else if (
     !isEducator &&
@@ -155,6 +156,8 @@ export function HomeContent() {
                 onSelectAssignment={assignId => setSelectedAssignmentId(assignId)}
               />
             );
+          case 'myWork':
+            return <MyWork onReview={() => handleTabNavigate('syncQueue', setActiveTab)} />;
           case 'progress':
             return <ProgressTracker />;
           case 'syncQueue':

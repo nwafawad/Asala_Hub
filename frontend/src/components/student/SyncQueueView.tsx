@@ -2,6 +2,8 @@
 
 import React, { useState, useMemo } from 'react';
 import { retryItem } from '@/lib/sync';
+import { reviewEnrollment, type EnrollmentReview } from '@/lib/enrollmentRecovery';
+import { Modal } from '@/components/ui/Modal';
 import { failureText, syncErrorText } from '@/lib/syncErrors';
 import { useSync } from '@/context/SyncContext';
 import { useI18n } from '@/context/I18nContext';
@@ -9,7 +11,6 @@ import { useOverlay } from '@/context/OverlayContext';
 import { StatCard } from '@/components/ui/StatCard';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { type TransactionLogItem, db } from '@/lib/db';
-import { isDebugMode } from '@/lib/debug';
 import {
   RefreshCw,
   Trash2,
@@ -23,11 +24,12 @@ import {
   Layers,
   LayoutList,
   LayoutGrid,
-  ExternalLink,
 } from 'lucide-react';
 
 export const SyncQueueView: React.FC = () => {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const recovery = t.enrollmentRecovery;
+  const [review, setReview] = useState<EnrollmentReview>();
   const {
     pendingLogs,
     pendingCount,
@@ -35,6 +37,7 @@ export const SyncQueueView: React.FC = () => {
     syncState,
     syncNow,
     clearSyncedLogs,
+    refreshAccess,
   } = useSync();
   const { showToast } = useOverlay();
 
@@ -81,17 +84,61 @@ export const SyncQueueView: React.FC = () => {
     }
   };
 
-  const handleRetryItem = async (logItem: TransactionLogItem) => {
-    if (!logItem.id) return;
+  const handleRetryItem = async (log: TransactionLogItem, confirmed?: EnrollmentReview) => {
+    if (!log.id || isActionLoading) return;
+    const store = db;
+    setIsActionLoading(true);
     try {
-      await retryItem(db, logItem);
-    } catch (err) {
-      showToast('Retry Failed', 'error', 'Could not reset log status.');
+      if (log.errorMessage === 'enrollment_required' && !confirmed) {
+        if (!navigator.onLine) return showToast(recovery.review, 'warning', t.syncErrors.enrollment_check);
+        await refreshAccess();
+        if (store !== db) return;
+        const preview = await reviewEnrollment(store, log);
+        if (store !== db) return;
+        if (typeof preview === 'string') showToast(recovery.review, 'warning', t.syncErrors[preview]);
+        else setReview(preview);
+        return;
+      }
+      const blocked = await retryItem(store, log, confirmed);
+      if (blocked && store === db) showToast(t.syncErrors.toastTitle, 'warning', t.syncErrors[blocked]);
+    } catch {
+      if (store === db) showToast(t.syncErrors.toastTitle, 'error',
+        confirmed || log.errorMessage === 'enrollment_required' ? t.syncErrors.enrollment_check : t.syncErrors.unknown);
+    } finally {
+      if (confirmed) setReview(undefined);
+      setIsActionLoading(false);
     }
   };
 
+  const retryLabel = (log: TransactionLogItem) => log.errorMessage === 'enrollment_required'
+    ? recovery.review : t.syncStatus.retry;
+
   return (
     <div className="flex flex-col gap-8 max-w-7xl mx-auto animate-in fade-in duration-200">
+      {review && (
+        <Modal isOpen onClose={() => setReview(undefined)} title={recovery.review} description={recovery.help}>
+          <div className="flex flex-col gap-4 text-sm wrap-anywhere">
+            <h3 className="font-semibold">{language === 'ar' && review.titleAr || review.title}</h3>
+            {review.answer && <p dir="auto" className="whitespace-pre-wrap rounded-xl bg-muted p-3">{review.answer}</p>}
+            {review.files.length > 0 && (
+              <div>
+                <h4 className="font-medium">{recovery.files}</h4>
+                <ul className="list-disc ps-5">
+                  {review.files.map((name, i) => <li key={i} dir="auto">{name}</li>)}
+                </ul>
+              </div>
+            )}
+            {review.completed != null && <p>{review.completed ? recovery.completed : recovery.incomplete}</p>}
+            {review.quizScore != null && <p>{recovery.quiz} {review.quizScore}%</p>}
+            <button type="button" disabled={isActionLoading || !isOnline}
+              onClick={() => handleRetryItem(review.log, review)}
+              className="min-h-11 rounded-xl bg-primary text-primary-foreground font-semibold disabled:opacity-50">
+              {isActionLoading ? recovery.checking : recovery.send}
+            </button>
+          </div>
+        </Modal>
+      )}
+
       {/* Header Banner */}
       <div className="p-6 rounded-2xl bg-card border border-border shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="flex flex-col gap-1">
@@ -300,10 +347,10 @@ export const SyncQueueView: React.FC = () => {
                               <button
                                 onClick={() => handleRetryItem(log)}
                                 className="inline-flex items-center justify-center max-xl:min-h-11 gap-1 px-1 sm:px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
-                                title="Force Retry Transaction"
+                                disabled={isActionLoading}
                               >
                                 <RefreshCw className="w-3 h-3" />
-                                <span>{t.syncStatus.retry}</span>
+                                <span>{retryLabel(log)}</span>
                               </button>
                             )}
 
@@ -408,10 +455,10 @@ export const SyncQueueView: React.FC = () => {
                         <button
                           onClick={() => handleRetryItem(log)}
                           className="inline-flex items-center justify-center max-lg:min-h-11 gap-1 px-2.5 py-1 rounded-lg bg-muted text-foreground text-[11px] font-medium hover:bg-muted/80 transition-colors cursor-pointer"
-                          title="Force Retry Transaction"
+                          disabled={isActionLoading}
                         >
                           <RefreshCw className="w-3 h-3" />
-                          <span>Retry</span>
+                          <span>{retryLabel(log)}</span>
                         </button>
                       )}
 

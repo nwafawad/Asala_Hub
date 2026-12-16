@@ -180,7 +180,7 @@ erDiagram
 
 ## Client: IndexedDB (Dexie)
 
-Dexie version 10 in `frontend/src/lib/db.ts`. `AsalaHubDB` holds identities and the current session. `AsalaHubDB:<user UUID>` isolates each account’s working stores. Old unowned work stays in the original database for manual reconciliation.
+Dexie version 11 in `frontend/src/lib/db.ts`. `AsalaHubDB` holds identities and the current session. `AsalaHubDB:<user UUID>` isolates each account’s working stores. Old unowned work stays in the original database for manual reconciliation.
 
 | Table | Primary key | Indexes | Holds |
 | :--- | :--- | :--- | :--- |
@@ -190,8 +190,9 @@ Dexie version 10 in `frontend/src/lib/db.ts`. `AsalaHubDB` holds identities and 
 | `cachedSubmissions` | `id` | `assignmentId`, `studentName`, `syncStatus`, `serverSeqNum`, `[assignmentId+syncStatus]` | Encrypted snapshot, version and pending transaction ID. `draft` means local autosave only. |
 | `users` | `id` | `email`, `role`, `status` | Cached profile and encrypted offline verifier |
 | `userSession` | `id` (always `'current_session'`) | `token`, `rememberMe`, `expiresAt` | Encrypted access or offline token, optional encrypted refresh token, `tabSeal` for [same-tab recovery](09-security.md#offline-login), profile, PIN and expiry |
-| `cachedCohorts` | `id` | `name`, `courseId`, `educatorId` | Educator cohorts (**client only**, no server table) |
-| `cohortEnrollments` | `id` (`cohortId_studentId`) | `cohortId`, `studentId`, `studentName`, `status` | Roster rows (**client only**) |
+| `privateCache` | `id` | None | Sealed account access snapshot and preserved module notes and completion after withdrawal |
+| `cachedCohorts` | `id` | `name`, `courseId`, `educatorId` | Legacy educator groups, excluded from grants |
+| `cohortEnrollments` | `id` (`cohortId_studentId`) | `cohortId`, `studentId`, `studentName`, `status` | Legacy device flags and rows, excluded from grants |
 
 ### Session and queue storage
 

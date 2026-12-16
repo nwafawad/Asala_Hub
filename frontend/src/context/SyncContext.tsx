@@ -8,7 +8,8 @@ import { notifyStorageUpdated } from '@/lib/events';
 import { QUEUE_CHANGED } from '@/lib/offline';
 import { makeDue, nextDue, syncPage } from '@/lib/sync';
 import type { SyncFailure } from '@/lib/syncErrors';
-import { rehydrateStorage } from '@/lib/rehydrate';
+import { refreshCourseAccess } from '@/lib/courseAccess';
+import { catalogIncomplete, rehydrateStorage } from '@/lib/rehydrate';
 import { useSystemMessage } from '@/hooks/useSystemMessage';
 import { SystemModal } from '@/components/ui/SystemModal';
 
@@ -17,6 +18,9 @@ export type SyncState = 'synced' | 'offline' | 'pending' | 'syncing' | 'error';
 interface SyncContextType {
   isOnline: boolean;
   syncState: SyncState;
+  accessError: boolean;
+  refreshingAccess: boolean;
+  refreshAccess: () => Promise<void>;
   pendingLogs: TransactionLogItem[];
   pendingCount: number;
   pendingSubmissionsCount: number;
@@ -39,7 +43,11 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
 function AccountSync({ enabled, children }: { enabled: boolean; children: React.ReactNode }) {
   const store = db;
-  const { isOfflineSession, isReAuthModalOpen } = useAuth();
+  const { user, isOfflineSession, isReAuthModalOpen } = useAuth();
+  const role = user?.role;
+  const [accessError, setAccessError] = useState(false);
+  const [refreshingAccess, setRefreshingAccess] = useState(false);
+  const accessTask = useRef<Promise<void> | null>(null);
   const [prompt, setPrompt] = useState(false);
   useEffect(() => {
     if (!isOfflineSession || isReAuthModalOpen) setPrompt(false);
@@ -85,6 +93,34 @@ function AccountSync({ enabled, children }: { enabled: boolean; children: React.
     }
   }, [store]);
 
+  const refreshAccess = useCallback(async (full = true) => {
+    if (!navigator.onLine || store !== db || !store.ownerId || !role || role === 'admin') return;
+    if (!enabled) {
+      if (full && isOfflineSession && !isReAuthModalOpen) setPrompt(true);
+      return;
+    }
+    if (accessTask.current) return accessTask.current;
+    setRefreshingAccess(true);
+    const task = refreshCourseAccess(store, role).then(async ({ changed }) => {
+      if (store !== db) return;
+      if (full || changed || catalogIncomplete(store)) {
+        await rehydrateStorage(true);
+        if (store === db) notifyStorageUpdated();
+      } else await rehydrateStorage(false, true);
+      if (store === db) setAccessError(catalogIncomplete(store));
+    }).catch(async () => {
+      if (store !== db) return;
+      setAccessError(true);
+      // Grades and personal history are independent of current access.
+      await rehydrateStorage(false, true);
+    }).finally(() => {
+      accessTask.current = null;
+      if (store === db) setRefreshingAccess(false);
+    });
+    accessTask.current = task;
+    return task;
+  }, [enabled, isOfflineSession, isReAuthModalOpen, store, role]);
+
   const syncNow = useCallback(async (manual = false): Promise<SyncFailure | undefined> => {
     if (running.current || store !== db || !store.ownerId) return undefined;
     if (!navigator.onLine) return 'offline';
@@ -98,6 +134,7 @@ function AccountSync({ enabled, children }: { enabled: boolean; children: React.
     try {
       if (manual) await makeDue(store);
       failure = await syncPage(store);
+      if (manual) await refreshAccess();
       if (store === db) setLastFailure(failure);
     } catch {
       if (store === db) showSystemMessage('SYNC_FAILED');
@@ -106,7 +143,7 @@ function AccountSync({ enabled, children }: { enabled: boolean; children: React.
       await refreshLogs();
     }
     return failure;
-  }, [enabled, store, showSystemMessage, refreshLogs, isOfflineSession, isReAuthModalOpen]);
+  }, [enabled, store, showSystemMessage, refreshLogs, refreshAccess, isOfflineSession, isReAuthModalOpen]);
 
   useEffect(() => {
     function update() {
@@ -137,9 +174,10 @@ function AccountSync({ enabled, children }: { enabled: boolean; children: React.
 
   useEffect(() => {
     if (!enabled || !isOnline || !store.ownerId) return;
-    const poll = setInterval(() => void rehydrateStorage(false, true), 30000);
+    void refreshAccess();
+    const poll = setInterval(() => void refreshAccess(false), 30000);
     return () => clearInterval(poll);
-  }, [enabled, isOnline, store]);
+  }, [enabled, isOnline, store, refreshAccess]);
 
   const clearSyncedLogs = useCallback(async () => {
     if (store !== db || !store.ownerId) return;
@@ -149,8 +187,9 @@ function AccountSync({ enabled, children }: { enabled: boolean; children: React.
   }, [refreshLogs, store]);
 
   const value = useMemo(() => ({ isOnline, syncState, pendingLogs, pendingCount,
+    accessError, refreshingAccess, refreshAccess,
     pendingSubmissionsCount, lastFailure, syncNow, clearSyncedLogs, refreshLogs }),
-  [isOnline, syncState, pendingLogs, pendingCount, pendingSubmissionsCount, lastFailure, syncNow, clearSyncedLogs, refreshLogs]);
+  [isOnline, syncState, pendingLogs, pendingCount, accessError, refreshingAccess, refreshAccess, pendingSubmissionsCount, lastFailure, syncNow, clearSyncedLogs, refreshLogs]);
 
   return <SyncContext.Provider value={value}>
     {children}
