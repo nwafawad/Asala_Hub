@@ -34,6 +34,7 @@ services:
       - ALLOWED_HOSTS=${ALLOWED_HOSTS:-http://localhost:3000,http://127.0.0.1:3000}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-asala_hub_dev_secret_key_129384729384}
       - ENVIRONMENT=${ENVIRONMENT:-development}
+      - COHORT_MODE=${COHORT_MODE:-off}
       - CAMPUS_MODE=${CAMPUS_MODE:-false}
       - CLOUD_SYNC_ENDPOINT=${CLOUD_SYNC_ENDPOINT:-http://localhost:8000/sync/campus}
       - CAMPUS_SERVICE_ACCOUNT_TOKEN=${CAMPUS_SERVICE_ACCOUNT_TOKEN:-}

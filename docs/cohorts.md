@@ -1,0 +1,37 @@
+# Cohorts and student placement
+
+## Rollout contract
+
+This is the design for the seven dependent changes tracked under G-13. The first change supplies inventory and configuration only. Keep `COHORT_MODE=off` until the administration tools and data migrations are installed. The existing catalog remains visible to active accounts in both `off` and `prepare`. Restricting access requires the later enforcement release and a reviewed roster.
+
+### Who does what
+
+Administrators create accounts and manage placement while connected. Educators create and own individual courses. A course must finish syncing before an administrator can link it. The same course shared across cohorts has the same teacher, assignments, deadlines and grades. A repeat attempt in another term or a separate instructor requires a distinct course.
+
+Students can belong to multiple cohorts. Each distinct course appears once when at least one active membership in an active cohort links to that available course. A draft or archived cohort, a disabled course link, or a suspended, completed or withdrawn membership grants no access of its own. A suspended account loses all protected server access.
+
+Keep one answer per student and assignment. Losing the last grant stops new work and live course reads. Preserve existing private submission history and the owner's ability to finish grading under the current deletion rules. An active account can recover an exact receipt for a previously accepted upload. Hold unaccepted work for review if access ended before delivery. A disconnected device can use the last confirmed copy until it learns about a change.
+
+### Before migration
+
+1. Record the server and client releases. Check the current Alembic head. Rehearse [backup and recovery](disaster-recovery.md) on a disposable restore of the appropriate release.
+2. From `backend/`, run `python -m app.scripts.cohort_inventory` against the intended database. It reports aggregate counts only. Device drafts and local browser queues cannot be counted by a server query. Ask pilot operators to check those devices separately.
+3. Obtain the approved student and course lists. Old local roster rows, legacy transaction logs, grades and catalog counts are insufficient evidence of membership. Preserve unowned legacy stores in isolation.
+4. Review unassigned learners, unlinked courses, duplicate paths and students with past work. Verify that one institution controls this deployment. Campus forwarding is one-way and cannot distribute administrator placement changes.
+5. Test overlapping grants, loss of the last grant, a lost receipt, a pending upload and a transfer on a restored copy. Verify counts and history before changing live access. When restricted data is present, use a compatible restricted build or maintenance mode for recovery. Switching back to an open catalog makes content visible again.
+
+### Acceptance example
+
+A cohort of 45 students linked to four subjects creates 45 memberships and four course links. With no overlap, the result is 180 accessible student and course pairs. A student also receiving one subject from an elective cohort keeps that subject after leaving the first cohort. Withdrawing from both ends new access without deleting the submitted work.
+
+### Delivery order
+
+1. Read-only inventory, opt-in configuration and policy.
+2. Database migration, membership changes, history and access queries.
+3. Administrator API, CSV matching, review and placement screens.
+4. First sign-in, course access, protected media and sync checks.
+5. Account-specific offline access, revocation and recovery.
+6. Teacher roster, grades and current enrollment counts.
+7. Full rehearsal, release checks and operating instructions.
+
+Relevant code includes `backend/app/core/config.py`, `backend/app/scripts/cohort_inventory.py` and `backend/tests/test_cohort_rollout.py`. Follow [the sync contract](06-sync-engine.md) for old transactions.
