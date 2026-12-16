@@ -14,6 +14,7 @@ Start with the [documentation index](docs/README.md). AI agents should also read
 - Guests see the bilingual [landing page](docs/03-frontend.md#public-landing-page) at `/`. Use `/#sign-in` to go directly to the login form.
 - Sign in online first and open the lessons you will need. A valid session can resume when you reload the same tab. A fresh tab without the session key requires your password. When you reconnect, keep the app open and unlocked. If the header shows **Sign in to sync**, enter the same account’s password without leaving your work. See [getting back online with saved work](docs/sign-in-and-sync.md).
 - Students start in Courses and educators in Curriculum. A receipt confirms acceptance by the receiving server. A campus server forwards work to the cloud separately. See [assignments and grading](docs/03-frontend.md#assignments-and-grading).
+- An administrator can assign several courses to a cohort at once. Create a draft, choose the students and courses, review changes and activate it. Placement limits course access only in enforced mode. Follow the [pilot runbook](docs/cohort-pilot.md) before turning it on.
 - Administrators use [the online console](docs/03-frontend.md#admin-console) at `/admin`. Conflict resolution and backup monitoring use the API.
 
 ## Contributor guides

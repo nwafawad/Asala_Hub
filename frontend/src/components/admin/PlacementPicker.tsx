@@ -11,9 +11,11 @@ type Props = {
   onChange: (ids: string[]) => void;
   kind: 'students' | 'courses';
   existing: string[];
+  // Reports each checked course so a review can name it after paging or searching away.
+  onPick?: (course: Course) => void;
 };
 type Student = { id: string; full_name: string; email: string };
-type Course = { id: string; title: string; educator_name: string };
+export type Course = { id: string; title: string; educator_name: string };
 type MatchReport = {
   matched: Student[];
   errors: { row: number; reason: 'missing' | 'ambiguous' | 'duplicate' | 'suspended' | 'role' | 'existing' }[];
@@ -26,7 +28,7 @@ export function PlacementPicker(props: Props) {
   return <Directory key={props.cohortId + props.kind} {...props} />;
 }
 
-function Directory({ cohortId, selected, existing, onChange, kind }: Props) {
+function Directory({ cohortId, selected, existing, onChange, onPick, kind }: Props) {
   const { t } = useI18n();
   const labels = t.placement.picker;
   const students = kind === 'students';
@@ -81,8 +83,10 @@ function Directory({ cohortId, selected, existing, onChange, kind }: Props) {
               <label key={row.id} className="flex min-h-11 items-center gap-3 p-3 hover:bg-muted/40">
                 <input type="checkbox" disabled={disabled} checked={disabled || chosen.has(row.id)}
                   className="size-4 shrink-0 accent-primary"
-                  onChange={event => onChange(event.target.checked
-                    ? [...selected, row.id] : selected.filter(id => id !== row.id))} />
+                  onChange={event => {
+                    if (event.target.checked && 'title' in row) onPick?.(row);
+                    onChange(event.target.checked ? [...selected, row.id] : selected.filter(id => id !== row.id));
+                  }} />
                 <span className="min-w-0 wrap-anywhere">
                   <bdi className="block font-medium">{'title' in row ? row.title : row.full_name}</bdi>
                   <span className="block text-xs text-muted-foreground">

@@ -202,7 +202,7 @@ flowchart LR
 
 | Event | Behaviour |
 | :--- | :--- |
-| `install` | Precache `/`, `/icon-32.png`, `/asala.webp` and `/manifest.json` individually in `asala-lms-v9`. |
+| `install` | Precache `/`, `/icon-32.png`, `/asala.webp` and `/manifest.json` individually in `asala-lms-v10`. |
 | `activate` | Remove obsolete `asala-lms-*` caches, including old private responses, and claim clients. |
 | API GET or Authorization header | Network only with `no-store`. IndexedDB provides the account-specific offline copy. |
 | Public shell and same-origin static chunks | Cache first. Home tab navigations can reopen the public root shell offline. |
@@ -276,7 +276,7 @@ A saved session can contain an expired access token. [Refresh and retry](06-sync
 
 ## Admin cohort setup
 
-With preparation enabled, open **Admin → Cohorts**. Create a draft, then add students, assign courses and review each batch. Choose **Activate cohort** when the roster and courses are ready. The preparation banner means the catalog is still open. Check the effect on shared subjects in the preview.
+With preparation enabled, open **Admin → Cohorts**. Create a draft, then add students, assign courses and review each batch. Choose **Activate cohort** when the roster and courses are ready. A learner may already have a selected subject through another cohort. Review the cohort code, term, course titles, educators and short IDs before confirming. The preview counts only changes in effective access, so adding a course link can yield zero new grants. The preparation banner means the catalog is still open. Check the effect on shared subjects in the preview.
 
 After creating accounts or importing a CSV, use **Add created students to a cohort** to carry successful student identities into the selected draft. For existing accounts, match an email CSV in **Add students**. Review any skipped rows before selecting matches. Manage existing memberships in the admin cohort view. The educator register is read-only. Select rows to transfer, suspend, restore, complete or withdraw. Select linked subjects to unlink. Restore an archive to draft before editing.
 

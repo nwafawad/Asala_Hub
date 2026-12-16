@@ -1,5 +1,7 @@
 # Cohorts and student placement
 
+For the operating steps see the [pilot runbook](cohort-pilot.md) and [local rehearsal results](cohort-rehearsal.md).
+
 ## Rollout contract
 
 This is the design for the seven dependent changes tracked under G-13. The migration and admin workflows precede enforcement. Keep `COHORT_MODE=off` until the administration tools and data migrations are installed. The existing catalog remains visible to active accounts in both `off` and `prepare`. Use `enforce` only after a reviewed roster and the client upgrade. The server refuses enforced mode when campus forwarding or a paired secret is configured.

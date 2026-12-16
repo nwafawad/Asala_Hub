@@ -2,6 +2,10 @@
 
 Asala Hub ships as Docker images orchestrated by Docker Compose. There are three supported shapes: **local development**, **single-host production** (cloud VM or campus PC), and an experimental **hosted split** (backend on Render, frontend on Vercel).
 
+## Cohort rollout
+
+Follow the [pilot runbook](cohort-pilot.md) to reconcile a restored copy, upgrade clients and verify access. `COHORT_MODE` applies to the **whole server**. Use one institution per authority. Keep campus forwarding and paired secrets disabled during enforcement. Pause placement changes while reconciling and keep learners out during a rolling restart so no open worker serves restricted content. Verify every process runs the same mode before readmitting users.
+
 ## Topologies
 
 ```mermaid
@@ -148,7 +152,7 @@ flowchart TD
 
 1. Follow the [existing upgrade order](#upgrading-the-sync-engine) for installations with pending migrations. The added login response field itself requires no database migration or sync version change.
 2. Deploy the backend and verify the login response schema in `/openapi.json`. Confirm `LoginResponse.user` references `UserRead`. Keep `GET /auth/me` available to older clients.
-3. Publish the frontend with the intended API origin. Check that the updated worker controls the page and the shell cache is `asala-lms-v9`. Reopen the app normally. Preserve IndexedDB on devices with pending work.
+3. Publish the frontend with the intended API origin. Check that the updated worker controls the page and the shell cache is `asala-lms-v10`. Reopen the app normally. Preserve IndexedDB on devices with pending work.
 4. Run the [login and reconnect checks](10-testing.md#login-and-reconnect-checks) in both languages. Record route, status and duration only. Do not collect passwords, tokens, cookies or response bodies.
 
 If only the backend rolls back to a token-only login response, the new client can fetch the profile separately. Rolling back the client also removes its in-place sign-in action. Keep queued work on the original device.
@@ -162,6 +166,7 @@ If only the backend rolls back to a token-only login response, the new client ca
 | `ALLOWED_HOSTS` | backend | ✓ | ✓ | CORS |
 | `JWT_SECRET_KEY` | backend | ✓ | ✓ | Required in production |
 | `ENVIRONMENT` | backend | ✓ | fixed `production` | |
+| `COHORT_MODE` | backend | ✓ | ✓ | Defaults to `off`. Both `off` and `prepare` expose the catalog. Only `enforce` restricts student access. |
 | `CAMPUS_MODE` | backend | ✓ | ✓ | |
 | `AUTO_SEED` | backend entrypoint | ✓ | fixed false | |
 | `RETENTION_DAYS` | db-backup | ✓ | ✓ | default 14 |

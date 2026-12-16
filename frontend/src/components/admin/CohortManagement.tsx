@@ -6,14 +6,13 @@ import { useI18n } from '@/context/I18nContext';
 import { api } from '@/lib/api';
 import { generateUUID } from '@/lib/uuid';
 import { Modal } from '@/components/ui/Modal';
-import { PlacementPicker } from './PlacementPicker';
+import { PlacementPicker, type Course } from './PlacementPicker';
 
 type Life = 'active' | 'archived' | 'draft';
 type Status = 'active' | 'suspended' | 'completed' | 'withdrawn';
 type Group = { id: string; code: string; name: string; term: string; program: string; revision: number; status: Life };
 type Student = { id: string; full_name: string; email: string };
 type Member = Student & { status: Status; account_status: string };
-type Course = { id: string; title: string; educator_name: string };
 type Impact = { gained: number; lost: number; retained: number };
 type Review = Impact & {
   unplaced: number; students: (Impact & {id: string; name: string; unplaced: boolean})[];
@@ -24,8 +23,9 @@ type Action = {
   enable_courses?: string[]; disable_courses?: string[]; transfer_to?: string;
 };
 type Confirmation = {
-  impact: Review; operation_id: string; change: Action & {cohort_id: string; revision: number}; label: string;
+  impact: Review; operation_id: string; change: Action & {cohort_id: string; revision: number}; label: string; items?: Course[];
 };
+const groupLabel = (g?: Group) => g ? [g.code, g.name, g.term].filter(Boolean).join(' · ') : '';
 const input = 'min-w-0 w-full min-h-11 rounded-xl bg-background border border-border px-3 py-2 text-base sm:text-sm';
 const button = 'rounded-xl min-h-11 px-4 py-2 text-sm font-semibold border border-border hover:bg-muted disabled:opacity-50';
 const primary = 'rounded-xl min-h-11 px-4 py-2 text-sm font-semibold bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50';
@@ -151,6 +151,7 @@ function Placement({ group, groups, reload, imported, clear }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState<Record<string, Course>>({});
   const active = members.filter(m => m.status === 'active' && m.account_status === 'active');
   const archived = group.status === 'archived';
   const existing = new Set(members.map(m => m.id));
@@ -176,10 +177,13 @@ function Placement({ group, groups, reload, imported, clear }: {
     if (busy) return;
     setError('');
     setBusy(true);
+    const known = new Map([...Object.values(picked), ...courses].map(c => [c.id, c]));
+    const ids = action.enable_courses ?? action.disable_courses;
+    const items = ids?.map(id => known.get(id) ?? { id, title: '', educator_name: '' });
     try {
       const change = { ...action, cohort_id: group.id, revision: group.revision };
       const { data } = await api.post<Review>('/admin/cohort-changes/preview', change);
-      setReview({ change, impact: data, label, operation_id: generateUUID() });
+      setReview({ change, impact: data, label, items, operation_id: generateUUID() });
     } catch { setError(p.previewError); }
     finally { setBusy(false); }
   }
@@ -236,7 +240,8 @@ function Placement({ group, groups, reload, imported, clear }: {
         </div>}
         {picker && <div className="space-y-3">
           <PlacementPicker key={picker} kind={picker} cohortId={group.id} selected={selected}
-            onChange={setSelected} existing={picker === 'students' ? [...existing] : courses.map(c => c.id)}/>
+            onChange={setSelected} existing={picker === 'students' ? [...existing] : courses.map(c => c.id)}
+            onPick={course => setPicked(known => ({ ...known, [course.id]: course }))}/>
           <button className={primary} disabled={!selected.length} onClick={() => picker === 'students'
             ? preview({ member_ids:selected },p.addStudents) : preview({ enable_courses:selected },p.assignCourses)}>
             {p.review} ({selected.length})
@@ -276,18 +281,24 @@ function Placement({ group, groups, reload, imported, clear }: {
             aria-label={p.destination} onChange={e=>setDestination(e.target.value)}>
             <option value="">{p.destination}</option>
             {groups.filter(g=>g.id !== group.id && g.status === 'active').map(g =>
-              <option key={g.id} value={g.id}>{g.code} · {g.name}</option>)}
+              <option key={g.id} value={g.id}>{groupLabel(g)}</option>)}
           </select>}
           <button className={button} disabled={status === 'transfer' && !destination}
             onClick={() => status === 'transfer' ? preview({member_ids:marked,transfer_to:destination},
-              p.transfer + ' · ' + groups.find(g=>g.id===destination)?.name)
+              p.transfer + ' · ' + groupLabel(groups.find(g=>g.id===destination)))
               : preview({member_ids:marked,member_status:status},p[status])}>{p.review} ({marked.length})</button>
         </div>}
       </section>
     </fieldset>
     <Modal isOpen={!!review} title={p.review} onClose={()=>{if(!busy){setReview(undefined);setError('');}}}>
       {review && <div className="space-y-4 text-sm">
-        <p className="font-semibold wrap-anywhere">{group.name} · {review.label}</p>
+        <p className="font-semibold wrap-anywhere"><bdi>{groupLabel(group)}</bdi> · <bdi>{review.label}</bdi></p>
+        {review.items && <section aria-label={p.assigned} className="space-y-1">
+          <p className="font-semibold">{review.items.length} {p.courseCount}</p>
+          <ul className="max-h-48 overflow-auto divide-y divide-border">{review.items.map(c =>
+            <li key={c.id} className="py-1 wrap-anywhere"><bdi className="font-medium">{c.title}</bdi>
+              {c.educator_name && <> · <bdi>{c.educator_name}</bdi></>} · <bdi dir="ltr">{c.id.slice(0, 8)}</bdi></li>)}</ul>
+        </section>}
         <p>{p.impact}</p>
         <dl className="grid grid-cols-2 gap-2">{(['gained','lost','retained','unplaced'] as const).map(k =>
           <div key={k} className="rounded-xl bg-muted p-3"><dt>{p[k]}</dt><dd className="font-bold text-xl">{review.impact[k]}</dd></div>)}</dl>

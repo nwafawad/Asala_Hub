@@ -10,6 +10,7 @@ import { sanitizeHtml } from '@/lib/sanitize';
 import { db, type CachedModule } from '@/lib/db';
 import { generateUUID } from '@/lib/uuid';
 import { useI18n } from '@/context/I18nContext';
+import { fillText, formatDueDate, moduleTypeLabel as localizedModuleType } from '@/lib/dictionary';
 import { useSync } from '@/context/SyncContext';
 import { isAudioCached, cacheAudioLecture, getCachedAudioObjectUrl, revokeAudioObjectUrl } from '@/lib/audioCache';
 import {
@@ -276,9 +277,9 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
     }
   };
 
-  const moduleTypeLabel =
-    (t.coursesPage?.moduleTypes as Record<string, string>)?.[module.type] ||
-    module.type.toUpperCase();
+  const moduleTypeLabel = localizedModuleType(t, module.type);
+  const lessonText = t.coursesPage.lesson;
+  const titleOf = (mod: CachedModule) => (language === 'ar' && mod.titleAr ? mod.titleAr : mod.title);
 
   const toggleCompleted = async () => {
     if (!module) return;
@@ -399,12 +400,12 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                   {moduleTypeLabel}
                 </span>
                 <span className="text-xs text-muted-foreground font-mono">
-                  Module #{module.sequenceOrder}
+                  {fillText(lessonText.moduleNumber, { n: module.sequenceOrder })}
                 </span>
                 {module.durationMinutes && (
                   <span className="text-xs text-muted-foreground font-mono hidden sm:inline-flex items-center gap-1">
                     <Clock className="w-3 h-3" />
-                    {module.durationMinutes} min
+                    {fillText(lessonText.minutes, { n: module.durationMinutes })}
                   </span>
                 )}
               </div>
@@ -417,8 +418,11 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
           <div className="flex items-center gap-2">
             {/* Bilingual Language Switcher */}
             {(module.titleAr || module.assignmentSchema?.instructionsAr || module.videoOfflineText) && (
-              <div className="flex items-center border border-border rounded-lg bg-background p-0.5">
+              <div role="group" aria-label={lessonText.language} className="flex items-center border border-border rounded-lg bg-background p-0.5">
                 <button
+                  type="button"
+                  lang="en"
+                  aria-pressed={modalLang === 'en'}
                   onClick={() => setModalLang('en')}
                   className={`px-2 py-0.5 text-xs font-semibold rounded ${
                     modalLang === 'en' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'
@@ -427,6 +431,9 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                   EN
                 </button>
                 <button
+                  type="button"
+                  lang="ar"
+                  aria-pressed={modalLang === 'ar'}
                   onClick={() => setModalLang('ar')}
                   className={`px-2 py-0.5 text-xs font-semibold rounded ${
                     modalLang === 'ar' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'
@@ -438,24 +445,30 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
             )}
 
             {/* Font Size Selector (for Reading/Text views) */}
-            <div className="hidden sm:flex items-center border border-border rounded-lg bg-background p-0.5" aria-label="Adjust font size">
+            <div role="group" className="hidden sm:flex items-center border border-border rounded-lg bg-background p-0.5" aria-label={lessonText.fontSize}>
               <button
+                type="button"
                 onClick={() => setFontSize('sm')}
-                aria-label="Small font size"
+                aria-label={lessonText.smallFont}
+                aria-pressed={fontSize === 'sm'}
                 className={`px-2 py-0.5 text-xs font-mono rounded ${fontSize === 'sm' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`}
               >
                 A-
               </button>
               <button
+                type="button"
                 onClick={() => setFontSize('base')}
-                aria-label="Normal font size"
+                aria-label={lessonText.normalFont}
+                aria-pressed={fontSize === 'base'}
                 className={`px-2 py-0.5 text-xs font-mono rounded ${fontSize === 'base' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`}
               >
                 A
               </button>
               <button
+                type="button"
                 onClick={() => setFontSize('lg')}
-                aria-label="Large font size"
+                aria-label={lessonText.largeFont}
+                aria-pressed={fontSize === 'lg'}
                 className={`px-2 py-0.5 text-xs font-mono rounded ${fontSize === 'lg' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`}
               >
                 A+
@@ -464,16 +477,18 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
 
             {/* Fullscreen Reader Toggle */}
             <button
+              type="button"
               onClick={() => setIsFullscreen(!isFullscreen)}
-              aria-label="Toggle fullscreen reader"
+              title={lessonText.toggleFullscreen}
               className="hidden md:block px-2.5 py-1 rounded-lg text-xs font-semibold border border-border bg-background hover:bg-muted text-foreground transition-colors cursor-pointer"
             >
-              {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+              {isFullscreen ? lessonText.exitFullscreen : lessonText.fullscreen}
             </button>
 
             <button
+              type="button"
               onClick={onClose}
-              aria-label="Close module viewer"
+              aria-label={lessonText.closeViewer}
               className="p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -508,7 +523,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                   className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-all cursor-pointer shadow-xs disabled:opacity-50"
                 >
                   <Download className="w-4 h-4" />
-                  <span>{downloading ? 'Caching...' : t.coursesPage.downloadModule}</span>
+                  <span>{downloading ? lessonText.downloading : t.coursesPage.downloadModule}</span>
                 </button>
               )}
             </div>
@@ -523,7 +538,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                 </span>
                 <span className="flex items-center gap-1 font-mono">
                   <HardDrive className="w-3.5 h-3.5" />
-                  {module.sizeMb} MB
+                  {fillText(lessonText.sizeMb, { size: module.sizeMb })}
                 </span>
               </div>
 
@@ -542,7 +557,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                         }`}
                       >
                         <Tv className="w-4 h-4" />
-                        <span>{hostedPath ? t.coursesPage.videoPlayer : 'YouTube Video Portal'}</span>
+                        <span>{hostedPath ? t.coursesPage.videoPlayer : lessonText.youtubeVideo}</span>
                       </button>
                       <button
                         onClick={() => setVideoTabMode('transcript')}
@@ -553,7 +568,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                         }`}
                       >
                         <FileText className="w-4 h-4" />
-                        <span>Offline Transcript & Summary</span>
+                        <span>{lessonText.transcriptTab}</span>
                         {module.videoOfflineText && (
                           <span className="w-2 h-2 rounded-full bg-emerald-400" />
                         )}
@@ -562,7 +577,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
 
                     <div className="hidden sm:flex items-center gap-2 text-xs font-mono text-muted-foreground">
                       <Clock className="w-3.5 h-3.5" />
-                      <span>{module.durationMinutes || 15} min video lesson</span>
+                      <span>{fillText(lessonText.videoMinutes, { n: module.durationMinutes || 15 })}</span>
                     </div>
                   </div>
 
@@ -584,17 +599,17 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
 
                           {/* Offline Overlay banner if student loses connection while in portal */}
                           {!isOnline && (
-                            <div className="absolute top-3 right-3 px-3 py-1.5 rounded-xl bg-amber-500/90 text-white backdrop-blur-md text-[11px] font-bold flex items-center gap-1.5 shadow-md">
+                            <div className="absolute top-3 end-3 px-3 py-1.5 rounded-xl bg-amber-500/90 text-white backdrop-blur-md text-[11px] font-bold flex items-center gap-1.5 shadow-md">
                               <WifiOff className="w-3.5 h-3.5" />
-                              <span>Offline Mode: Switch to Transcript if video doesn't buffer</span>
+                              <span>{lessonText.videoOfflineHint}</span>
                             </div>
                           )}
                         </div>
                       ) : (
                         <div className="aspect-video w-full rounded-2xl bg-muted/40 border border-border flex flex-col items-center justify-center gap-2 p-6 text-center text-xs text-muted-foreground">
                           <Video className="w-8 h-8 text-muted-foreground/50" />
-                          <p className="font-semibold">No YouTube Video URL specified by educator.</p>
-                          <p className="text-[11px]">Check the Offline Transcript tab below for lesson summaries.</p>
+                          <p className="font-semibold">{lessonText.noVideo}</p>
+                          <p className="text-[11px]">{lessonText.noVideoHint}</p>
                         </div>
                       )}
 
@@ -609,7 +624,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                               {modalLang === 'ar' && module.titleAr ? module.titleAr : module.title}
                             </h4>
                             <p className="text-[11px] text-muted-foreground">
-                              {hostedPath ? t.coursesPage.onlineOnly : 'YouTube Video Lecture • Intranet Streaming Portal'}
+                              {hostedPath ? t.coursesPage.onlineOnly : lessonText.youtubeLecture}
                             </p>
                           </div>
                         </div>
@@ -620,7 +635,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-primary/30 bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-colors cursor-pointer"
                           >
                             <FileText className="w-3.5 h-3.5" />
-                            <span>Read Video Transcript</span>
+                            <span>{lessonText.readTranscript}</span>
                           </button>
                         )}
                       </div>
@@ -633,16 +648,16 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                       <div className="flex items-center justify-between border-b border-amber-500/20 pb-2.5">
                         <div className="flex items-center gap-2 text-xs font-bold text-amber-600 dark:text-amber-400">
                           <WifiOff className="w-4 h-4" />
-                          <span>Offline Video Transcript & Key Concepts</span>
+                          <span>{lessonText.transcriptTitle}</span>
                         </div>
                         <span className="text-[11px] font-mono text-muted-foreground">
-                          Available Offline
+                          {lessonText.availableOffline}
                         </span>
                       </div>
                       <div className="text-xs text-muted-foreground whitespace-pre-line leading-relaxed p-2">
                         {module.videoOfflineText ||
                           module.content ||
-                          'No offline video transcript provided for this lesson. You can take personal study notes below while watching.'}
+                          lessonText.noTranscript}
                       </div>
                     </div>
                   )}
@@ -655,7 +670,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-semibold text-primary">
                       <Volume2 className="w-4 h-4" />
-                      <span>{hostedPath ? t.coursesPage.onlineOnly : 'Audio Lecture Player (Offline Intranet Stream)'}</span>
+                      <span>{hostedPath ? t.coursesPage.onlineOnly : lessonText.audioPlayer}</span>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -673,13 +688,13 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                         }`}
                       >
                         <Radio className="w-3 h-3 text-primary" />
-                        <span>{isAudioCachedState ? 'Audio Cached in SW' : 'Prefetch Audio'}</span>
+                        <span>{isAudioCachedState ? lessonText.audioCached : lessonText.prefetchAudio}</span>
                       </button>}
 
                       {module.durationMinutes && (
                         <span className="text-xs text-muted-foreground flex items-center gap-1 font-mono">
                           <Clock className="w-3.5 h-3.5" />
-                          {module.durationMinutes} mins
+                          {fillText(lessonText.minutes, { n: module.durationMinutes })}
                         </span>
                       )}
                     </div>
@@ -744,6 +759,8 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                     </div>
 
                     <button
+                      type="button"
+                      aria-label={fillText(lessonText.playbackSpeed, { speed: playbackSpeed })}
                       onClick={() => {
                         const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
                         const idx = speeds.indexOf(playbackSpeed);
@@ -771,13 +788,13 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                     <div className="flex items-center gap-2">
                       <ClipboardList className="w-5 h-5 text-amber-500" />
                       <span className="text-xs font-bold text-amber-600 uppercase tracking-wider">
-                        Assignment Overview & Instructions
+                        {lessonText.assignmentOverview}
                       </span>
                     </div>
                     {module.points && (
                       <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-600 font-mono flex items-center gap-1">
                         <Award className="w-3.5 h-3.5" />
-                        {module.points} Points
+                        {fillText(lessonText.pointsTotal, { n: module.points })}
                       </span>
                     )}
                   </div>
@@ -793,8 +810,8 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                       <div className="p-3 rounded-xl bg-amber-500/5 border border-amber-500/10 flex items-center gap-2">
                         <Calendar className="w-4 h-4 text-amber-500" />
                         <div>
-                          <span className="text-[10px] text-muted-foreground block">Due Date</span>
-                          <span className="font-semibold text-foreground">{module.dueDate}</span>
+                          <span className="text-[10px] text-muted-foreground block">{lessonText.dueDate}</span>
+                          <span className="font-semibold text-foreground">{formatDueDate(module.dueDate, language, true)}</span>
                         </div>
                       </div>
                     )}
@@ -803,7 +820,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                       <div className="p-3 rounded-xl bg-amber-500/5 border border-amber-500/10 flex items-center gap-2">
                         <FileDown className="w-4 h-4 text-amber-500" />
                         <div>
-                          <span className="text-[10px] text-muted-foreground block">Allowed File Types</span>
+                          <span className="text-[10px] text-muted-foreground block">{lessonText.allowedFileTypes}</span>
                           <span className="font-mono font-semibold text-foreground">
                             {module.assignmentSchema.allowedFileTypes.join(', ')}
                           </span>
@@ -818,7 +835,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                       className="mt-2 w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
                     >
                       <ExternalLink className="w-4 h-4" />
-                      <span>Open Assignment Workspace & Submit Solution</span>
+                      <span>{lessonText.openAssignment}</span>
                     </button>
                   )}
                 </div>
@@ -834,12 +851,12 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                       </div>
                       <div>
                         <h4 className="text-sm font-bold font-heading">
-                          {module.attachmentFile?.name || 'PDF Document Resource'}
+                          {module.attachmentFile?.name || lessonText.pdfResource}
                         </h4>
                         <p className="text-xs text-muted-foreground font-mono">
                           {module.attachmentFile
-                            ? `${(module.attachmentFile.size / (1024 * 1024)).toFixed(2)} MB`
-                            : `${module.sizeMb} MB Downloadable Document`}
+                            ? fillText(lessonText.sizeMb, { size: (module.attachmentFile.size / (1024 * 1024)).toFixed(2) })
+                            : fillText(lessonText.pdfDownloadable, { size: module.sizeMb })}
                         </p>
                       </div>
                     </div>
@@ -857,7 +874,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                         className="px-4 py-2 rounded-xl bg-cyan-600 text-white text-xs font-bold hover:bg-cyan-700 transition-colors cursor-pointer flex items-center gap-1.5"
                       >
                         <Download className="w-4 h-4" />
-                        <span>Download PDF</span>
+                        <span>{lessonText.downloadPdf}</span>
                       </button>
                     )}
                   </div>
@@ -876,22 +893,22 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                   className={`prose dark:prose-invert max-w-none text-foreground bg-card p-6 rounded-xl border border-border ${fontSizeClasses[fontSize]}`}
                 >
                   <p className="whitespace-pre-line">
-                    {module.content ||
-                      'Detailed course material stored in local IndexedDB. Students can study this module completely offline.'}
+                    {module.content || lessonText.fallbackContent}
                   </p>
                 </div>
               )}
 
               {/* Offline Personal Study Notes Section */}
               <div className="flex flex-col gap-2 p-4 rounded-xl bg-muted/30 border border-border">
-                <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                <label htmlFor="module-study-notes" className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                   <FileText className="w-4 h-4 text-primary" />
-                  Personal Study Notes (Saved Offline to IndexedDB)
+                  {lessonText.notesLabel}
                 </label>
                 <textarea
+                  id="module-study-notes"
                   value={userNotesState}
                   onChange={e => handleNotesChange(e.target.value)}
-                  placeholder="Type your personal study notes, reminders, or summaries for this module here..."
+                  placeholder={lessonText.notesPlaceholder}
                   rows={3}
                   className="w-full p-3 rounded-lg border border-border bg-card text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all resize-none"
                 />
@@ -904,6 +921,8 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
         <div className="p-4 border-t border-border bg-muted/20 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-start">
             <button
+              type="button"
+              aria-pressed={isCompletedState}
               onClick={toggleCompleted}
               className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
                 isCompletedState
@@ -912,7 +931,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
               }`}
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>{isCompletedState ? 'Module Completed ✓' : 'Mark as Completed'}</span>
+              <span>{isCompletedState ? lessonText.moduleCompleted : lessonText.markCompleted}</span>
             </button>
           </div>
 
@@ -920,27 +939,32 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
           <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
             {prevModule && onSelectModule && (
               <button
+                type="button"
                 onClick={() => onSelectModule(prevModule)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition-colors cursor-pointer"
-                title={`Previous: ${prevModule.title}`}
+                aria-label={fillText(lessonText.previousTitle, { title: titleOf(prevModule) })}
+                title={fillText(lessonText.previousTitle, { title: titleOf(prevModule) })}
               >
-                <ChevronLeft className="w-4 h-4 text-primary" />
-                <span className="truncate max-w-[100px] sm:max-w-[140px]">Prev</span>
+                <ChevronLeft aria-hidden="true" className="w-4 h-4 text-primary rtl:rotate-180" />
+                <span className="truncate max-w-[100px] sm:max-w-[140px]">{lessonText.previous}</span>
               </button>
             )}
 
             {nextModule && onSelectModule && (
               <button
+                type="button"
                 onClick={() => onSelectModule(nextModule)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition-colors cursor-pointer"
-                title={`Next: ${nextModule.title}`}
+                aria-label={fillText(lessonText.nextTitle, { title: titleOf(nextModule) })}
+                title={fillText(lessonText.nextTitle, { title: titleOf(nextModule) })}
               >
-                <span className="truncate max-w-[100px] sm:max-w-[140px]">Next</span>
-                <ChevronRight className="w-4 h-4 text-primary" />
+                <span className="truncate max-w-[100px] sm:max-w-[140px]">{lessonText.next}</span>
+                <ChevronRight aria-hidden="true" className="w-4 h-4 text-primary rtl:rotate-180" />
               </button>
             )}
 
             <button
+              type="button"
               onClick={onClose}
               className="px-4 py-2 rounded-xl bg-muted text-foreground text-xs font-semibold hover:bg-muted/80 transition-colors cursor-pointer"
             >
@@ -960,6 +984,7 @@ interface QuizRunnerWidgetProps {
 
 const QuizRunnerWidget: React.FC<QuizRunnerWidgetProps> = ({ module, modalLang = 'en' }) => {
   const { t } = useI18n();
+  const lessonText = t.coursesPage.lesson;
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const quizSchema = module.quizSchema;
@@ -1029,15 +1054,15 @@ const QuizRunnerWidget: React.FC<QuizRunnerWidgetProps> = ({ module, modalLang =
       <div className="flex items-center justify-between border-b border-border pb-3">
         <div className="flex items-center gap-2">
           <span className="text-xs font-bold text-primary uppercase tracking-wider">
-            Interactive Quiz Runner
+            {lessonText.quizTitle}
           </span>
           <span className="text-xs text-muted-foreground font-mono">
-            ({questions.length} Questions)
+            {fillText(lessonText.questionCount, { n: questions.length })}
           </span>
         </div>
         {quizSchema.passingScorePercentage && (
           <span className="text-xs text-muted-foreground font-mono">
-            Passing: {quizSchema.passingScorePercentage}%
+            {fillText(lessonText.passing, { pct: quizSchema.passingScorePercentage })}
           </span>
         )}
       </div>
@@ -1052,13 +1077,13 @@ const QuizRunnerWidget: React.FC<QuizRunnerWidgetProps> = ({ module, modalLang =
             <div key={q.id} className="p-4 rounded-xl border border-border bg-muted/20 flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <h5 className="text-xs font-bold text-foreground">
-                  Q{idx + 1}. {promptText}
+                  {fillText(lessonText.question, { n: idx + 1, prompt: promptText })}
                 </h5>
-                <span className="text-[11px] font-mono text-muted-foreground">{q.points || 10} pts</span>
+                <span className="text-[11px] font-mono text-muted-foreground">{fillText(lessonText.points, { n: q.points || 10 })}</span>
               </div>
 
               {/* Options */}
-              <div className="flex flex-col gap-2 pl-2">
+              <div className="flex flex-col gap-2 ps-2">
                 {(q.options || []).map(opt => {
                   const optText = modalLang === 'ar' && opt.textAr ? opt.textAr : opt.text;
                   const isSelected = selectedOptionId === opt.id;
@@ -1085,7 +1110,7 @@ const QuizRunnerWidget: React.FC<QuizRunnerWidgetProps> = ({ module, modalLang =
                     >
                       <span>{optText}</span>
                       {submitted && isCorrectAnswer && (
-                        <span className="text-[10px] uppercase font-bold text-emerald-600">Correct ✓</span>
+                        <span className="text-[10px] uppercase font-bold text-emerald-600">{lessonText.correct}</span>
                       )}
                     </button>
                   );
@@ -1104,7 +1129,7 @@ const QuizRunnerWidget: React.FC<QuizRunnerWidgetProps> = ({ module, modalLang =
           disabled={saving || Object.keys(userAnswers).length === 0}
           className="self-end px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-colors cursor-pointer disabled:opacity-50"
         >
-          Submit Quiz Answers
+          {lessonText.submitQuiz}
         </button>
       ) : (
         <div
@@ -1115,10 +1140,9 @@ const QuizRunnerWidget: React.FC<QuizRunnerWidgetProps> = ({ module, modalLang =
           }`}
         >
           <div>
-            <h4 className="text-sm font-bold">{isPassed ? 'Quiz Passed! 🎉' : 'Quiz Failed'}</h4>
+            <h4 className="text-sm font-bold">{isPassed ? lessonText.quizPassed : lessonText.quizNotPassed}</h4>
             <p className="text-xs text-muted-foreground">
-              Your Score: <span className="font-bold">{scorePercentage}%</span> (Passing score:{' '}
-              {quizSchema.passingScorePercentage}%)
+              {fillText(lessonText.quizScore, { score: scorePercentage, passing: quizSchema.passingScorePercentage || 70 })}
             </p>
           </div>
           <button
@@ -1129,7 +1153,7 @@ const QuizRunnerWidget: React.FC<QuizRunnerWidgetProps> = ({ module, modalLang =
             }}
             className="px-3 py-1.5 rounded-lg border border-current text-xs font-semibold hover:opacity-80 transition-opacity cursor-pointer"
           >
-            Retry Quiz
+            {lessonText.retryQuiz}
           </button>
         </div>
       )}

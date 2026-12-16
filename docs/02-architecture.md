@@ -15,7 +15,7 @@ flowchart TB
         CTX["React contexts<br/>Auth, Sync, I18n, Storage, Overlay"]
         DEX[("IndexedDB via Dexie 4<br/>AsalaHubDB for identity and session<br/>AsalaHubDB:user UUID for account data")]
         SW["Service worker<br/>frontend/public/sw.js"]
-        CACHE[("Cache Storage<br/>asala-lms-v9, asala-audio-v1")]
+        CACHE[("Cache Storage<br/>asala-lms-v10, asala-audio-v1")]
         UI <--> CTX
         CTX <--> DEX
         SW <--> CACHE

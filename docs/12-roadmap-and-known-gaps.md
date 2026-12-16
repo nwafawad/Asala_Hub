@@ -2,14 +2,14 @@
 
 This is the working backlog for anyone (human or agent) picking up Asala Hub. Items are grouped by theme with stable IDs that other docs reference. When you fix one, delete it here and update [11-requirements-traceability.md](11-requirements-traceability.md).
 
-Reviewed on 15 December 2026. The [backend hardening record](backend-hardening.md) lists the fixes merged in PRs #14–31. The [test inventory](10-testing.md) separates automated coverage from manual and deployment checks.
+Reviewed on 16 December 2026. The [backend hardening record](backend-hardening.md) lists the fixes merged in PRs #14–31. The [test inventory](10-testing.md) separates automated coverage from manual and deployment checks.
 
 ## Where the project is
 
 - **Sprints 1 to 3 (13 Jul to 2 Aug 2026)** delivered the foundation, the offline sync engine, the grading loop, the admin console, backups and campus mode scaffolding. Sprint 3 stretch items were left open: media transcoding, i18n buffer, packet-loss bug bash, clean deploy plus backup demo video ([`sprint_progress_report.md`](../sprint_progress_report.md)).
 - **After Sprint 3** commits focused on performance (Dexie indexes, memoisation, LZ compression, code-splitting the admin), Arabic RTL fixes and auth token synchronisation on account switch.
 - **SRS v3.0** descoped the Creative Marketplace and realigned FR 6 and FR 7 with admin and operations.
-- **December 2026** brought shared grading and curriculum rules, safer account recovery, verified receipts and ordered campus deliveries. The next operational checks are a migration and restore rehearsal (T-1, B-1) and a live campus pair (G-3). Follow the [upgrade order](08-deployment.md#upgrading-the-sync-engine).
+- **December 2026** brought shared grading and curriculum rules, safer account recovery, verified receipts and ordered campus deliveries. The [local cohort rehearsal](cohort-rehearsal.md) used synthetic accounts. Production migration and restore checks (T-1, B-1) and a live campus pair (G-3) remain open. Follow the [upgrade order](08-deployment.md#upgrading-the-sync-engine).
 
 ## Recommended next phase: "pilot-ready"
 
@@ -43,7 +43,7 @@ The sync update addressed G-2, G-5 through G-7 and G-9 through G-12. [Grade poll
 | :--- | :--- | :--- | :--- |
 | G-3 | The campus relay supports upstream push only | `campus_sync_service.py` | Test paired live deployments, reconcile historical rows and rehearse [blocked group recovery](05-data-model.md#campus-decisions-and-failed-delivery) and design cloud-to-campus pull |
 | G-8 | Completion is accepted as student activity but has no cross-device read model | `module_progress` | Materialize and return per-user progress |
-| G-13 | Admin-managed cohorts and enrollment checks now use server tables. Legacy roster events and quiz attempts remain log-only. | [Cohort policy](cohorts.md), sync | The read-only register uses server placements. Design cross-device quiz history separately. In enforced mode, a course created before the latest access snapshot and accepted after it can stay hidden from **Curriculum** until the next snapshot. The data is not removed. Offline reports never count missing work. See [authoring ownership](03-frontend.md#course-authoring-ownership). |
+| G-13 | Admin-managed cohorts and enrollment checks now use server tables. Legacy roster events and quiz attempts remain log-only. | [Cohort policy](cohorts.md), sync | The read-only register uses server placements. Complete [institution reconciliation](cohort-pilot.md) and field checks before enabling access restrictions. Design cross-device quiz history separately. In enforced mode, a course created before the latest access snapshot and accepted after it can stay hidden from **Curriculum** until the next snapshot. The data is not removed. Offline reports never count missing work. See [authoring ownership](03-frontend.md#course-authoring-ownership). |
 | G-14 | `client_timestamp` is not used for conflict decisions, unlike the SRS wording of LWW | `sync_service.py` | Either implement timestamp LWW for course/module edits or update the SRS to describe the version-based policy |
 | G-15 | Shared v7 work lacks reliable ownership | `frontend/src/lib/db.ts` | Preserve isolated originals. Design verified recovery for legacy devices and password resets. |
 | G-16 | SRS §6.1 lists eight server tables. The server also stores backup status, rejected submissions, deleted curriculum IDs, import receipts and five tables for placement and first login. | `backend/app/models/backup.py`, `backend/app/models/assignment.py` | Reconcile the next SRS revision with the [seventeen server tables](05-data-model.md). |
