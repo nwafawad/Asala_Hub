@@ -29,7 +29,7 @@ from app.core.middleware import (
     setup_cors,
 )
 from app.core.database import get_session
-from app.routers import auth, courses, modules, assignments, sync, admin
+from app.routers import auth, courses, modules, assignments, sync, admin, cohorts
 from app.services.campus_sync_service import run_campus_sync_loop
 
 # Configure system logger
@@ -186,6 +186,7 @@ app.include_router(modules.router)
 app.include_router(assignments.router)
 app.include_router(sync.router)
 app.include_router(admin.router)
+app.include_router(cohorts.router)
 
 # Mount media uploads directory for serving static media assets
 uploads_dir = settings.MEDIA_UPLOAD_DIR

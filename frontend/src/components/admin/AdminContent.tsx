@@ -1,6 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
+import { api } from '@/lib/api';
+import type { PlacementStudent } from './PlaceStudentsButton';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { AdminDashboardView } from '@/components/admin/AdminDashboardView';
@@ -11,13 +14,15 @@ import { useAuth } from '@/context/AuthContext';
 import { useOverlay } from '@/context/OverlayContext';
 import { startViewTransition } from '@/lib/view-transition';
 
+const CohortManagement = dynamic(() => import('./CohortManagement').then(m => m.CohortManagement), {
+  ssr: false,
+  loading: () => <AppShellSkeleton />,
+});
+
 export function AdminContent() {
   const { isAuthenticated, user, isRestoring } = useAuth();
   const { showToast } = useOverlay();
-  const searchParams = useSearchParams();
   const router = useRouter();
-
-  const [overrideTab, setOverrideTab] = useState<string | null>(null);
 
   // RBAC Guard Effect: Non-admin users redirected back to main portal
   useEffect(() => {
@@ -25,27 +30,6 @@ export function AdminContent() {
       router.replace('/');
     }
   }, [user, router]);
-
-  // Tab restoration effect
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const savedTab = localStorage.getItem('asala_admin_tab');
-      if (savedTab && !searchParams.get('tab')) {
-        setOverrideTab(savedTab);
-      }
-    }
-  }, [searchParams]);
-
-  const handleTabNavigate = (tab: string, setActiveTab?: (t: string) => void) => {
-    startViewTransition(() => {
-      if (setActiveTab) setActiveTab(tab);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('asala_admin_tab', tab);
-      }
-      setOverrideTab(tab);
-      router.replace(`/admin?tab=${tab}`, { scroll: false });
-    });
-  };
 
   // Zero-FOUC & Hydration Guard
   if (isRestoring && !user) {
@@ -69,25 +53,71 @@ export function AdminContent() {
   }
 
   // RBAC Guard: Non-admin users redirected back to main portal
-  if (user && user.role !== 'admin') {
-    return null;
-  }
+  if (user?.role !== 'admin') return null;
 
-  const rawTab = searchParams.get('tab');
-  const currentTab = overrideTab || rawTab || 'adminDashboard';
+  // Remount when the account changes so another administrator cannot inherit a selection.
+  return <AdminWorkspace key={user.id} adminId={user.id} />;
+}
+
+function AdminWorkspace({ adminId }: { adminId: string }) {
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const [savedTab, setSavedTab] = useState<string | null>(null);
+  const [cohortsEnabled, setCohortsEnabled] = useState(false);
+  const [imported, setImported] = useState<PlacementStudent[]>();
+
+  useEffect(() => {
+    setSavedTab(localStorage.getItem('asala_admin_tab'));
+    let request: AbortController | undefined;
+    const checkMode = () => {
+      request?.abort();
+      request = new AbortController();
+      const { signal } = request;
+      api.get('/admin/cohort-mode', { signal, headers: { 'X-Asala-Actor': adminId } })
+        .then(({ data }) => {
+          if (!signal.aborted) setCohortsEnabled(data?.mode === 'prepare' || data?.mode === 'enforce');
+        })
+        .catch(() => {
+          if (!signal.aborted) setCohortsEnabled(false);
+        });
+    };
+    checkMode();
+    window.addEventListener('online', checkMode);
+    return () => {
+      request?.abort();
+      window.removeEventListener('online', checkMode);
+    };
+  }, [adminId]);
+
+  const requested = searchParams.get('tab') || savedTab;
+  const currentTab = requested === 'userManagement' || (requested === 'cohorts' && cohortsEnabled)
+    ? requested : 'adminDashboard';
+
+  useEffect(() => {
+    if (currentTab !== 'cohorts') setImported(undefined);
+  }, [currentTab]);
+
+  const navigate = (tab: string) => {
+    startViewTransition(() => {
+      localStorage.setItem('asala_admin_tab', tab);
+      setSavedTab(tab);
+      router.replace(`/admin?tab=${tab}`, { scroll: false });
+    });
+  };
 
   return (
-    <AdminShell currentTab={currentTab} onTabChange={tab => handleTabNavigate(tab)}>
-      {(activeTab, setActiveTab) => {
-        const effectiveTab = currentTab || activeTab;
-
-        switch (effectiveTab) {
-          case 'adminDashboard':
-            return <AdminDashboardView onNavigateTab={tab => handleTabNavigate(tab, setActiveTab)} />;
+    <AdminShell currentTab={currentTab} onTabChange={navigate} cohortsEnabled={cohortsEnabled}>
+      {activeTab => {
+        switch (activeTab) {
+          case 'cohorts':
+            return <CohortManagement imported={imported} onImportedClear={() => setImported(undefined)} />;
           case 'userManagement':
-            return <UserManagementView />;
+            return <UserManagementView onPlaceStudents={cohortsEnabled ? students => {
+              setImported(students);
+              navigate('cohorts');
+            } : undefined} />;
           default:
-            return <AdminDashboardView onNavigateTab={tab => handleTabNavigate(tab, setActiveTab)} />;
+            return <AdminDashboardView onNavigateTab={navigate} />;
         }
       }}
     </AdminShell>

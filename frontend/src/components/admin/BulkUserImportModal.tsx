@@ -2,6 +2,7 @@
 
 import React, { useState, useRef } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { PlaceStudentsButton, type PlaceStudents } from './PlaceStudentsButton';
 import { useAdminApi } from '@/hooks/useAdminApi';
 import { useOverlay } from '@/context/OverlayContext';
 import { useI18n } from '@/context/I18nContext';
@@ -23,12 +24,14 @@ interface BulkUserImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  onPlaceStudents?: PlaceStudents;
 }
 
 export const BulkUserImportModal: React.FC<BulkUserImportModalProps> = ({
   isOpen,
   onClose,
   onSuccess,
+  onPlaceStudents,
 }) => {
   const { bulkImportUsers } = useAdminApi();
   const { showToast } = useOverlay();
@@ -341,7 +344,8 @@ export const BulkUserImportModal: React.FC<BulkUserImportModalProps> = ({
                 </div>
               )}
 
-              <div className="flex justify-end gap-2.5 mt-2">
+              <div className="flex flex-wrap justify-end gap-2.5 mt-2">
+                <PlaceStudentsButton created={result.created_users} onPlaceStudents={onPlaceStudents} onClose={handleResetModal} />
                 <button
                   type="button"
                   onClick={() => {

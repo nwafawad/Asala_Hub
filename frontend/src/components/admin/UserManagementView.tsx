@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import type { PlaceStudents } from './PlaceStudentsButton';
 import dynamic from 'next/dynamic';
 import { useUserManagement } from '@/hooks/useUserManagement';
 import { AdminUserRead, UserRoleType } from '@/types/admin';
@@ -162,7 +163,7 @@ const UserTableRow: React.FC<UserTableRowProps> = React.memo(({
 
 UserTableRow.displayName = 'UserTableRow';
 
-export const UserManagementView: React.FC = () => {
+export const UserManagementView: React.FC<{ onPlaceStudents?: PlaceStudents }> = ({ onPlaceStudents }) => {
   const {
     activeRoleTab,
     setActiveRoleTab,
@@ -424,6 +425,7 @@ export const UserManagementView: React.FC = () => {
 
       {/* Create Account Modal */}
       <CreateUserModal
+        onPlaceStudents={onPlaceStudents}
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
         onSuccess={fetchUsers}
@@ -431,6 +433,7 @@ export const UserManagementView: React.FC = () => {
 
       {/* Bulk Account Import Modal */}
       <BulkUserImportModal
+        onPlaceStudents={onPlaceStudents}
         isOpen={isBulkModalOpen}
         onClose={() => setIsBulkModalOpen(false)}
         onSuccess={fetchUsers}

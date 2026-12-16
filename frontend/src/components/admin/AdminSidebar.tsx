@@ -6,6 +6,7 @@ import { useI18n } from '@/context/I18nContext';
 import { useAuth } from '@/context/AuthContext';
 import {
   LayoutDashboard,
+  GraduationCap,
   Users,
   X,
 } from 'lucide-react';
@@ -13,13 +14,14 @@ import { cn, getInitials } from '@/lib/utils';
 
 interface AdminSidebarProps {
   activeTab: string;
+  cohortsEnabled: boolean;
   setActiveTab: (tab: string) => void;
   /** Mobile drawer state. Ignored from the md breakpoint up, where the sidebar is always visible. */
   isOpen?: boolean;
   onClose?: () => void;
 }
 
-export const AdminSidebar: React.FC<AdminSidebarProps> = React.memo(({ activeTab, setActiveTab, isOpen = false, onClose }) => {
+export const AdminSidebar: React.FC<AdminSidebarProps> = React.memo(({ activeTab, setActiveTab, isOpen = false, onClose, cohortsEnabled }) => {
   const { t, direction } = useI18n();
   const { user } = useAuth();
   const isRtl = direction === 'rtl';
@@ -28,8 +30,9 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = React.memo(({ activeTab
     () => [
       { id: 'adminDashboard', label: t.admin.navDashboard, icon: LayoutDashboard },
       { id: 'userManagement', label: t.admin.navUsers, icon: Users },
+      ...(cohortsEnabled ? [{ id: 'cohorts', label: t.placement.tab, icon: GraduationCap }] : []),
     ],
-    [t]
+    [t, cohortsEnabled]
   );
 
   return (
