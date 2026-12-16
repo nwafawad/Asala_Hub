@@ -33,7 +33,7 @@ class CohortChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     cohort_id: UUID
     revision: int = Field(ge=1)
-    status: Literal["active", "archived"] | None = None
+    status: Literal["active", "archived", "draft"] | None = None
     member_ids: list[UUID] = Field(default_factory=list, max_length=5000)
     member_status: Literal["active", "suspended", "completed", "withdrawn"] = "active"
     enable_courses: list[UUID] = Field(default_factory=list, max_length=500)

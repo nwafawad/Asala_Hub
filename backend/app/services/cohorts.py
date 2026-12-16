@@ -103,7 +103,9 @@ def _project(session: Session, actor: User, change: CohortChange):
     target = _current(session, change.transfer_to) if change.transfer_to else None
     if target and (group.status != "active" or target.status != "active"):
         raise DomainException("Transfers require two active cohorts", 422)
-    if group.status == "archived" and change.status != "active":
+    if change.status == "draft" and group.status != "archived":
+        raise DomainException("Only archived groups can return to draft", 422)
+    if group.status == "archived" and change.status not in ("active", "draft"):
         raise DomainException("Reactivate the cohort before editing it", 422)
     members, links = _members(session, group), _links(session, group)
     incoming = _members(session, target) if target else {}

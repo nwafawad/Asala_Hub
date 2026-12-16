@@ -2,21 +2,24 @@
 
 import React, { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { PlaceStudentsButton, type PlaceStudents } from './PlaceStudentsButton';
 import { useAdminApi } from '@/hooks/useAdminApi';
 import { useOverlay } from '@/context/OverlayContext';
-import { UserRoleType } from '@/types/admin';
+import type { AdminUserCreateResponse, UserRoleType } from '@/types/admin';
 import { UserPlus, Copy, Check, Loader2, ShieldCheck } from 'lucide-react';
 
 interface CreateUserModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  onPlaceStudents?: PlaceStudents;
 }
 
 export const CreateUserModal: React.FC<CreateUserModalProps> = ({
   isOpen,
   onClose,
   onSuccess,
+  onPlaceStudents,
 }) => {
   const { createUser } = useAdminApi();
   const { showToast } = useOverlay();
@@ -29,12 +32,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   // Result popup state (for temporary password display)
-  const [creationResult, setCreationResult] = useState<{
-    fullName: string;
-    email: string;
-    role: string;
-    tempPassword: string;
-  } | null>(null);
+  const [creationResult, setCreationResult] = useState<AdminUserCreateResponse | null>(null);
   const [isCopied, setIsCopied] = useState<boolean>(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -66,12 +64,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
       });
 
       showToast('Account Created', 'success', `Created ${role} account for ${fullName.trim()}.`);
-      setCreationResult({
-        fullName: fullName.trim(),
-        email: cleanEmail,
-        role,
-        tempPassword: res.temporary_password,
-      });
+      setCreationResult(res);
       onSuccess();
     } catch (err: any) {
       showToast('Creation Failed', 'error', err?.response?.data?.detail || err?.message || 'Unable to create account.');
@@ -95,7 +88,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
     <Dialog.Root open={isOpen} onOpenChange={open => !open && handleClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 animate-in fade-in-0" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-md bg-card border border-border rounded-2xl p-6 shadow-2xl z-50 animate-in fade-in-0 zoom-in-95">
+        <Dialog.Content className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-md max-h-[90dvh] overflow-y-auto bg-card border border-border rounded-2xl p-6 shadow-2xl z-50 animate-in fade-in-0 zoom-in-95">
           {creationResult ? (
             /* Result View: Temporary Password Display */
             <div>
@@ -108,7 +101,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                     Account Created Successfully
                   </Dialog.Title>
                   <Dialog.Description className="text-xs text-muted-foreground">
-                    Copy the temporary credentials below for {creationResult.fullName}.
+                    Copy the temporary credentials below for {creationResult.user.full_name}.
                   </Dialog.Description>
                 </div>
               </div>
@@ -116,25 +109,25 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
               <div className="p-4 rounded-xl bg-muted/50 border border-border flex flex-col gap-2.5 my-2">
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-muted-foreground">Name:</span>
-                  <span className="font-semibold text-foreground">{creationResult.fullName}</span>
+                  <span className="font-semibold text-foreground">{creationResult.user.full_name}</span>
                 </div>
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-muted-foreground">Email:</span>
-                  <span className="font-mono text-foreground">{creationResult.email}</span>
+                  <span className="font-mono text-foreground">{creationResult.user.email}</span>
                 </div>
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-muted-foreground">Role:</span>
-                  <span className="font-semibold text-primary capitalize">{creationResult.role}</span>
+                  <span className="font-semibold text-primary capitalize">{creationResult.user.role}</span>
                 </div>
 
                 <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
                   <div className="flex flex-col min-w-0">
                     <span className="text-[10px] text-muted-foreground uppercase font-semibold">Temporary Password</span>
-                    <span className="font-mono font-bold text-sm text-foreground truncate">{creationResult.tempPassword}</span>
+                    <span className="font-mono font-bold text-sm text-foreground truncate">{creationResult.temporary_password}</span>
                   </div>
                   <button
                     onClick={() => {
-                      navigator.clipboard.writeText(creationResult.tempPassword);
+                      navigator.clipboard.writeText(creationResult.temporary_password);
                       setIsCopied(true);
                       setTimeout(() => setIsCopied(false), 2000);
                     }}
@@ -146,7 +139,8 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 </div>
               </div>
 
-              <div className="flex justify-end mt-4">
+              <div className="flex flex-wrap justify-end gap-2.5 mt-4">
+                <PlaceStudentsButton created={[creationResult.user]} onPlaceStudents={onPlaceStudents} onClose={handleClose} />
                 <button
                   onClick={handleClose}
                   className="px-4 py-2 rounded-xl bg-primary hover:bg-accent-hover text-primary-foreground text-xs font-semibold transition-colors cursor-pointer"

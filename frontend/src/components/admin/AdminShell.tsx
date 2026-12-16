@@ -9,11 +9,12 @@ import { useI18n } from '@/context/I18nContext';
 
 interface AdminShellProps {
   currentTab?: string;
+  cohortsEnabled: boolean;
   onTabChange?: (tab: string) => void;
   children: (activeTab: string, setActiveTab: (tab: string) => void) => React.ReactNode;
 }
 
-export const AdminShell: React.FC<AdminShellProps> = ({ currentTab, children, onTabChange }) => {
+export const AdminShell: React.FC<AdminShellProps> = ({ currentTab, children, onTabChange, cohortsEnabled }) => {
   const [activeTab, setActiveTabState] = useState<string>(currentTab || 'adminDashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const { t, direction } = useI18n();
@@ -26,13 +27,11 @@ export const AdminShell: React.FC<AdminShellProps> = ({ currentTab, children, on
     }
   }, [currentTab]);
 
-  const handleSetActiveTab = (tab: string) => {
+  const handleSetActiveTab = React.useCallback((tab: string) => {
     if (onTabChange) onTabChange(tab);
-    startViewTransition(() => {
-      setActiveTabState(tab);
-    });
+    else startViewTransition(() => setActiveTabState(tab));
     setMobileMenuOpen(false);
-  };
+  }, [onTabChange]);
 
   // Close the mobile drawer with Escape.
   useEffect(() => {
@@ -44,16 +43,17 @@ export const AdminShell: React.FC<AdminShellProps> = ({ currentTab, children, on
     return () => window.removeEventListener('keydown', onKey);
   }, [mobileMenuOpen]);
 
-  // Keyboard Shortcuts (Alt+1 .. Alt+2)
+  // Alt+3 is available only when the server enables cohort management.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
         const keyNum = parseInt(e.key, 10);
-        if (keyNum >= 1 && keyNum <= 2) {
+        if (keyNum >= 1 && keyNum <= (cohortsEnabled ? 3 : 2)) {
           e.preventDefault();
           const adminTabs = [
             'adminDashboard',
             'userManagement',
+            'cohorts',
           ];
           const target = adminTabs[keyNum - 1];
           if (target) {
@@ -64,7 +64,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({ currentTab, children, on
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [cohortsEnabled, handleSetActiveTab]);
 
   return (
     <div dir={direction} className="min-h-screen bg-background text-foreground flex antialiased selection:bg-primary/20 selection:text-primary transition-colors">
@@ -85,6 +85,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({ currentTab, children, on
 
       <AdminSidebar
         activeTab={effectiveActiveTab}
+        cohortsEnabled={cohortsEnabled}
         setActiveTab={handleSetActiveTab}
         isOpen={mobileMenuOpen}
         onClose={() => setMobileMenuOpen(false)}

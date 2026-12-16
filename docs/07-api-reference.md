@@ -183,3 +183,19 @@ The client prompts for elevated admin re-authentication. The server checks the a
 3. Route in `backend/app/routers/<area>.py` with an explicit `response_model`, `status_code` and a guard (`require_role`, `get_valid_course_for_educator`, `require_admin`).
 4. Tests in `backend/tests/test_<area>.py` using the fixtures in `conftest.py`.
 5. Update this file and, if the frontend uses it, the DTO types in `frontend/src/types/api.ts` and the mapper in `frontend/src/lib/mappers.ts`.
+
+## Cohort administration
+
+All routes below require `require_admin`. `GET /admin/cohort-mode` reports the server mode. In `off` the remaining routes return 404. In `prepare`, administrators can review and store placements while students retain catalog access. The UI is in `frontend/src/components/admin/CohortManagement.tsx`. List endpoints take `skip` and `limit` (1–100).
+
+| Method and path | Purpose |
+| --- | --- |
+| GET and POST `/admin/cohorts` | List or create drafts. Supply name, unique code, term and optional program. |
+| GET and PATCH `/admin/cohorts/{id}` | Read details or replace those four fields with the reviewed revision. |
+| GET `/admin/cohorts/{id}/members` and `/admin/cohorts/{id}/courses` | All membership statuses and enabled course links. |
+| GET `/admin/cohort-courses` | Available courses with educator name. Optional `search`. |
+| POST `/admin/cohorts/{id}/members/preview-import` | Match a UTF-8 CSV file with an email column. Review unmatched, ambiguous, duplicate, suspended, wrong-role and existing rows. No credentials are changed. |
+| POST `/admin/cohort-changes/preview` | Submit `CohortChange` from `backend/app/schemas/cohorts.py`. Returns effective counts, student details and a review token. |
+| POST `/admin/cohort-changes/apply` | Send the same change plus `operation_id` (UUID) and `review_token`. Retry an uncertain outcome with the same body. Reload and preview again after a 409. |
+
+Change fields include `cohort_id`, `revision`, optional `member_ids` and `member_status`, `enable_courses`, `disable_courses` and `status`. A transfer uses `member_ids` and `transfer_to` with two active groups. Active students and courses must be present at activation. Administrators can restore an archive to draft for review.

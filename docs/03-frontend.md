@@ -266,3 +266,11 @@ A saved session can contain an expired access token. [Refresh and retry](06-sync
 - Sanitize any HTML authored by educators with `lib/sanitize.ts` before `dangerouslySetInnerHTML`.
 - Use `extractErrorMessage()` for API errors and `useSystemMessage` / `lib/messages.ts` for blocking system messages.
 - Prefer Dexie compound indexes already declared (`[status+id]`, `[assignmentId+syncStatus]`, `[courseId+sequenceOrder]`) for queries.
+
+## Admin cohort setup
+
+With preparation enabled, open **Admin → Cohorts**. Create a draft, then add students, assign courses and review each batch. Choose **Activate cohort** when the roster and courses are ready. The preparation banner means the catalog is still open. Check the effect on shared subjects in the preview.
+
+After creating accounts or importing a CSV, use **Add created students to a cohort** to carry successful student identities into the selected draft. For existing accounts, match an email CSV in **Add students**. Review any skipped rows before selecting matches. Manage existing memberships through the register. Select rows to transfer, suspend, restore, complete or withdraw. Select linked subjects to unlink. Restore an archive to draft before editing.
+
+`frontend/src/components/admin/PlacementPicker.tsx` keeps selections across pages. `frontend/src/components/admin/CohortManagement.tsx` reuses the same operation and review on a lost reply. These administrative actions require a server connection.

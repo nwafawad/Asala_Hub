@@ -147,3 +147,13 @@ def test_concurrent_confirmations_apply_once(pg, same_operation):
         assert session.exec(select(Cohort.revision)).one() == edit.revision + 1
         assert len(session.exec(select(CohortReceipt.id)).all()) == 1
         assert len(session.exec(select(AdminAuditEvent.id)).all()) == 2
+
+
+def test_restore_archive_to_draft_for_review(session):
+    admin, first, _, courses = setup_school(session)
+    core = draft(session, admin, "CORE")
+    confirm(session, admin, change(core, member_ids=[first], enable_courses=courses, status="active"))
+    confirm(session, admin, change(core, status="archived"))
+    assert confirm(session, admin, change(core, status="draft"))["gained"] == 0
+    assert core.status == "draft"
+    assert confirm(session, admin, change(core, status="active"))["gained"] == 3
