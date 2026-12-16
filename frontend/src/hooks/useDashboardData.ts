@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
-import { db, isAssignmentModule, seedInitialMockData, type CachedCourse, type CachedModule, type TransactionLogItem } from '@/lib/db';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { readStudentCatalog } from '@/lib/studentCatalog';
+import { db, isAssignmentModule, type CachedCourse, type CachedModule, type TransactionLogItem } from '@/lib/db';
 import { DashboardStats } from '@/types/dashboard';
 import { rehydrateStorage } from '@/lib/rehydrate';
 import { useStorageUpdateListener } from './useStorageUpdateListener';
@@ -17,56 +18,38 @@ export function useDashboardData() {
   const [assignments, setAssignments] = useState<CachedModule[]>([]);
   const [recentLogs, setRecentLogs] = useState<TransactionLogItem[]>([]);
 
+  const ticket = useRef(0);
   const loadData = useCallback(async (localOnly = false) => {
+    const store = db;
+    const id = ++ticket.current;
     try {
-      await seedInitialMockData();
-      // 1. Instant Load from IndexedDB cache
-      let [cList, mList, logsList, subCount] = await Promise.all([
-        db.cachedCourses.toArray(),
-        db.cachedModules.toArray(),
-        db.transactionLogs.reverse().filter(log => log.status !== 'superseded').limit(3).toArray(),
-        db.cachedSubmissions.where('syncStatus').equals('synced').count(),
+      const [{ courses, modules }, logs, accepted] = await Promise.all([
+        readStudentCatalog(store),
+        store.transactionLogs.reverse().filter(log => log.status !== 'superseded').limit(3).toArray(),
+        store.cachedSubmissions.where('syncStatus').equals('synced').toArray(),
       ]);
-
-      let completedCount = mList.filter(m => m.isCompleted).length;
-      let totalCount = mList.length;
-      let rate = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-
-      setCourses(cList);
-      setAssignments(mList.filter(isAssignmentModule));
-      setRecentLogs(logsList);
+      if (store !== db || id !== ticket.current) return;
+      const tasks = modules.filter(isAssignmentModule);
+      const generations = new Map(tasks.map(task => [task.assignmentId ?? task.id, task.assessmentGeneration ?? 0]));
+      const completed = modules.filter(m => m.isCompleted).length;
+      setCourses(courses);
+      setAssignments(tasks);
+      setRecentLogs(logs);
       setStats({
-        courseCount: cList.length,
-        completedModules: completedCount,
-        totalModules: totalCount,
-        submissionCount: subCount,
-        completionRate: rate,
+        courseCount: courses.length,
+        completedModules: completed,
+        totalModules: modules.length,
+        submissionCount: accepted.filter(item => generations.get(item.assignmentId) === (item.assessmentGeneration ?? 0)).length,
+        completionRate: modules.length ? Math.round((completed / modules.length) * 100) : 0,
       });
-
-      // 2. Background sync with backend API if online
-      if (!localOnly && navigator.onLine) {
-        try {
-          await rehydrateStorage();
-          // Re-fetch updated IndexedDB data for UI
-          const [updatedCourses, updatedSubCount] = await Promise.all([
-            db.cachedCourses.toArray(),
-            db.cachedSubmissions.where('syncStatus').equals('synced').count(),
-          ]);
-
-          setCourses(updatedCourses);
-          setStats(prev => ({
-            ...prev,
-            courseCount: updatedCourses.length,
-            submissionCount: updatedSubCount,
-          }));
-        } catch (syncErr) {
-          // Suppress sync errors in background
-        }
+      if (!localOnly && navigator.onLine) void rehydrateStorage();
+    } catch {
+      if (id === ticket.current) {
+        setCourses([]);
+        setAssignments([]);
       }
-    } catch (err) {
-      console.error('Error loading dashboard data:', err);
     } finally {
-      setIsLoading(false);
+      if (id === ticket.current) setIsLoading(false);
     }
   }, []);
 

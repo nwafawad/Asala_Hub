@@ -32,6 +32,7 @@ Sign-in uses a fragment on `/`. There are no separate `/login`, `/register` or `
 | `dashboard` | `student/DashboardView` | Redirects to Curriculum |
 | `courses` | Default. `student/CourseBrowser` → `CourseDetail` → `ModuleViewerModal` | Redirects to Curriculum |
 | `assignments` | `student/AssignmentListView` → `AssignmentWorkspace` | |
+| `myWork` | `student/MyWork` shows private drafts, deliveries, review items, grades and files | Redirects to Curriculum |
 | `progress` | `student/ProgressTracker` (4.0 GPA scale) | |
 | `syncQueue` | `student/SyncQueueView` | same |
 | `settings` | `shell/SettingsView` (language, theme, PIN, storage metrics) | same |
@@ -167,7 +168,7 @@ Title inputs stop at 200 characters, the server limit. If the latest create for 
 
 ## Local database (Dexie)
 
-`src/lib/db.ts` declares `AsalaHubDatabase` version 10. The student workspace keeps the assessment generation with the draft. Work for an earlier task stays separate after a module is ungraded and used again. `identities` opens the shared identity store and `db` points at the active user’s store. Capture the current store before asynchronous work. See the [schema](05-data-model.md#client-indexeddb-dexie).
+`src/lib/db.ts` declares `AsalaHubDatabase` version 11. The student workspace keeps the assessment generation with the draft. Work for an earlier task stays separate after a module is ungraded and used again. `identities` opens the shared identity store and `db` points at the active user’s store. Capture the current store before asynchronous work. See the [schema](05-data-model.md#client-indexeddb-dexie).
 
 - Bump the Dexie version and **repeat every store definition** when you change indexes; never edit an old version block.
 - Primary keys are client UUIDs (`lib/uuid.ts`) except `transactionLogs`, which uses an auto-increment `id` plus a UUID `offlineId` that becomes the server `transaction_id`.
@@ -189,21 +190,27 @@ flowchart LR
 
 `rehydrate.ts` preserves pending edits, drafts, local media, notes and completion flags. It checks the queue again before applying responses.
 
+## Student access and history
+
+`src/lib/studentCatalog.ts` reads the active account’s verified catalog for My Courses, assignments, progress and the dashboard. An unverified upgrade needs one online access check. A confirmed open catalog retains the previous browsing behavior. In enforced mode the browser shows the educator and cohort labels associated with each grant. A verified empty list, a missing download and a network failure have different meanings.
+
+`src/components/student/MyWork.tsx` is a read-only view of personal history. The original blocked upload remains available even if a later draft occupies the editor. Use the sync queue to review a refused upload after the administrator restores access. See [offline access](06-sync-engine.md#refreshing-course-access).
+
 ## Service worker and offline shell
 
 `public/sw.js` is hand-written (there is **no** `next-pwa` or Workbox dependency, despite older docs). Behaviour:
 
 | Event | Behaviour |
 | :--- | :--- |
-| `install` | Precache `/`, `/icon-32.png`, `/asala.webp` and `/manifest.json` individually in `asala-lms-v6`. |
+| `install` | Precache `/`, `/icon-32.png`, `/asala.webp` and `/manifest.json` individually in `asala-lms-v8`. |
 | `activate` | Remove obsolete `asala-lms-*` caches, including old private responses, and claim clients. |
 | API GET or Authorization header | Network only with `no-store`. IndexedDB provides the account-specific offline copy. |
-| Public shell and same-origin static chunks | Cache first. |
+| Public shell and same-origin static chunks | Cache first. Home tab navigations can reopen the public root shell offline. |
 | `sync` with tag `asala-bg-sync` | Notify open windows to recheck due work. |
 
 `ServiceWorkerRegister` registers the worker once in production. Offline enqueue requests Background Sync when supported. Startup and reconnect events also schedule work. Bump `CACHE_NAME` when changing precached assets.
 
-Audio lectures are cached separately by `lib/audioCache.ts` in `asala-audio-v1` and played from object URLs.
+Public audio can use `lib/audioCache.ts` and `asala-audio-v1`. An authenticated recording uses a short-lived object URL. Activation purges earlier copies under `/uploads/` from the audio cache.
 
 `public/manifest.json` declares `standalone` display, theme `#1b4d3e`, background `#faf9f6`, 192 px and 512 px PNG icons and a separate 512 px maskable icon. The root layout supplies favicon and Apple touch icon links.
 

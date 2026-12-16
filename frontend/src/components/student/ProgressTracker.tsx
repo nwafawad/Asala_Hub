@@ -3,11 +3,10 @@
 import { readSubmissions, canPrintReceipt } from '@/lib/offline';
 
 import React, { useEffect, useState, useMemo } from 'react';
-import { db, seedInitialMockData, type CachedSubmission } from '@/lib/db';
-import { rehydrateStorage } from '@/lib/rehydrate';
+import { db, type CachedSubmission } from '@/lib/db';
+import { useStudentCatalog } from '@/hooks/useStudentCatalog';
 import { useI18n } from '@/context/I18nContext';
 import { useSync } from '@/context/SyncContext';
-import { useStorageUpdateListener } from '@/hooks/useStorageUpdateListener';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
 import { StatCard } from '@/components/ui/StatCard';
@@ -29,74 +28,39 @@ import {
 export const ProgressTracker: React.FC = () => {
   const { t } = useI18n();
   const { pendingCount, pendingSubmissionsCount, isOnline } = useSync();
-  const [submissions, setSubmissions] = useState<CachedSubmission[]>([]);
-  const [courses, setCourses] = useState<{ id: string; code: string; title: string; completed: number; total: number }[]>([]);
+  const { courses: current, modules, access, loading, error } = useStudentCatalog();
+  const [history, setHistory] = useState<CachedSubmission[]>([]);
+  const submissions = useMemo(() => {
+    const currentGenerations = new Map(modules.map(m => [m.id, m.assessmentGeneration ?? 0]));
+    return history.filter(s => s.syncStatus !== 'draft' &&
+      currentGenerations.get(s.assignmentId) === (s.assessmentGeneration ?? 0));
+  }, [modules, history]);
+  const courses = useMemo(() => current.map(course => {
+    const lessons = modules.filter(m => m.courseId === course.id);
+    return { ...course, total: lessons.length, completed: lessons.filter(m => m.isCompleted).length };
+  }), [current, modules]);
   const [txLogs, setTxLogs] = useState<any[]>([]);
   const [expandedLogId, setExpandedLogId] = useState<number | null>(null);
   const [selectedSubId, setSelectedSubId] = useState<string | null>(null);
 
-  const [triggerRefresh, setTriggerRefresh] = useState(0);
-
-  useStorageUpdateListener(React.useCallback(() => {
-    setTriggerRefresh(prev => prev + 1);
-  }, []));
-
   useEffect(() => {
-    let isMounted = true;
-
-    async function loadData() {
-      await seedInitialMockData();
-      // 1. Instant Load from IndexedDB cache
-      const [allSubmissions, allCourses, allModules, logs] = await Promise.all([
-        readSubmissions().then(rows => rows.filter(s => s.syncStatus !== 'draft')),
-        db.cachedCourses.toArray(),
-        db.cachedModules.toArray(),
-        db.transactionLogs.reverse().filter(log => log.status !== 'superseded').limit(5).toArray(),
-      ]);
-
-      if (isMounted) {
-        setSubmissions(allSubmissions);
-
-        if (allSubmissions.length > 0 && !selectedSubId) {
-          const pendingSub = allSubmissions.find(s => s.syncStatus === 'pending');
-          setSelectedSubId(pendingSub ? pendingSub.id : allSubmissions[0].id);
-        }
-
-        const courseStats = allCourses.map(c => {
-          const mods = allModules.filter(m => m.courseId === c.id);
-          const completed = mods.filter(m => m.isCompleted).length;
-          return {
-            id: c.id,
-            code: c.code,
-            title: c.title,
-            completed,
-            total: mods.length || 1,
-          };
-        });
-
-        setCourses(courseStats);
-        setTxLogs(logs);
-      }
-
-      // 2. Background sync with server API if online (throttled & parallel)
-      if (triggerRefresh === 0 && navigator.onLine) {
-        await rehydrateStorage();
-        if (isMounted) {
-          const updatedSubs = await readSubmissions();
-          setSubmissions(updatedSubs.filter(s => s.syncStatus !== 'draft'));
-        }
-      }
-    }
-
-    loadData();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [triggerRefresh]);
+    let cancelled = false;
+    const store = db;
+    Promise.all([
+      readSubmissions(store),
+      store.transactionLogs.reverse().filter(log => log.status !== 'superseded').limit(5).toArray(),
+    ]).then(([rows, logs]) => {
+      if (cancelled || store !== db) return;
+      setHistory(rows);
+      setTxLogs(logs);
+    }).catch(() => {
+      if (!cancelled) { setHistory([]); setTxLogs([]); }
+    });
+    return () => { cancelled = true; };
+  }, [modules]);
 
   const selectedSub = useMemo(() => {
-    return submissions.find(s => s.id === selectedSubId) || submissions[0] || null;
+    return submissions.find(s => s.id === selectedSubId) || submissions.find(s => s.syncStatus === 'pending') || submissions[0] || null;
   }, [submissions, selectedSubId]);
 
   const handlePrintReceipt = React.useCallback((sub: CachedSubmission) => {
@@ -186,8 +150,8 @@ export const ProgressTracker: React.FC = () => {
   }, [t, selectedSub, isOnline]);
 
   const totalCompletedModules = courses.reduce((acc, c) => acc + c.completed, 0);
-  const totalCourseModules = Math.max(1, courses.reduce((acc, c) => acc + c.total, 0));
-  const overallCompletionRate = Math.round((totalCompletedModules / totalCourseModules) * 100);
+  const totalCourseModules = courses.reduce((acc, c) => acc + c.total, 0);
+  const overallCompletionRate = totalCourseModules ? Math.round((totalCompletedModules / totalCourseModules) * 100) : 0;
 
   const gradedSubmissions = useMemo(() => {
     return submissions.filter(s => s.score !== undefined && s.score !== null);
@@ -261,11 +225,14 @@ export const ProgressTracker: React.FC = () => {
       <div className="p-6 rounded-2xl border border-border bg-card shadow-xs flex flex-col gap-4">
         <h3 className="text-base font-semibold font-heading text-foreground flex items-center gap-2">
           <Layers className="w-4 h-4 text-primary" />
-          Enrolled Courses Academic Progress Breakdown
+          {t.coursesPage.academicProgress}
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {!loading && !courses.length && <p role="status" className="text-sm text-muted-foreground">
+            {error ? t.studentAccess.failed : access ? t.studentAccess.noProgress : t.studentAccess.unconfirmed}
+          </p>}
           {courses.map(c => {
-            const pct = Math.round((c.completed / c.total) * 100);
+            const pct = c.total ? Math.round((c.completed / c.total) * 100) : 0;
             return (
               <div key={c.id} className="p-4 rounded-xl border border-border bg-background flex flex-col gap-2">
                 <div className="flex items-center justify-between">

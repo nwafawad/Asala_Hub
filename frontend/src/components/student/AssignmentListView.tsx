@@ -3,10 +3,9 @@
 import { readSubmissions } from '@/lib/offline';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { db, isAssignmentModule, type CachedModule, type CachedCourse, type CachedSubmission } from '@/lib/db';
-import { rehydrateStorage } from '@/lib/rehydrate';
+import { isAssignmentModule, type CachedSubmission } from '@/lib/db';
+import { useStudentCatalog } from '@/hooks/useStudentCatalog';
 import { useI18n } from '@/context/I18nContext';
-import { useStorageUpdateListener } from '@/hooks/useStorageUpdateListener';
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
 import {
   FileText,
@@ -44,97 +43,57 @@ interface AssignmentListViewProps {
 
 export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelectAssignment }) => {
   const { t, language } = useI18n();
-  const [assignments, setAssignments] = useState<AssignmentItem[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const { access, courses, modules, loading: isLoading, error } = useStudentCatalog();
+  const [submissions, setSubmissions] = useState<CachedSubmission[]>([]);
   const [filterTab, setFilterTab] = useState<'all' | 'pending' | 'submitted'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   const ChevronIcon = language === 'ar' ? ChevronLeft : ChevronRight;
 
-  const [triggerRefresh, setTriggerRefresh] = useState(0);
-
-  useStorageUpdateListener(React.useCallback(() => {
-    setTriggerRefresh(prev => prev + 1);
-  }, []));
-
   useEffect(() => {
-    let isMounted = true;
+    let cancelled = false;
+    if (modules.length) readSubmissions().then(rows => {
+      if (!cancelled) setSubmissions(rows);
+    }).catch(() => { if (!cancelled) setSubmissions([]); });
+    return () => { cancelled = true; };
+  }, [modules]);
 
-    const buildAssignmentItems = (modules: CachedModule[], courses: CachedCourse[], submissions: CachedSubmission[]): AssignmentItem[] => {
-      const coursesMap = new Map<string, CachedCourse>(courses.map(c => [c.id, c]));
-      const submissionsMap = new Map<string, CachedSubmission>(
-        submissions.map(s => [s.assignmentId + '/' + (s.assessmentGeneration ?? 0), s])
-      );
+  const assignments = useMemo<AssignmentItem[]>(() => {
+    const coursesMap = new Map(courses.map(c => [c.id, c]));
+    const submissionsMap = new Map<string, CachedSubmission>(
+      submissions.map(s => [s.assignmentId + '/' + (s.assessmentGeneration ?? 0), s])
+    );
 
-      const assignmentModules = modules.filter(isAssignmentModule);
+    const assignmentModules = modules.filter(isAssignmentModule);
 
-      return assignmentModules.map(m => {
-        const parentCourse = coursesMap.get(m.courseId);
-        const sub = submissionsMap.get(m.id + '/' + (m.assessmentGeneration ?? 0));
+    return assignmentModules.map(m => {
+      const parentCourse = coursesMap.get(m.courseId);
+      const sub = submissionsMap.get(m.id + '/' + (m.assessmentGeneration ?? 0));
 
-        let status: 'drafting' | 'queued' | 'failed' | 'submitted' | 'graded' = 'drafting';
-        if (sub) {
-          if (sub.score !== undefined) status = 'graded';
-          else if (sub.syncStatus === 'synced') status = 'submitted';
-          else if (sub.syncStatus === 'pending') status = 'queued';
-          else if (sub.syncStatus === 'failed') status = 'failed';
-        }
-
-        return {
-          id: m.id,
-          assignmentId: m.id,
-          title: m.title,
-          courseCode: parentCourse?.code || 'CS-101',
-          courseTitle: parentCourse?.title || 'Core Syllabus',
-          points: m.points || 100,
-          dueDate: m.dueDate || '2026-08-15',
-          status,
-          needsRevision: sub?.gradeStatus === 'needs_revision',
-          score: sub?.score,
-          submittedAt: sub?.syncStatus === 'synced' ? sub.submittedAt : undefined,
-          hasAttachments: Boolean(sub?.attachments && sub.attachments.length > 0),
-        };
-      });
-    };
-
-    const loadAssignments = async () => {
-      try {
-        setIsLoading(true);
-        // 1. Instant Load from IndexedDB cache
-        const [modules, courses, submissions] = await Promise.all([
-          db.cachedModules.toArray(),
-          db.cachedCourses.toArray(),
-          readSubmissions(),
-        ]);
-
-        if (isMounted) {
-          const items = buildAssignmentItems(modules, courses, submissions);
-          setAssignments(items);
-          setIsLoading(false);
-        }
-
-        // 2. Background sync with server API if online (throttled & parallel)
-        if (triggerRefresh === 0 && navigator.onLine) {
-          await rehydrateStorage();
-          if (isMounted) {
-            const updatedSubs = await readSubmissions();
-            const updatedItems = buildAssignmentItems(modules, courses, updatedSubs);
-            setAssignments(updatedItems);
-          }
-        }
-      } catch (err) {
-        console.error('Error loading assignment list:', err);
-      } finally {
-        if (isMounted) setIsLoading(false);
+      let status: 'drafting' | 'queued' | 'failed' | 'submitted' | 'graded' = 'drafting';
+      if (sub) {
+        if (sub.score !== undefined) status = 'graded';
+        else if (sub.syncStatus === 'synced') status = 'submitted';
+        else if (sub.syncStatus === 'pending') status = 'queued';
+        else if (sub.syncStatus === 'failed') status = 'failed';
       }
-    };
 
-    loadAssignments();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [triggerRefresh]);
+      return {
+        id: m.id,
+        assignmentId: m.id,
+        title: m.title,
+        courseCode: parentCourse?.code ?? '',
+        courseTitle: parentCourse?.title ?? '',
+        points: m.points || 100,
+        dueDate: m.dueDate || '',
+        status,
+        needsRevision: sub?.gradeStatus === 'needs_revision',
+        score: sub?.score,
+        submittedAt: sub?.syncStatus === 'synced' ? sub.submittedAt : undefined,
+        hasAttachments: Boolean(sub?.attachments && sub.attachments.length > 0),
+      };
+    });
+  }, [courses, modules, submissions]);
 
   const filteredAssignments = useMemo(() => {
     return assignments.filter(item => {
@@ -157,7 +116,7 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
           <div className="flex items-center gap-2">
             <h2 className="text-2xl font-bold font-heading text-foreground flex items-center gap-2">
               <FileText className="w-6 h-6 text-primary" />
-              <span>Student Assignments & Workspaces</span>
+              <span>{t.studentAccess.assignments}</span>
             </h2>
             <InfoTooltip
               title="Assignment Selection Hub"
@@ -166,7 +125,7 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
             />
           </div>
           <p className="text-xs text-muted-foreground">
-            Review assignment requirements, draft responses, and track submission sync statuses.
+            {t.assignmentPage.subtitle}
           </p>
         </div>
       </div>
@@ -183,7 +142,7 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            All Assignments ({assignments.length})
+            {t.studentAccess.assignments} ({assignments.length})
           </button>
           <button
             onClick={() => setFilterTab('pending')}
@@ -193,7 +152,7 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            In Progress / Drafts ({assignments.filter(a => !['submitted', 'graded'].includes(a.status)).length})
+            {t.studentAccess.pending} ({assignments.filter(a => !['submitted', 'graded'].includes(a.status)).length})
           </button>
           <button
             onClick={() => setFilterTab('submitted')}
@@ -203,19 +162,20 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            Submitted & Graded ({assignments.filter(a => ['submitted', 'graded'].includes(a.status)).length})
+            {t.studentAccess.submitted} ({assignments.filter(a => ['submitted', 'graded'].includes(a.status)).length})
           </button>
         </div>
 
         {/* Search Input */}
         <div className="relative sm:w-64">
-          <Search className="w-4 h-4 absolute left-3 rtl:left-auto rtl:right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <Search className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
             type="text"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search assignments..."
-            className="w-full h-10 pl-9 rtl:pl-3 rtl:pr-9 pr-3 rounded-xl border border-border bg-card text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
+            aria-label={t.studentAccess.searchAssignments}
+            placeholder={t.studentAccess.searchAssignments}
+            className="w-full h-10 ps-9 pe-3 rounded-xl border border-border bg-card text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
           />
         </div>
       </div>
@@ -229,10 +189,12 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
       ) : filteredAssignments.length === 0 ? (
         <div className="p-12 rounded-2xl bg-card border border-border flex flex-col items-center justify-center text-center gap-3">
           <FileText className="w-10 h-10 text-muted-foreground" />
-          <h3 className="text-base font-bold text-foreground">No Assignments Found</h3>
-          <p className="text-xs text-muted-foreground max-w-sm">
-            No assignments match your search or filter selection.
-          </p>
+          <h3 role="status" className="text-base font-bold text-foreground">
+            {error ? t.studentAccess.failed : !access ? t.studentAccess.unconfirmed
+              : assignments.length ? t.studentAccess.noAssignmentMatch : t.studentAccess.noAssignments}
+          </h3>
+          {assignments.length > 0 && <button className="min-h-11 text-primary underline"
+            onClick={() => { setFilterTab('all'); setSearchQuery(''); }}>{t.studentAccess.clear}</button>}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -296,10 +258,11 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
                       ? `Submitted ${new Date(item.submittedAt).toLocaleDateString()}`
                       : 'Saved locally in IndexedDB'}
                   </span>
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary group-hover:translate-x-1 rtl:group-hover:-translate-x-1 transition-transform">
-                    <span>{item.status === 'submitted' ? 'View Workspace' : 'Open Workspace'}</span>
+                  <button type="button" className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-primary"
+                    aria-label={item.title}>
+                    <span>{t.assignmentPage.title}</span>
                     <ChevronIcon className="w-4 h-4" />
-                  </span>
+                  </button>
                 </div>
               </div>
             );

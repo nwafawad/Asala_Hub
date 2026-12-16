@@ -55,7 +55,7 @@ export const AppShell: React.FC<AppShellProps> = ({ currentTab, children, onTabC
         if (keyNum >= 1 && keyNum <= 6) {
           e.preventDefault();
           const educatorTabs = ['curriculum', 'gradeBook', 'roster', 'analytics', 'syncQueue', 'settings'];
-          const studentTabs = ['courses', 'assignments', 'progress', 'syncQueue', 'settings'];
+          const studentTabs = ['courses', 'assignments', 'progress', 'syncQueue', 'settings', 'myWork'];
           const targetTabs = isEducator ? educatorTabs : studentTabs;
           const target = targetTabs[keyNum - 1];
           if (target) {

@@ -108,12 +108,13 @@ export async function encodeFiles(files: AttachmentFile[]): Promise<SubmissionFi
 }
 
 export async function enqueue(store: AsalaHubDatabase, item: TransactionLogItem,
-  save?: () => Promise<unknown>) {
+  save?: () => Promise<unknown>, checkAccess?: () => Promise<void>) {
   assertActive(store);
   const payload = { sealed: await seal(item.payload) };
   assertActive(store);
   await store.transaction('rw', [store.transactionLogs, store.cachedSubmissions, store.cachedCourses,
-    store.cachedModules, store.cohortEnrollments], async () => {
+    store.cachedModules, store.cohortEnrollments, store.privateCache], async () => {
+    await checkAccess?.();
     await save?.();
     assertActive(store);
     let action = item.action;
@@ -146,7 +147,7 @@ export async function enqueue(store: AsalaHubDatabase, item: TransactionLogItem,
 }
 
 export async function queueSubmission(store: AsalaHubDatabase, sub: CachedSubmission,
-  grade?: TransactionLogItem) {
+  grade?: TransactionLogItem, checkAccess?: () => Promise<void>) {
   assertActive(store);
   const item: TransactionLogItem = grade ?? {
     offlineId: generateUUID(), action: 'CREATE_SUBMISSION', entityType: 'submission',
@@ -162,7 +163,7 @@ export async function queueSubmission(store: AsalaHubDatabase, sub: CachedSubmis
     if (previous?.syncStatus === 'pending') throw new Error('Awaiting delivery');
     if (grade && previous?.version !== sub.version) throw new Error('Submission changed');
     return store.cachedSubmissions.put(row);
-  });
+  }, checkAccess);
 }
 
 export async function saveDraft(store: AsalaHubDatabase, sub: CachedSubmission, stillEditing: () => boolean) {

@@ -55,3 +55,9 @@ See `backend/app/routers/courses.py`, `backend/app/services/cohorts.py` and `fro
 ### Recording playback
 
 The player requests protected files on demand. A learner can cancel the transfer or retry a failed download. Playback uses the whole file in memory and requires connectivity to start a new download. Uploaded audio uses the original recording when possible because the default backend image generates a placeholder for derived MP3s. Test real encoding and playback before depending on converted video soundtracks.
+
+## Upgrading a learner device
+
+Deploy the access endpoint before installing the upgraded client. Arrange one online sign-in or reconnect for every learner. The new catalog needs a verified access snapshot even on an open server. Keep the old account store intact until pending work and any legacy rows are reconciled.
+
+A disconnected device can use its last verified snapshot until it reconnects. Withdrawing a student cannot recall copies on a disconnected device. The server checks all new work immediately. After reconnect, verify **My Courses** and **My work** separately. A failed access refresh preserves the last good copy. A successful empty snapshot ends access to course material while retaining the learner’s answers and files. See [the recovery procedure](06-sync-engine.md#refreshing-course-access).

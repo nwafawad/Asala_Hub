@@ -205,3 +205,9 @@ PYTHONPATH=. pytest tests/test_sync.py::test_sync_three_way_merge_overlapping_co
 ## Cohort regression suites
 
 Run `python -m pytest -q tests/test_cohort*.py tests/test_enrollment.py tests/test_first_password.py` from `backend/` with the environment described above. Include migrated PostgreSQL for concurrent confirmations and submission vs. withdrawal ordering. The suites cover the aggregate inventory, role guards, first-password challenges, CSV matching, dormant and overlapping grants, deleted content, direct resources, media, personal history, activity query counts and lost receipts. The frontend placement and admin tests exercise the gated console, CSV review and credential-free handoff. `frontend/tests/reload.test.tsx` covers English and Arabic first sign-in and preservation of encrypted work after an account reset.
+
+### Learner access and recovery
+
+Run from `frontend/` with `npm test -- --run tests/courseAccess.test.ts tests/accessHydration.test.ts tests/myWork.test.tsx tests/enrollmentRecovery.test.tsx tests/session.test.ts`. These tests use fake IndexedDB. They cover a populated v10 upgrade, independent device stores, blocked writes, stale responses, switching accounts, interrupted downloads, protected notes, retained files, a zero grade and reviewed recovery. The browser tests in the [pilot procedure](cohorts.md) supplement these simulations.
+
+For a manual check, open a lesson on one device and disconnect a second one. Withdraw the final grant, refresh the first device and reconnect the second. Check My work on both. A blocked file should remain on the originating device. Restore access and check the original assignment before retry. Repeat with a changed assessment or confirmed grade and verify the old upload stays blocked.

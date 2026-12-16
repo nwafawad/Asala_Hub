@@ -1,6 +1,8 @@
 'use client';
 
 import { enqueue } from '@/lib/offline';
+import { saveLessonNotes } from '@/lib/courseAccess';
+import { lessonWriteGuard } from '@/lib/studentCatalog';
 import { hostedMediaPath, loadHostedMedia } from '@/lib/hostedMedia';
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
@@ -92,6 +94,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
 }) => {
   const { t, language } = useI18n();
   const { isOnline } = useSync();
+  const store = db;
 
   // Active module language mode (EN vs AR) override
   const [modalLang, setModalLang] = useState<'en' | 'ar'>(language === 'ar' ? 'ar' : 'en');
@@ -104,6 +107,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1.0);
   const [downloading, setDownloading] = useState<boolean>(false);
   const [isAudioCachedState, setIsAudioCachedState] = useState<boolean>(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [isCompletedState, setIsCompletedState] = useState<boolean>(module?.isCompleted || false);
   const [userNotesState, setUserNotesState] = useState<string>(module?.userNotes || '');
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -151,7 +155,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
     } else {
       setPdfObjectUrl(null);
     }
-  }, [module]);
+  }, [module?.id, module?.assessmentGeneration]);
 
   const hostedPath = module?.type === 'video' ? hostedMediaPath(module.videoUrl)
     : module?.type === 'audio' ? hostedMediaPath(module.audioUrl) : null;
@@ -279,29 +283,40 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
   const toggleCompleted = async () => {
     if (!module) return;
     const nextStatus = !isCompletedState;
-    const store = db;
 
-    const offlineUuid = generateUUID();
-    await enqueue(store, {
-      offlineId: offlineUuid,
-      action: 'COMPLETE_MODULE',
-      entityType: 'module_progress',
-      entityId: module.id,
-      payload: {
-        courseId: module.courseId,
-        moduleId: module.id,
-        isCompleted: nextStatus,
-      },
-      timestamp: new Date().toISOString(),
-      status: 'pending',
-    }, () => store.cachedModules.update(module.id, { isCompleted: nextStatus }));
-    setIsCompletedState(nextStatus);
+    try {
+      setSaveFailed(false);
+      const offlineUuid = generateUUID();
+      await enqueue(store, {
+        offlineId: offlineUuid,
+        action: 'COMPLETE_MODULE',
+        entityType: 'module_progress',
+        entityId: module.id,
+        payload: {
+          courseId: module.courseId,
+          moduleId: module.id,
+          isCompleted: nextStatus,
+        },
+        timestamp: new Date().toISOString(),
+        status: 'pending',
+      }, () => store.cachedModules.update(module.id, { isCompleted: nextStatus }), await lessonWriteGuard(store, module));
+      setIsCompletedState(nextStatus);
+    } catch {
+      setSaveFailed(true);
+    }
   };
 
   const handleNotesChange = async (notes: string) => {
     if (!module) return;
     setUserNotesState(notes);
-    await db.cachedModules.update(module.id, { userNotes: sanitizeHtml(notes) });
+    // Persist personal notes even when the class is being withdrawn. The
+    // revocation transaction archives them before removing the course rows.
+    try {
+      const changed = await saveLessonNotes(store, module.id, sanitizeHtml(notes));
+      setSaveFailed(!changed);
+    } catch {
+      setSaveFailed(true);
+    }
   };
 
   const handleDownload = async () => {
@@ -371,6 +386,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
           style={{ display: 'none' }}
         />
 
+        {saveFailed && <p role="alert" className="p-3 text-sm text-destructive">{t.syncStatus.saveFailed}</p>}
         {/* Modal Header */}
         <div className="p-4 sm:p-5 border-b border-border flex items-center justify-between gap-4 bg-muted/30">
           <div className="flex items-center gap-3">
@@ -943,6 +959,9 @@ interface QuizRunnerWidgetProps {
 }
 
 const QuizRunnerWidget: React.FC<QuizRunnerWidgetProps> = ({ module, modalLang = 'en' }) => {
+  const { t } = useI18n();
+  const [failed, setFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
   const quizSchema = module.quizSchema;
   const questions = quizSchema?.questions || [];
 
@@ -971,31 +990,42 @@ const QuizRunnerWidget: React.FC<QuizRunnerWidgetProps> = ({ module, modalLang =
     });
 
     const pct = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
-    await enqueue(db, {
-      offlineId: generateUUID(),
-      action: 'SUBMIT_ASSIGNMENT',
-      entityType: 'quiz_attempt',
-      entityId: module.id,
-      payload: {
-        moduleId: module.id,
-        courseId: module.courseId,
-        scorePercentage: pct,
-        earnedPoints,
-        totalPoints,
-        answers: userAnswers,
-        submittedAt: new Date().toISOString(),
-      },
-      timestamp: new Date().toISOString(),
-      status: 'pending',
-    });
-    setScorePercentage(pct);
-    setSubmitted(true);
+    const store = db;
+    if (saving) return;
+    setSaving(true);
+    setFailed(false);
+    try {
+      await enqueue(store, {
+        offlineId: generateUUID(),
+        action: 'SUBMIT_ASSIGNMENT',
+        entityType: 'quiz_attempt',
+        entityId: module.id,
+        payload: {
+          moduleId: module.id,
+          courseId: module.courseId,
+          scorePercentage: pct,
+          earnedPoints,
+          totalPoints,
+          answers: userAnswers,
+          submittedAt: new Date().toISOString(),
+        },
+        timestamp: new Date().toISOString(),
+        status: 'pending',
+      }, undefined, await lessonWriteGuard(store, module));
+      setScorePercentage(pct);
+      setSubmitted(true);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const isPassed = scorePercentage >= (quizSchema.passingScorePercentage || 70);
 
   return (
     <div className="p-6 rounded-2xl bg-card border border-primary/20 flex flex-col gap-5 shadow-sm">
+      {failed && <p role="alert" className="text-sm text-destructive">{t.studentAccess.quizFailed}</p>}
       <div className="flex items-center justify-between border-b border-border pb-3">
         <div className="flex items-center gap-2">
           <span className="text-xs font-bold text-primary uppercase tracking-wider">
@@ -1071,7 +1101,7 @@ const QuizRunnerWidget: React.FC<QuizRunnerWidgetProps> = ({ module, modalLang =
         <button
           type="button"
           onClick={handleCalculateScore}
-          disabled={Object.keys(userAnswers).length === 0}
+          disabled={saving || Object.keys(userAnswers).length === 0}
           className="self-end px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-colors cursor-pointer disabled:opacity-50"
         >
           Submit Quiz Answers

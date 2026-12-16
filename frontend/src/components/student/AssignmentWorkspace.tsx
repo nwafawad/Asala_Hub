@@ -2,9 +2,10 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { sanitizeHtml } from '@/lib/sanitize';
-import { db, type AttachmentFile, type DraftSnapshot, type CachedSubmission } from '@/lib/db';
+import { db, isAssignmentModule, type CachedModule, type AttachmentFile, type DraftSnapshot, type CachedSubmission } from '@/lib/db';
 import { openSubmissionForEditing, queueSubmission, saveDraft, submissionId, unseal } from '@/lib/offline';
-import { ASALA_STORAGE_UPDATED_EVENT } from '@/lib/events';
+import { readCourseAccess } from '@/lib/courseAccess';
+import { lessonWriteGuard, observeStudentStorage, permitsCourse } from '@/lib/studentCatalog';
 import { useI18n } from '@/context/I18nContext';
 import { useSync } from '@/context/SyncContext';
 import { syncErrorText } from '@/lib/syncErrors';
@@ -78,6 +79,8 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
   const [submitting, setSubmitting] = useState(false);
   const [reading, setReading] = useState(0);
   const [ready, setReady] = useState(false);
+  const [unavailable, setUnavailable] = useState<'removed' | 'unconfirmed' | 'failed'>();
+  const activeLesson = useRef<CachedModule | null>(null);
   const isSubmitted = delivery === 'synced';
   const editingDisabled = !ready || submitting || delivery === 'pending';
   const deliveryLabel = isSubmitted ? t.syncStatus.submitted : delivery === 'pending'
@@ -89,6 +92,7 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
     : undefined;
   const revision = useRef(0);
   const dirty = useRef(false);
+  const flushDraft = useRef<(() => void) | undefined>(undefined);
   const edited = () => {
     revision.current++;
     dirty.current = true;
@@ -118,27 +122,43 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
     const store = db;
     let cancelled = false;
     let loaded = false;
+    let request = 0;
     dirty.current = false;
+    activeLesson.current = null;
     setReady(false);
+    setUnavailable(undefined);
 
-    async function load() {
+    function block(reason: 'removed' | 'unconfirmed' | 'failed') {
+      activeLesson.current = null;
+      setReady(false);
+      setUnavailable(reason);
+      setIsHistoryOpen(false);
+    }
+
+    async function load(ticket: number) {
       if (!user || store.ownerId !== user.id) return;
-      const module = await store.cachedModules.get(assignmentId);
-      const course = module && await store.cachedCourses.get(module.courseId);
-      const generation = module?.assessmentGeneration ?? 0;
+      const access = await readCourseAccess(store);
+      const module = access && await store.cachedModules.get(assignmentId);
+      const course = module && permitsCourse(access, module.courseId) && await store.cachedCourses.get(module.courseId);
+      if (cancelled || ticket !== request || store !== db) return;
+      if (!access) return block('unconfirmed');
+      if (!course || !module || !isAssignmentModule(module)) return block('removed');
+      const generation = module.assessmentGeneration ?? 0;
       const row = await store.cachedSubmissions.where('assignmentId').equals(assignmentId)
         .filter(item => (item.assessmentGeneration ?? 0) === generation).first();
       const existing = row && await openSubmissionForEditing(store, row);
       const target = generation ? assignmentId + '/' + generation : assignmentId;
       const id = existing?.id ?? await submissionId(user.id, target);
       const server = existing?.encryptedConflict ? await unseal<string>(existing.encryptedConflict) : null;
-      if (cancelled || store !== db) return;
+      if (cancelled || ticket !== request || store !== db) return;
       // Keep an open draft tied to the assessment it was written for.
-      if (dirty.current && record.current.assessmentGeneration !== generation) return;
+      if (dirty.current && record.current.assessmentGeneration !== generation) return block('removed');
+      activeLesson.current = module;
+      setUnavailable(undefined);
       const changedTask = record.current.assessmentGeneration !== generation;
       if (!dirty.current) record.current = { id, version: existing?.version ?? 0,
         assessmentGeneration: generation, derivedFrom: existing?.derivedFrom };
-      if (module) setAssignmentInfo({ title: module.title, courseCode: course?.code ?? 'COURSE',
+      setAssignmentInfo({ title: module.title, courseCode: course.code,
         points: module.points ?? 100, dueDate: module.dueDate ?? '',
         instructions: module.assignmentSchema?.instructions || module.content || '',
         instructionsAr: module.assignmentSchema?.instructionsAr || '' });
@@ -159,20 +179,26 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
       loaded = true;
       setReady(true);
     }
-    const refresh = () => { load().catch(() => { if (!cancelled) setSaveStatus('failed'); }); };
+    const refresh = () => {
+      const ticket = ++request;
+      load(ticket).catch(() => { if (!cancelled && ticket === request && store === db) block('failed'); });
+    };
     const conflict = (event: Event) => {
       if ((event as CustomEvent).detail?.entityId === record.current.id) refresh();
     };
-    refresh();
-    window.addEventListener(ASALA_STORAGE_UPDATED_EVENT, refresh);
+    const unsubscribe = observeStudentStorage(store, refresh);
     window.addEventListener('asala:version-conflict', conflict);
     return () => {
       cancelled = true;
+      // Leaving via the main navigation can unmount this screen before the
+      // revocation read has settled. Complete the current edit in its own store.
+      if (dirty.current) flushDraft.current?.();
+      flushDraft.current = undefined;
       revision.current++;
-      window.removeEventListener(ASALA_STORAGE_UPDATED_EVENT, refresh);
+      unsubscribe();
       window.removeEventListener('asala:version-conflict', conflict);
     };
-  }, [assignmentId, user]);
+  }, [assignmentId, user?.id]);
 
   // Live Autosave relative time ticker (updates secondsAgo every second)
   useEffect(() => {
@@ -191,12 +217,18 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
 
   // Debounced 1.5s Auto-Save into Dexie IndexedDB with Draft History snapshots
   useEffect(() => {
-    if (!ready || !dirty.current || submitting) return;
+    // Revocation closes the instructions and submit controls immediately,
+    // but pending edits must still reach the student's private draft.
+    if ((!ready && !unavailable) || !dirty.current || submitting) return;
     const store = db;
     const atEdit = revision.current;
     setSaveStatus('saving');
 
-    const timer = setTimeout(async () => {
+    let detached = false;
+    let started = false;
+    const save = async () => {
+      if (started) return;
+      started = true;
       try {
         const now = new Date();
         const words = content.trim().split(/\s+/).filter(Boolean).length;
@@ -229,8 +261,8 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
           ...record.current, assignmentId, assignmentTitle: assignmentInfo.title,
           studentName: user?.fullName ?? '', content, attachments,
           submittedAt: now.toISOString(), syncStatus: 'draft', draftHistory: updatedHistory,
-        }, () => atEdit === revision.current && dirty.current);
-        if (atEdit !== revision.current) return;
+        }, () => detached || (atEdit === revision.current && dirty.current));
+        if (detached || atEdit !== revision.current) return;
 
         if (shouldSnapshot) {
           setDraftHistory(updatedHistory);
@@ -238,12 +270,22 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
         setSaveStatus('saved');
         setSecondsAgo(0);
       } catch (err) {
-        if (atEdit === revision.current) setSaveStatus('failed');
+        started = false;
+        if (!detached && atEdit === revision.current) setSaveStatus('failed');
       }
-    }, 1500);
+    };
+    flushDraft.current = () => {
+      detached = true;
+      void save();
+    };
 
+    if (unavailable) {
+      void save();
+      return;
+    }
+    const timer = setTimeout(save, 1500);
     return () => clearTimeout(timer);
-  }, [content, attachments, user, ready, submitting, assignmentId, assignmentInfo.title, delivery]);
+  }, [content, attachments, user?.id, ready, unavailable, submitting, assignmentId, assignmentInfo.title, delivery]);
 
   // Format insertion helper for rich-text markdown toolbar
   const insertFormatting = (prefix: string, suffix: string = '') => {
@@ -305,7 +347,9 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
   const isEmptySubmission = !content.trim() && attachments.length === 0;
 
   const handleSubmit = async () => {
-    if (editingDisabled || isSubmitted || !user || reading || db.ownerId !== user.id) return;
+    const store = db;
+    const lesson = activeLesson.current;
+    if (editingDisabled || isSubmitted || !user || reading || store.ownerId !== user.id || !lesson) return;
     if (isEmptySubmission) {
       showToast(t.ui.assignmentEmpty, 'warning');
       return;
@@ -314,10 +358,10 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
     dirty.current = false;
     setSubmitting(true);
     try {
-      await queueSubmission(db, {
+      await queueSubmission(store, {
         ...record.current, assignmentId, assignmentTitle: assignmentInfo.title, studentName: user.fullName,
         content, attachments, draftHistory, submittedAt: new Date().toISOString(), syncStatus: 'pending',
-      });
+      }, undefined, await lessonWriteGuard(store, lesson));
       if (revision.current === atSubmit) {
         setDelivery('pending');
         setSaveStatus('saved');
@@ -386,6 +430,18 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
 
   const BackIcon = language === 'ar' ? ArrowRight : ArrowLeft;
 
+  if (!ready) return (
+    <section className="mx-auto max-w-xl space-y-3 rounded-2xl border border-border bg-card p-5">
+      <p role="status">{unavailable ? t.studentAccess[unavailable] : t.studentAccess.checking}</p>
+      {unavailable && <p className="text-sm text-muted-foreground">
+        {saveStatus === 'failed' ? t.syncStatus.saveFailed
+          : saveStatus === 'saving' || reading ? t.assignmentPage.saving : t.studentAccess.draftKept}
+      </p>}
+      {onBack && <button type="button" onClick={onBack} disabled={saveStatus === 'saving' || submitting || reading > 0}
+        className="min-h-11 text-sm text-primary underline">{t.studentAccess.back}</button>}
+    </section>
+  );
+
   return (
     <div className="flex flex-col gap-6 max-w-7xl mx-auto animate-in fade-in duration-200">
       {/* Top Header Bar & Back Button */}
@@ -396,7 +452,7 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition-colors cursor-pointer shadow-xs"
           >
             <BackIcon className="w-4 h-4 text-primary" />
-            <span>Back to Assignments List</span>
+            <span>{t.studentAccess.back}</span>
           </button>
         )}
 

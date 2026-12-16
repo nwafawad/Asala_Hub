@@ -2,6 +2,14 @@
 
 The browser saves work locally first. **Queued** means the device committed the change. **Submitted** means the receiving server committed it and returned a matching receipt. In campus mode that first receipt comes from the campus database. A separate process forwards the log to the cloud.
 
+## Refreshing course access
+
+An online student or educator session requests `GET /auth/me/course-access` on sign-in, reconnect, manual refresh and every 30 seconds. `frontend/src/lib/courseAccess.ts` checks account ownership, completeness, unique IDs and the server digest. A changed grant list triggers a full download. An incomplete course download is retried. Otherwise the periodic refresh uses grade metadata. API timeouts, partial lists and failed writes leave the previous complete snapshot intact.
+
+The client serializes refreshes per account. A write also compares the last encrypted value inside the transaction. Cross-tab storage events trigger a new read. Downloads and new learner actions check the grant revision again before they commit. In enforced mode a confirmed withdrawal closes the lesson and removes the affected course and lesson bodies. The same transaction saves any existing notes and completion state in encrypted form for restoration. Submitted work, local drafts, attachments and queue entries stay in their account stores.
+
+After the server returns `enrollment_required`, automatic delivery stops for that entry. My work shows the preserved answer. After renewed access, review the item in Sync Queue and explicitly retry it. The client checks the live lesson, assessment generation and applicable submission state before rescheduling the original transaction. A changed task or locked grade requires separate review. New access metadata uses a read endpoint, so the v1 through v4 queue formats remain unchanged.
+
 ## End-to-end sequence
 
 ```mermaid
@@ -35,7 +43,7 @@ sequenceDiagram
 
 ## Local storage and account changes
 
-`frontend/src/lib/db.ts` defines Dexie version 10. The upgrade treats ambiguous unconfirmed version 1 drafts in an owned v8 account as first drafts, preserving their encrypted work, confirmed rows and existing queue entries. `AsalaHubDB` holds identity and session records. Each authenticated account has its own `AsalaHubDB:<user UUID>` with independent coursework, queues, grades and retry history. The guest store cannot enqueue. Switching accounts aborts outstanding requests, closes the previous store and remounts the sync provider. Logout retains the author's data for the next login.
+`frontend/src/lib/db.ts` defines Dexie version 11. The upgrade treats ambiguous unconfirmed version 1 drafts in an owned v8 account as first drafts, preserving their encrypted work, confirmed rows and existing queue entries. `AsalaHubDB` holds identity and session records. Each authenticated account has its own `AsalaHubDB:<user UUID>` with independent coursework, queues, grades and retry history. The guest store cannot enqueue. Switching accounts aborts outstanding requests, closes the previous store and remounts the sync provider. Logout retains the author's data for the next login.
 
 **Upgrade precaution.** Old shared v7 work has no reliable owner. The upgrade leaves these rows in the original database. They are excluded from all account queues, exports and automatic uploads. Before upgrading shared devices, reconcile existing work with its verified authors. Preserve the old storage until that review is complete.
 
