@@ -73,6 +73,9 @@ Public registration creates students only. Passwords must contain at least six c
 | :--- | :---: | :---: | :---: |
 | Read courses, modules, assignments in an open catalog | ✓ | ✓ | ✓ |
 | Read courses, modules, assignments and hosted media in enforced mode | Active grant | Owner | ✓ |
+| Fetch own [course access snapshot](07-api-reference.md#course-access) | ✓ | ✓ | |
+| Read the [course register](07-api-reference.md#course-roster) in `prepare` or `enforce` | | Owner | ✓ |
+| Manage cohorts and assign students or courses in `prepare` or `enforce` | | | ✓ |
 | Create/edit/delete own courses, modules, assignments (REST) | | ✓ (owner) | |
 | Course/module/assignment upsert via `/sync` | | ✓ (owner) | ✓ |
 | Create, edit, restore or delete own submission via `/sync` | Active grant in enforced mode | | |
@@ -82,15 +85,17 @@ Public registration creates students only. Passwords must contain at least six c
 | `/admin/*` | | | ✓ |
 | `/admin/consent/guardian-notify` | | ✓ | |
 
-The guards in `backend/app/core/dependencies.py` and the enrollment queries in `backend/app/crud/enrollment.py` apply the [course access policy](cohorts.md#access-enforcement). Losing the last grant blocks new student submissions and activity. The student keeps personal history and the owner can still grade existing submissions while the course remains available.
+The guards in `backend/app/core/dependencies.py` and the enrollment queries in `backend/app/crud/enrollment.py` apply the [course access policy](cohorts.md#access-enforcement). In enforced mode, losing the last grant blocks new student submissions and activity. The student keeps personal history and the owner can still grade existing submissions while the course remains available.
+
+An open catalog does not grant access to class lists. `backend/app/routers/courses.py` checks ownership or administrator status before returning names, email addresses and cohort IDs. The register is read-only. Legacy educator `UPDATE_ROSTER` events cannot grant or revoke access.
 
 ## Client-side protection
 
 | Element | Implementation | File |
 | :--- | :--- | :--- |
 | Key derivation | PBKDF2-SHA256, 310,000 iterations, salt `AsalaHub_Salt_v2_2026_Intranet_Sec` + `:` + lower-cased email. The active AES-GCM 256-bit key is non-extractable. The tab stores a separate random key to reopen sealed key material on reload. | `frontend/src/lib/crypto.ts`, `frontend/src/lib/tabSession.ts` |
-| Encrypted at rest | Session and refresh tokens, offline verifier, transaction payloads, submission snapshots including student IDs, files, grades, history and remote conflict text. Access grants, preserved notes and educator rosters are also sealed | `AuthContext.tsx`, `lib/offline.ts` |
-| Visible database fields | Lookup and delivery metadata, course and module caches, user profiles, legacy roster stores, cache keys and PIN. Older v7 shared data stays isolated in the original store. | `lib/db.ts` |
+| Encrypted at rest | Session and refresh tokens, offline verifier, transaction payloads, submission snapshots including student IDs, files, grades, history and remote conflict text. Access snapshots, notes and completion preserved on withdrawal, owned course lists and educator rosters are sealed in `privateCache`. | `AuthContext.tsx`, `lib/offline.ts`, `lib/courseAccess.ts`, `lib/roster.ts` |
+| Visible database fields | Lookup and delivery metadata, course and module caches including current lesson notes, user profiles, legacy roster stores, cache keys and PIN. Older v7 shared data stays isolated in the original store. | `lib/db.ts` |
 | Re-auth | Idle timer (educator 30 min, student 60 min) opens `ReAuthModal`; unlock with a 4-digit PIN (stored in plain text in `userSession.pinCode`) or the password (validated by trying to decrypt the token) | `useIdleTimer.ts`, `ReAuthModal.tsx` |
 | XSS | Educator HTML passed through DOMPurify (`lib/sanitize.ts`); no CSP header is set | |
 | Logout | Clears the active session and key, aborts requests and closes the account store. Online logout also requests revocation of the active refresh token. When offline or unreachable, the server session can persist until expiry. Encrypted pending work stays available to its owner. | `AuthContext.tsx` |
@@ -128,7 +133,9 @@ Production configuration refuses default JWT and database credentials. Productio
 
 ## Audit trail
 
-`AdminAuditEvent` rows are written for account creation, bulk import, password reset, suspension, reactivation and force logout (`backend/app/crud/admin.py`). Conflict resolutions are recorded on the `Submission` row (`resolved_by`, `resolved_at`, `resolution_note`), not as audit events. Sync transactions are fully recorded in `transactionlog`.
+`backend/app/services/admin_accounts.py` records account creation, bulk import, password reset, suspension, reactivation and force logout in `AdminAuditEvent`. Conflict resolutions use the `Submission` fields `resolved_by`, `resolved_at` and `resolution_note`. Accepted sync transactions are recorded in `transactionlog`.
+
+`backend/app/services/cohorts.py` records `cohort_changed` when an administrator creates or edits a group or applies a placement change. A preview makes no changes. The server binds the review token to the administrator, the proposed change, its impact and any transfer destination revision. It rechecks that token before committing the placement, previous states, audit event and operation receipt together. An identical retry by the same administrator returns the saved result without a second audit event.
 
 Recoverable imports store a Fernet-encrypted report and a digest-derived identifier in `importreceipt`. The random recovery key stays in memory while the dialog is open. Exclude multipart bodies and response payloads from logs. The server denies recovery after 15 minutes and removes expired ciphertext on the next committed import. See [import recovery](04-backend.md#recovering-a-lost-import-response). Password resets invalidate old credentials even if a prior report remains recoverable.
 

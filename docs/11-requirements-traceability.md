@@ -1,6 +1,6 @@
 # 11. Requirements Traceability
 
-This matrix maps the functional and non-functional requirements in SRS v3.0 (31 July 2026, sections 4 and 5) to the code and [test inventory](10-testing.md) reviewed on 15 December 2026. See the [backend review evidence](backend-hardening.md) and [open issues](12-roadmap-and-known-gaps.md).
+This matrix maps the functional and non-functional requirements in SRS v3.0 (31 July 2026, sections 4 and 5) to the code and [test inventory](10-testing.md) reviewed on 16 December 2026. See the [backend review evidence](backend-hardening.md) and [open issues](12-roadmap-and-known-gaps.md).
 
 Status legend: ✅ implemented and tested · 🟡 implemented with known gaps · 🟠 partial / prototype · 🔴 not implemented or broken · ⚪ not verified (no test or measurement)
 
@@ -9,7 +9,7 @@ Status legend: ✅ implemented and tested · 🟡 implemented with known gaps ·
 | ID | Requirement (SRS v3.0) | Priority | Backend | Frontend | Tests | Status | Notes / gaps |
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :--- |
 | FR 1.1 | Offline shell | High | n/a | `public/sw.js`, `ServiceWorkerRegister.tsx` | `session.test.ts` | 🟡 | Private API caches excluded. Install icons added. Full shell precaching remains P-1. |
-| FR 1.2 | Offline course navigation | High | `GET /courses/`, `/courses/{id}/modules/full` | `lib/rehydrate.ts`, `CourseBrowser.tsx` | `test_sync_integrity.py`, `sync.test.tsx` | 🟡 | The verified access snapshot controls student navigation. Refresh preserves local edits. Download and evict controls only change flags (P-9). |
+| FR 1.2 | Offline course navigation | High | `GET /courses/`, `/courses/{id}/modules/full` | `lib/rehydrate.ts`, `CourseBrowser.tsx` | `test_sync_integrity.py`, `sync.test.tsx` | 🟡 | An initial online access check is required. The last verified snapshot controls offline navigation. Refresh preserves local edits. Download and evict controls only change flags (P-9). |
 | FR 2.1 | Local IndexedDB answers | High | n/a | `lib/offline.ts`, `AssignmentWorkspace.tsx` | `sync.test.tsx` | ✅ | Encrypted draft and submission snapshots. |
 | FR 2.2 | One timestamped mutation per action | High | `transactionlog` | `lib/offline.ts` | `test_sync_integrity.py`, `sync.test.tsx` | ✅ | Atomic cache and queue writes. |
 | FR 3.1 | Automatic sync | High | `/health`, `/auth/login`, `/auth/refresh`, `/sync` | `AuthContext.tsx`, `SyncContext.tsx`, `lib/api.ts`, `lib/sync.ts` | `test_auth.py`, `sync.test.tsx`, `session.test.ts`, `reload.test.tsx` | 🟡 | [Session recovery](06-sync-engine.md#reconnecting-with-queued-work) and authenticated retry are covered locally. [Device and hosted checks](10-testing.md#login-and-reconnect-checks) remain. |
@@ -30,7 +30,7 @@ Status legend: ✅ implemented and tested · 🟡 implemented with known gaps ·
 | :--- | :--- | :--- | :--- | :---: | :--- |
 | NFR 1 | Encryption at rest and XSS isolation | `lib/crypto.ts`, `lib/tabSession.ts`, `lib/offline.ts`, `lib/sanitize.ts` | `sync.test.tsx`, `reload.test.tsx` | 🟡 | Protected submissions, logs, tokens, grant snapshots and roster caches. Remaining caches and PIN tracked in S-7. |
 | NFR 2 | Server under 8 GB RAM | Four slim containers | No | ⚪ | No memory limits configured |
-| NFR 3 | EN/AR switch under 200 ms, no layout breakage | `I18nContext.tsx`, `dictionary.ts`, cookie-driven `dir` | No timing test | ⚪ | The landing page and admin navigation support RTL. Other screens still contain English literals (P-8). |
+| NFR 3 | EN/AR switch under 200 ms, no layout breakage | `I18nContext.tsx`, `dictionary.ts`, cookie-driven `dir` | No timing test | ⚪ | The [320 px rehearsal](cohort-rehearsal.md#narrow-screen-browser-checks) exercised Arabic course, lesson, placement and register screens. English literals remain elsewhere (P-8). |
 | NFR 4 | PWA static cache under 20 MB | Standalone build, code splitting | No | ⚪ | Add a CI size check |
 | NFR 5 | 500 concurrent sync requests without gateway timeouts | Sync endpoint, 4 workers, pool 20+10 | [Local ASGI test](sync-resilience.md) and [loopback run](backend-hardening.md#verification-at-merge) | 🟡 | 500 requests on PostgreSQL. The production gateway remains untested. |
 | NFR 6 | 15% packet loss and recovery | Durable retries, 2–60 seconds, idempotent receipts | 75 of 500 replies withheld | 🟡 | All replayed once. Physical network impairment remains untested. |
@@ -58,12 +58,13 @@ Status legend: ✅ implemented and tested · 🟡 implemented with known gaps ·
 
 ## Cohort pilot extension
 
-This pilot adds role-based course access across several existing requirements. The rollout settings and constraints are in [the cohort guide](cohorts.md).
+The [cohort guide](cohorts.md) describes the optional extension to these requirements. The default `off` keeps the catalog open. In `prepare`, administrators can reconcile placements without restricting student access. Only `enforce` limits course reads and new student work to current grants.
 
 | Related requirement | Implementation and evidence |
 | --- | --- |
 | FR 1.2 and FR 3.1 | The account snapshot controls offline course navigation. `tests/courseAccess.test.ts` and `tests/accessHydration.test.ts` in the frontend cover upgrades, revoked access and stale responses. |
 | FR 2.1 and FR 2.2 | `frontend/tests/enrollmentRecovery.test.tsx` and `backend/tests/test_cohort_sync.py` verify retained work, review and retries. |
 | FR 5.2 | `backend/tests/test_course_roster_postgres.py` checks overlapping membership across pages. `frontend/tests/assessmentReports.test.tsx` checks separate submission and grading counts. |
-| FR 6.1 | Administrator placement follows account creation. `backend/tests/test_first_password.py` verifies the separate first-login marker. |
+| FR 6.1 | Account creation and placement are separate. `backend/tests/test_first_password.py` verifies the first-login marker. `backend/tests/test_cohort_pilot.py` verifies bulk placement, transfers, overlapping grants and history. `frontend/tests/placementReview.test.tsx` verifies multi-course confirmation. |
+| FR 7.1 | The [local restore](cohort-rehearsal.md#reconciliation-and-recovery) compared grants before and after recovery. `backend/tests/test_cohort_readiness_postgres.py` verifies comparison against a consistent snapshot. Repeat on an institutional backup. |
 | FR 7.2 | Enforced access requires one authority. Delivering grants and revocations between paired servers remains G-3. |

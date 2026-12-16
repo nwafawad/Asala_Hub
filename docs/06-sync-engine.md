@@ -8,11 +8,13 @@ The browser saves work locally first. **Queued** means the device committed the 
 
 ## Refreshing course access
 
-An online student or educator session requests `GET /auth/me/course-access` on sign-in, reconnect, manual refresh and every 30 seconds. `frontend/src/lib/courseAccess.ts` checks account ownership, completeness, unique IDs and the server digest. A changed grant list triggers a full download. An incomplete course download is retried. Otherwise the periodic refresh uses grade metadata. API timeouts, partial lists and failed writes leave the previous complete snapshot intact.
+An online student or educator session requests `GET /auth/me/course-access` on sign-in, reconnect, manual refresh and every 30 seconds. `frontend/src/lib/courseAccess.ts` checks account ownership, completeness, unique IDs and the server digest. The first verified snapshot is required even on an upgraded student device with saved courses. In `off` and `prepare`, an empty `courses` list means the catalog is open. In `enforce`, an empty list confirms there are no current grants.
+
+A changed grant list triggers a full download. An incomplete course download is retried. Otherwise the periodic refresh uses grade metadata. A failed access check preserves the last verified snapshot. `frontend/src/context/SyncContext.tsx` still attempts to refresh personal submissions and grades.
 
 The client serializes refreshes per account. A write also compares the last encrypted value inside the transaction. Cross-tab storage events trigger a new read. Downloads and new learner actions check the grant revision again before they commit. In enforced mode a confirmed withdrawal closes the lesson and removes the affected course and lesson bodies. The same transaction saves any existing notes and completion state in encrypted form for restoration. Submitted work, local drafts, attachments and queue entries stay in their account stores.
 
-After the server returns `enrollment_required`, automatic delivery stops for that entry. My work shows the preserved answer. After renewed access, review the item in Sync Queue and explicitly retry it. The client checks the live lesson, assessment generation and applicable submission state before rescheduling the original transaction. A changed task or locked grade requires separate review. New access metadata uses a read endpoint, so the v1 through v4 queue formats remain unchanged.
+After the server returns `enrollment_required`, automatic delivery stops for that entry. **Sync now** only advances pending entries. **My work** shows the preserved answer. After renewed access, [review the item in Sync Queue](sign-in-and-sync.md#if-course-access-ended-before-delivery) and explicitly retry it. `frontend/src/lib/enrollmentRecovery.ts` checks the live lesson, assessment generation and applicable submission state before rescheduling the original transaction. A changed task or locked grade requires separate review. New access metadata uses a read endpoint, so the v1 through v4 queue formats remain unchanged.
 
 ## End-to-end sequence
 
@@ -101,6 +103,7 @@ On expiry, a PIN restores local access. Unlocking with the account password whil
 | Positive receipt | Exactly one matching `accepted` result with a positive safe integer sequence and matching ordered attachment hashes. For v3 and v4 answers and grades, require a positive safe integer `submission_version`. Update the submission only if `pendingId` still matches. |
 | Timeout, failed health check, missing, malformed or duplicate result, retryable rejection | Keep `pending` with the original transaction ID and record the failure kind. Exponential delay starts at two seconds with jitter and caps at one minute. The health probe allows 10 seconds and the sync request 60 seconds. The provider checks again after each page. |
 | Server older than the app | `unsupported_schema_version` for an entry at the client's newest schema means the backend is behind, for example after a failed deploy. Keep it `pending` as `server_outdated` and retry every five minutes. Entries an older client marked `failed` as `upgrade` return to the queue unless newer work for the same item follows. |
+| Course access ended | Mark that item `failed` with `enrollment_required`. Requeue it only after [review and online verification](#refreshing-course-access). Other items in the batch keep their own results. |
 | Permanent rejection | Keep `failed` and the reason. Unsupported schema on an older entry requires an app update. Manual retry resets the due time even for an old ID. An accepted correction retires earlier failed attempts for that submission and action as `superseded`. |
 | Cleanup | Only `synced` log entries can be cleared or aged out after seven days. |
 
@@ -232,7 +235,7 @@ Migration `q71d83c01234` adds `submission.answer_sequence` and `submission.grade
 
 ## Campus mode cloud push
 
-On campus, `server_received_at` records local acceptance. The log's `synced_at` stays null until the cloud confirms delivery. [Pair both sites](08-deployment.md#campus-lan-server) with a shared service secret and matching user UUIDs. Forwarding is one-way.
+On campus, `server_received_at` records local acceptance. The log's `synced_at` stays null until the cloud confirms delivery. [Pair both sites](08-deployment.md#campus-lan-server) with a shared service secret and matching user UUIDs. Forwarding is one-way. Cohort placements do not travel through this relay. `backend/app/core/config.py` rejects `COHORT_MODE=enforce` on either a campus node or a receiver configured with the pairing secret.
 
 1. **Select eligible changes.** `backend/app/services/campus_sync_service.py` waits for earlier unsent revisions of the same answer across students, reviewers and graders. It compares `applied_version` when both rows have revisions, using `server_sequence` for ties or missing revisions. Sequence allocation can precede the submission lock.
 2. **Send one actor's work.** Among eligible rows the relay selects in sequence order and stops the batch at a change of actor or repeated target. A `campus_resolution` travels alone under the student ID. The receiver checks the active reviewer and prior state.

@@ -108,13 +108,19 @@ Endpoint-by-endpoint reference: [07-api-reference.md](07-api-reference.md).
 
 `backend/app/services/admin_accounts.py` commits new users and audit records together. CSV imports validate rows, group duplicate lookups, hash passwords with up to five concurrent bcrypt operations per process and use a savepoint per accepted account. Rows containing unsupported fields or zero bytes are reported by row number. An unexpected failure rolls back the import. A custom reset requires a password. Revocation workflows lock the account before invalidating its refresh sessions.
 
-`backend/app/crud/admin_queries.py` loads directory counts in four queries per nonempty page. User details share the same totals and limit both course and submission previews to five, including for educators. Audit labels load with their events.
+`backend/app/crud/admin_queries.py` loads a nonempty directory page and its counts in three queries with cohorts off or four with placement enabled. User details share the same totals and limit both course and submission previews to five, including for educators. Audit labels load with their events.
 
 #### Recovering a lost import response
 
 `frontend/src/components/admin/BulkUserImportModal.tsx` creates a random 256-bit recovery key per upload. The import request uses a dedicated 120-second timeout. If the connection fails, keep the dialog open and retry the selected file without replacing it. The same administrator can recover the result for 15 minutes after processing finishes. Closing the dialog or reloading discards the key. If it is lost or expires, check the directory and use the account reset action for the missing credentials. Check for unsent work before resetting any account that has already been used.
 
 `POST /admin/users/bulk-import` accepts a multipart `file` and an optional `recovery_key` of 64 lowercase hex characters. Request a new random key for each new upload. `backend/app/services/import_recovery.py` derives the import ID from the key, binds it to the administrator and file digest, and atomically commits the encrypted report, new accounts and audit record. The same key with a different file or administrator returns 409. Expired retries return 410. Legacy clients without a key receive a one-time response. Responses contain `import_id`, also recorded in audit metadata for successful imports.
+
+### Cohort placement and reporting
+
+`backend/app/services/cohorts.py` creates draft groups and manages changes to their members, courses and status. The [administrator API](07-api-reference.md#cohort-administration) previews the impact across all active groups. Applying a change rechecks the review token and writes the placement, audit event and retry receipt in one transaction. A transfer updates both groups. Legacy `UPDATE_ROSTER` sync events never change placement.
+
+`backend/app/crud/enrollment.py` provides the shared grant query for course reads, student writes, registers and reporting. It counts a student once per course while retaining each qualifying cohort for display. The [readiness command](cohort-pilot.md#readiness-command) uses the same query to compare placements with an approved roster.
 
 ### `services/auth_service.py`
 The login route returns `LoginResponse` from `backend/app/schemas/auth.py`. The profile comes from the same account row that passed the password and status checks. [Client compatibility](07-api-reference.md#login-response-compatibility) lets older campus deployments upgrade independently.
@@ -213,6 +219,9 @@ Linear Alembic history in `backend/alembic/versions/`:
 | 19 | `p60c72b90123` | Track retired module assessments by generation |
 | 20 | `q71d83c01234` | Identify the current answer and preserve the educator’s verdict |
 | 21 | `r82e94d12345` | Store the campus answer digest with its delivery record |
+| 22 | `s93fa5e23456` | Add [cohort placement](05-data-model.md#cohort-placement), operation receipts and first-login markers |
+
+Run `alembic upgrade head` before starting the updated API even with `COHORT_MODE=off`. Protected requests check `firstlogin` in every mode. Revision `s93fa5e23456` creates empty tables and leaves existing accounts and course access unchanged. Downgrading drops all five tables, including pending challenges. Follow the [restore and rollback procedure](cohort-pilot.md#restore-and-rollback) to preserve them.
 
 Revision `m1b72cd4567e` rejects legacy session tables if the token hash cannot hold 64 characters, timestamps are timezone-aware or extra required columns prevent inserts. Inspect and back up affected installations first. Widen short columns, convert timestamps to naive UTC while preserving their instants and review required columns before retrying the upgrade. A downgrade drops the receipt table, including any pending import results.
 

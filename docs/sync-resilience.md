@@ -11,6 +11,7 @@ cd backend
 export ASALA_TEST_POSTGRES_URL=postgresql://localhost/asala_test
 export DATABASE_URL="$ASALA_TEST_POSTGRES_URL"
 export CAMPUS_MODE=false
+export COHORT_MODE=off
 export PYTHONPATH=.:tests
 python -m pytest -q -rs tests/test_sync_resilience.py
 ASALA_SYNC_LOAD=1 python -m pytest -q -rs -s tests/test_sync_resilience.py
@@ -26,6 +27,10 @@ npm test -- tests/syncReconnect.test.tsx tests/sync.test.tsx tests/session.test.
 - The reconnect case starts 80 concurrent requests. Setting `ASALA_SYNC_LOAD=1` raises that to 500. The HTTPX transport withholds the first completed response for three of every twenty students. The test retries exactly those 12 or 75 requests. It compares each replayed receipt with its withheld response, checks IDs and server sequences against the database, verifies each student has one version-one answer, and checks that the connection pool has no remaining checkouts.
 - The metadata case always starts 80 authenticated requests to `GET /assignments/my-submissions/metadata`. All must return HTTP 200 within ten seconds and return every connection to the pool. The separate [re-audit measurements](backend-hardening.md#re-audit-fixes) also covered loopback TCP and simultaneous uploads.
 - `frontend/tests/syncReconnect.test.tsx` mounts the real sync provider with fake IndexedDB, an encryption key, simulated browser connectivity and a mock API. It queues an answer offline, reconnects, loses the first reply, then disconnects again. Advancing the wall clock past retry backoff and reconnecting must send the same payload and ID automatically. A printable receipt appears only after confirmation.
+
+## Reconnecting after a course withdrawal
+
+The load test assumes an open catalog. To check enforced access separately, run the [cohort suites](10-testing.md#cohort-regression-suites) against disposable fixtures. `backend/tests/test_cohort_sync.py` verifies that a previously accepted answer can recover its original receipt after withdrawal. An unaccepted write after the last grant ends returns `enrollment_required`. The app retains the work on that device and stops automatic delivery for that item. After access returns, the student can [review the saved upload](sign-in-and-sync.md#if-course-access-ended-before-delivery). `frontend/tests/enrollmentRecovery.test.tsx` covers the checks before retry.
 
 ## Why the handler owns the database lookup
 

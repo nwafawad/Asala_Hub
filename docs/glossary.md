@@ -33,7 +33,10 @@
 | **SSE** | Server-Sent Events. The optional grade stream exists and the browser currently polls for grades. |
 | **Module** | A unit of course content: reading, audio, video, PDF, quiz, or assignment |
 | **Syllabus** | Ordered module list for a course (`GET /courses/{id}/modules`) |
-| **Cohort** | Administrator-managed group with memberships and links to one or more courses. A [course roster](cohorts.md#report-definitions) combines eligible learners across groups. |
+| **Cohort** | Administrator-managed group of students that can be linked to several courses. [Placement](03-frontend.md#admin-cohort-setup) is separate from account creation. |
+| **Course grant** | A student with an active account and membership in an active cohort qualifies for each linked, available course. Any remaining enabled link through such a cohort keeps the course accessible under enforcement. |
+| **Course access snapshot** | [Verified account record](06-sync-engine.md#refreshing-course-access) that tells the app whether the catalog is open or restricted and, when restricted, which courses are available. |
+| **Student Register** | Read-only [course roster](cohorts.md#report-definitions) that counts each eligible learner once, including those with no submissions. Available in `prepare` and `enforce`. |
 | **Media variants** | `{original, audio, summary}` produced by the transcoding pipeline |
 | **RPO / RTO** | Recovery Point / Time Objective for backups (24 h / 4 h cloud, 24 h campus) |
 | **SRS** | Software Requirements Specification v3.0 (31 Jul 2026), the requirements baseline |

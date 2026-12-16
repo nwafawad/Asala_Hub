@@ -46,6 +46,15 @@ Backups and local campus edge node snapshots are handled by a dedicated Docker s
 
 ## 3. Disaster Recovery Scenarios & Playbooks
 
+### Recovering a cohort deployment
+
+Apply these checks to both Compose dumps and encrypted external archives. PostgreSQL backups include the cohort tables once migration `s93fa5e23456` has run. They exclude the backend environment, uploaded lesson media and device queues. Save the deployment settings and media separately. Preserve the original browser stores on shared devices.
+
+1. Block learner traffic while restoring. Reapply the prior `COHORT_MODE` before starting any application worker. The default `off` and preparation mode both reopen the catalog and serve public uploads. For an already restricted installation keep `enforce` on every worker, with campus forwarding disabled and no paired secret.
+2. Restore using the matching revision. If the backup predates cohort tables, [migrate the isolated database](08-deployment.md#upgrading-the-sync-engine) before checking placements. An older backup can restore withdrawn memberships or omit recent changes. Check account suspensions, pending first sign-ins, course links, placement receipts and audit history.
+3. For a restricted site, run the [readiness comparison](cohort-pilot.md#readiness-command) against the latest approved CSV. Resolve differences and require exit 0. Verify the mode through `GET /admin/cohort-mode` as an administrator. Check that a granted student can open a lesson and that a student who lost the last grant cannot retrieve it or its protected media. Confirm retained submissions and grades remain available to the correct accounts.
+4. Reopen traffic only after verification. If a compatible restricted release is unavailable, keep learners out at the proxy or host and follow the [rollback procedure](cohort-pilot.md#restore-and-rollback).
+
 ### Before restoring a Compose backup
 
 Use `scripts/restore.sh` on a trusted operator host with Bash, gzip, matching PostgreSQL clients and a Python 3.11 environment containing `backend/requirements.txt`. The Compose backup sidecar and API image alone do not include all these tools. Use the checkout matching the backup's Alembic revision. For an older release, first restore in isolation using that release, then rehearse the migrations. Encrypted custom-format backups use the [external recovery procedure](#external-backup-runner).

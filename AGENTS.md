@@ -21,12 +21,13 @@ Current phase: MVP built (Sprints 1 to 3); next is **pilot hardening**. The prio
 | `backend/app/services/submission_service.py` | REST and sync grading, submission revisions, BR-4/BR-6 |
 | `backend/app/services/cohorts.py`, `backend/app/crud/enrollment.py` | Placement previews, atomic changes and course grants |
 | `backend/app/services/curriculum_service.py` | Module and assignment identity and lifecycle |
-| `backend/app/routers/` | `auth`, `courses`, `modules`, `assignments`, `sync`, `admin` (no `/api/v1` prefix) |
+| `backend/app/routers/` | `auth`, `access`, `courses`, `modules`, `assignments`, `sync`, `admin`, `cohorts` and mode-dependent `media` (no `/api/v1` prefix) |
 | `backend/alembic/versions/` | linear migrations |
 | `backend/tests/` | SQLite fixtures plus opt-in migrated PostgreSQL tests |
 | `frontend/src/context/SyncContext.tsx`, `frontend/src/lib/sync.ts`, `frontend/src/lib/offline.ts` | Client scheduling, receipts, encrypted storage and retry |
 | `frontend/src/context/AuthContext.tsx` | online/offline login, encrypted session, PIN re-auth |
 | `frontend/src/lib/db.ts` | Account-scoped Dexie schema (version 11) |
+| `frontend/src/lib/courseAccess.ts`, `frontend/src/lib/enrollmentRecovery.ts` | Verified course access, retained notes and reviewed retries |
 | `frontend/src/lib/api.ts` | Axios client, auth + silent refresh |
 | `frontend/src/lib/dictionary.ts` | all UI strings, `en` and `ar` |
 | `frontend/public/sw.js` | hand-written service worker |

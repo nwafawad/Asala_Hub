@@ -23,6 +23,37 @@ erDiagram
     COHORT ||--o{ COHORTCOURSE : "offers"
     COURSE ||--o{ COHORTCOURSE : "linked by"
     USER ||--o{ IMPORTRECEIPT : "requests (actor_id)"
+    COHORT {
+        uuid id PK
+        string code UK
+        string name
+        string term
+        string program
+        string status "draft | active | archived"
+        int revision
+    }
+    COHORTMEMBER {
+        uuid id PK
+        uuid cohort_id FK
+        uuid student_id FK
+        string status "active | suspended | completed | withdrawn"
+    }
+    COHORTCOURSE {
+        uuid id PK
+        uuid cohort_id FK
+        uuid course_id FK
+        bool enabled
+    }
+    COHORTRECEIPT {
+        uuid id PK "operation_id"
+        uuid actor_id FK
+        string digest
+        json result
+    }
+    FIRSTLOGIN {
+        uuid user_id PK, FK
+        datetime created_at
+    }
     CURRICULUMDELETION {
         uuid id PK
         datetime deleted_at
@@ -171,7 +202,20 @@ erDiagram
 | `backup_status` | `models/backup.py` | Single external backup receipt with naive UTC completion time, success and byte count. No backup data. |
 | `transactionlog` | `models/transaction.py` | Durable receipt keyed by transaction UUID with actor, action, normalized payload, unique sequence and applied submission version. Campus `synced_at` records cloud confirmation. |
 | `refreshtoken` | `models/auth.py` | Raw tokens never stored; only SHA-256. Index on `(user_id, is_revoked)` for force-logout |
-| `adminauditevent` | `models/audit.py` | Action types: `password_reset`, `account_suspended`, `account_reactivated`, `force_logout`, `account_created`, `bulk_accounts_created`. `metadata_json` is a JSON string |
+| `adminauditevent` | `models/audit.py` | Action types include `password_reset`, `account_suspended`, `account_reactivated`, `force_logout`, `account_created`, `bulk_accounts_created` and `cohort_changed`. `metadata_json` is a JSON string |
+| `cohort` | `models/cohort.py` | The service trims and uppercases unique codes. The revision starts at 1 and advances on edits and applied changes. |
+| `cohortmember` | `models/cohort.py` | One row per cohort and student. Changing membership status leaves the account status intact. |
+| `cohortcourse` | `models/cohort.py` | One row per cohort and course. Unlinking sets `enabled` to false. Relinking reuses the row. |
+| `cohortreceipt` | `models/cohort.py` | Binds the operation UUID to the administrator, a digest of the change and review token, and the original result. |
+| `firstlogin` | `models/cohort.py` | A pending [first-password challenge](09-security.md#first-login-with-a-temporary-password) for an issued account. The server deletes the row on completion. |
+
+### Cohort placement
+
+Alembic `s93fa5e23456` creates five empty tables. Legacy roster events, previous submissions and old `must_change_password` flags do not create placements or challenges.
+
+`backend/app/crud/enrollment.py` derives grants from active student accounts with active memberships in active cohorts linked to an undeleted course through an enabled link. Reverse indexes support lookups by student and course. Multiple grants produce one student and course pair, so removing one path preserves access through any remaining path.
+
+`backend/app/services/cohorts.py` previews a change without writing and rechecks the impact before committing it with the audit and receipt. On PostgreSQL an exclusive advisory lock serializes placement changes. In enforced mode, student sync batches take the shared lock before acquiring curriculum locks. See [placement policy](cohorts.md).
 
 ### Domain rules encoded in the schema
 
@@ -215,7 +259,7 @@ flowchart TD
 
 The shared identity database holds one current session. The account database owns the work. A successful reconnect updates the session record in place. A token refresh leaves transaction IDs, submission revisions and attachment hashes alone. Logging out clears the session while retaining the account database. Clearing site data removes both. See `frontend/src/lib/db.ts`, `frontend/src/lib/tabSession.ts` and [client protection](09-security.md#client-side-protection).
 
-This change uses the existing Dexie 10 stores and sync v4 contract. It requires no schema migration.
+Dexie 11 adds `privateCache` alongside the version 10 stores. The sync v4 wire contract is unchanged. The client fetches [course access](07-api-reference.md#course-access) and [rosters](07-api-reference.md#course-roster) separately from the outbound queue.
 
 ### `TransactionLogItem`
 
@@ -252,7 +296,7 @@ This change uses the existing Dexie 10 stores and sync v4 contract. It requires 
 | `CachedSubmission.gradeStatus` | `Submission.grade_status` | Submission reads return `pending` without a grade and `graded` for a legacy score without a status. |
 | `CachedSubmission.serverSeqNum` | `Submission.answer_sequence` | On refresh, `rehydrate.ts` compares the receipt with the transaction behind the current answer. A reviewer replacement sets the server value to 0. |
 | `CachedSubmission.derivedFrom` | `derived_from` in the submission payload | Identifies the merged transaction behind a correction made before the device fetched the merge. |
-| `CachedCourse.code`, `educatorName`, `moduleCount` | not stored on server | derived in `mapCourseReadToCached` |
+| `CachedCourse.code`, `educatorName`, `moduleCount` | absent from `CourseRead` | `mapCourseReadToCached` sets local values. In enforced mode, `frontend/src/lib/studentCatalog.ts` uses `educator_name` and `cohorts` from the access snapshot for display. |
 
 ### Storage budgets
 
@@ -295,14 +339,3 @@ Before applying `n4ea50f78901`, take a verified backup and allow a maintenance w
 A synthetic local rehearsal used 10,000 courses and 50,000 assignments. With `EXPLAIN (ANALYZE, TIMING OFF)` the first 100 active courses in creation order used a backward scan of `idx_course_active_created` reading 101 rows, down from a sequential scan returning 8,000 active rows. A per-course due-date query for the next 20 assignments read 20 rows using `idx_assignment_course_due`. The current creation-date endpoint continued to use the existing course ID index.
 
 For 10,000 synthetic submission inserts, PostgreSQL reported about 7.5 MB of write-ahead log after the change versus 9.9 MB before it. This single run did not demonstrate a latency improvement for writes. Recheck the plans, disk space and lock duration on a representative copy of each installation.
-
-## Cohort placement
-
-Alembic `s93fa5e23456` adds five tables from `backend/app/models/cohort.py` without deriving any access from preexisting data.
-
-- `cohort` stores code, name, program, term, state and review revision. Codes are trimmed and uppercased before writes.
-- `cohortmember` has a unique cohort and student pair. `cohortcourse` has a unique cohort and course pair. Their reverse indexes support current access checks. Reuse rows when reactivating.
-- `cohortreceipt` binds a confirmed operation UUID to the acting administrator, input digest and outcome. Audit metadata keeps the previous states and reviewed changes for transfer and link history.
-- `firstlogin` reserves an explicit challenge for newly issued temporary credentials. Existing password flags alone do not establish that an account has never signed in.
-
-`backend/app/crud/enrollment.py` computes distinct active pairs. `backend/app/services/cohorts.py` previews a change without writing and rechecks the impact before committing it with the audit and receipt. An advisory lock serializes administrative changes on PostgreSQL. Student writes can share the same lock before acquiring curriculum locks. See [placement policy](cohorts.md).

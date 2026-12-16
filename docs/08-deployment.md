@@ -4,7 +4,9 @@ Asala Hub ships as Docker images orchestrated by Docker Compose. There are three
 
 ## Cohort rollout
 
-Follow the [pilot runbook](cohort-pilot.md) to reconcile a restored copy, upgrade clients and verify access. `COHORT_MODE` applies to the **whole server**. Use one institution per authority. Keep campus forwarding and paired secrets disabled during enforcement. Pause placement changes while reconciling and keep learners out during a rolling restart so no open worker serves restricted content. Verify every process runs the same mode before readmitting users.
+**Leave `COHORT_MODE=off` for the initial upgrade of an open deployment.** Both Compose files default to `off`. The Render blueprint leaves this setting to the backend default in `backend/app/core/config.py`. Check for overrides in the service environment. An authenticated administrator can verify the running value at `GET /admin/cohort-mode`. An already restricted site must retain `enforce` during upgrades and [recovery](disaster-recovery.md#recovering-a-cohort-deployment).
+
+Follow the [pilot runbook](cohort-pilot.md) to reconcile a restored copy, upgrade clients and verify access. `COHORT_MODE` applies to the **whole server**. Use one institution per authority. Keep campus forwarding and paired secrets disabled during enforcement. Pause placement changes during the final comparison and block learner traffic during a rolling restart so no open worker serves restricted content. Verify every process runs the same mode before readmitting users.
 
 ## Topologies
 
@@ -38,13 +40,13 @@ Campus mode supports [one-way forwarding](06-sync-engine.md#campus-mode-cloud-pu
 
 ## Upgrading the sync engine
 
-**Upgrade the cloud receiver first, then the campus relay, then the clients.** The December release uses sync v4 and Dexie 10. The [migration history](04-backend.md#migrations) ends at `r82e94d12345` for this release.
+**Upgrade the server before the clients.** For paired deployments, upgrade the cloud receiver before the campus relay and leave cohort enforcement disabled on both. This release uses sync v4 and Dexie 11. The [migration history](04-backend.md#migrations) ends at `s93fa5e23456`, which adds five empty tables. Authentication reads `firstlogin` even in `off`, so every installation needs the migration.
 
 1. **Rehearse recovery.** Record each site's current revision. Restore a verified backup in isolation using the matching checkout and rehearse the upgrade there. Preserve queued work and review it with its author before changing shared devices. Unowned v7 queues remain isolated.
 2. **Review legacy data.** Older upgrades can stop at `i7d38e90123a` for duplicate student and assignment pairs, duplicate server sequences or cross-course ID collisions. Review these records with their owners. Check refresh-session columns and uniqueness rules. Identify assignment IDs already reused for different tasks. The new generation counter starts at zero and cannot reconstruct that history.
 3. **Migrate the servers.** Stop old writers and pause campus delivery. Take a final backup. The container entrypoint runs `alembic upgrade head` at startup. For a manual installation run it from `backend/` with the target site's settings. Check `alembic current` against `alembic heads` on each server before proceeding.
 4. **Reconcile deliveries.** Compare previously forwarded transactions with cloud receipts. Review blocked rows, historical REST grades without outbound records and grades missing answer proof. Follow [campus recovery](05-data-model.md#campus-decisions-and-failed-delivery) before releasing reviewed rows. Restart forwarding only with the paired receiver ready.
-5. **Verify before releasing clients.** On a test pair, deliver an answer, resolve a conflict and grade the chosen work. Compare the stored text, attachment hashes, revision, score, status and feedback on both sites. Confirm that the related queue drains. Run the [pilot smoke test](10-testing.md#pilot-smoke-test). Sign in online for each account on shared devices.
+5. **Verify before releasing clients.** With a student account, confirm `GET /auth/me/course-access` returns `complete: true` and the expected mode. Both open modes return an empty `courses` array. The new client needs a verified snapshot even in `off`. On a test pair, deliver an answer, resolve a conflict and grade the chosen work. Compare the stored text, attachment hashes, revision, score, status and feedback on both sites. Confirm that the related queue drains. Run the [pilot smoke test](10-testing.md#pilot-smoke-test). Sign in online for each account on shared devices.
 
 If a migration or reconciliation fails, keep affected writers paused and preserve new work. Investigate the reported records before retrying. Downgrades can discard submission, grading and relay metadata. For full recovery follow the [staged restore procedure](disaster-recovery.md#before-restoring-a-compose-backup) with the matching release.
 
@@ -155,7 +157,7 @@ flowchart TD
 3. Publish the frontend with the intended API origin. Check that the updated worker controls the page and the shell cache is `asala-lms-v10`. Reopen the app normally. Preserve IndexedDB on devices with pending work.
 4. Run the [login and reconnect checks](10-testing.md#login-and-reconnect-checks) in both languages. Record route, status and duration only. Do not collect passwords, tokens, cookies or response bodies.
 
-If only the backend rolls back to a token-only login response, the new client can fetch the profile separately. Rolling back the client also removes its in-place sign-in action. Keep queued work on the original device.
+The client can fetch a profile separately after a token-only login response. That fallback cannot supply a missing course access endpoint. Before rolling back, check compatibility with the database revision, access snapshots and pending first sign-ins. On a restricted site follow the [restricted rollback procedure](cohort-pilot.md#restore-and-rollback). Keep queued work on the original device.
 
 ## Environment variables
 
