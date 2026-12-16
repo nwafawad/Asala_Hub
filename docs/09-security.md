@@ -26,14 +26,23 @@ sequenceDiagram
     participant B as Browser (AuthContext + api.ts)
     participant A as FastAPI /auth
     participant DB as Postgres
-    B->>B: Derive AES-GCM key from password and email salt (PBKDF2, 310k iterations)
     B->>A: POST /auth/login (form)
     A->>DB: user by email, bcrypt check, status check
+    opt Account has a FirstLogin row
+        A-->>B: 409 PASSWORD_CHANGE_REQUIRED
+        B->>A: POST /auth/first-password
+        A->>DB: Verify again, replace password and consume FirstLogin
+        A-->>B: 204
+        B->>A: POST /auth/login with personal password
+        A->>DB: Verify credentials and status
+    end
     A->>DB: insert RefreshToken(sha256)
     A-->>B: {access, refresh, user} + Set-Cookie x2
     opt Older server omitted user
         B->>A: GET /auth/me (Bearer)
     end
+    B->>B: Derive AES-GCM key from password and email salt (PBKDF2, 310k iterations)
+    B->>B: Check any existing offline verifier before replacing the session
     B->>B: Encrypt tokens and verifier, seal key material for this tab
     Note over B,A: ...15 minutes later...
     B->>A: GET /courses/ → 401
@@ -44,22 +53,36 @@ sequenceDiagram
     B->>A: retry original request
 ```
 
+### First login with a temporary password
+
+With `COHORT_MODE=prepare` or `enforce`, `backend/app/services/admin_accounts.py` creates a `FirstLogin` row in the same transaction as each new student or educator created by an administrator, including CSV imports. Administrators, self-registered students and previously provisioned accounts keep their existing sign-in behavior. The older `must_change_password` flag alone cannot trigger this flow. Switching back to `off` leaves outstanding challenges in place.
+
+1. Sign in online with the issued password. The server checks the credentials and account status. A pending challenge returns HTTP 409 with `detail` set to `PASSWORD_CHANGE_REQUIRED`. Login issues no tokens or cookies. Refresh and protected requests are blocked while the marker exists.
+2. Choose a different password and confirm it. It must contain at least six characters, fit in 72 UTF-8 bytes and avoid leading or trailing whitespace and invisible marks stripped by the form. `POST /auth/first-password` accepts JSON fields `email`, `temporary_password` and `new_password`. The route verifies the temporary password again and checks for an active account with a pending challenge. Under the account lock, the service updates the hash, clears the flag, revokes refresh sessions and deletes the marker in one commit. It returns HTTP 204.
+3. The browser signs in with the personal password. Only this successful login establishes the offline verifier and sealed session. If connectivity drops while saving, try the new password online, then the temporary password if needed. An administrator can reset the temporary password while a challenge is pending. A reset of an established account leaves that account outside the challenge flow to protect existing encrypted work.
+
+`frontend/src/context/AuthContext.tsx` checks any saved verifier before adopting a server session. If a changed password cannot open existing work, the client requests revocation of the unused refresh token, preserves the original verifier and session and asks the user to contact the institution. Keep the original device data intact. Clearing it can permanently remove unsent work. See [G-15](12-roadmap-and-known-gaps.md#sync-and-data-integrity-g).
+
+The credential checks live in `backend/app/routers/auth.py` and `backend/app/services/auth_service.py`. Regression tests cover challenge consumption, suspension, reset and import recovery in `backend/tests/test_first_password.py` and bilingual login and key preservation in `frontend/tests/reload.test.tsx`.
+
 ## RBAC
 
 Public registration creates students only. Passwords must contain at least six characters, include a non-whitespace character and fit in 72 UTF-8 bytes. Legacy accounts with blank passwords require an administrator reset. An educator or admin role on `POST /auth/register` fails validation with 422. Administrators provision other roles. The deprecated `POST /auth/switch-role` rejects self-service changes with 403. Protected requests use the current database role and account status. These server checks address S-1 through S-3.
 
 | Capability | Student | Educator | Admin |
 | :--- | :---: | :---: | :---: |
-| Read courses, modules, assignments | ✓ | ✓ | ✓ |
+| Read courses, modules, assignments in an open catalog | ✓ | ✓ | ✓ |
+| Read courses, modules, assignments and hosted media in enforced mode | Active grant | Owner | ✓ |
 | Create/edit/delete own courses, modules, assignments (REST) | | ✓ (owner) | |
 | Course/module/assignment upsert via `/sync` | | ✓ (owner) | ✓ |
-| Create/edit own submission via `/sync` | ✓ | | |
+| Create, edit, restore or delete own submission via `/sync` | Active grant in enforced mode | | |
+| Read personal submission history after withdrawal | ✓ | | |
 | Grade via REST | | ✓ (owner) | |
 | Grade via `/sync` | | ✓ (owner, reviewed version) | |
 | `/admin/*` | | | ✓ |
 | `/admin/consent/guardian-notify` | | ✓ | |
 
-Guards: `backend/app/core/dependencies.py`. Ownership helpers in `routers/modules.py` and `routers/assignments.py`.
+The guards in `backend/app/core/dependencies.py` and the enrollment queries in `backend/app/crud/enrollment.py` apply the [course access policy](cohorts.md#access-enforcement). Losing the last grant blocks new student submissions and activity. The student keeps personal history and the owner can still grade existing submissions while the course remains available.
 
 ## Client-side protection
 
@@ -118,5 +141,5 @@ Recoverable imports store a Fernet-encrypted report and a digest-derived identif
 | S-9 | Medium | Hosted origins need verification after upgrading | `render.yaml`, `core/middleware.py` | Verify the production allowlist with the deployed frontend and remove unused entries |
 | S-10 | Low | Refresh-token reuse only logs; no family revocation | `services/auth_service.py` | Revoke all user tokens on reuse |
 | S-11 | Low | No rate limiting on login | | Add a limiter at the proxy or app |
-| S-12 | Low | Media upload has no size or type limit; files served publicly under `/uploads` | `routers/modules.py`, `main.py` | Validate and authorise media access |
+| S-12 | Low | Media uploads lack size and type limits. Files are public in `off` and `prepare`. The enforced media route checks course access. | `backend/app/routers/modules.py`, `backend/app/routers/media.py` | Validate uploads and verify that the deployment proxy and storage respect course access. |
 | S-13 | Low | No CSP | middleware / Next config | Add a CSP compatible with Next.js |

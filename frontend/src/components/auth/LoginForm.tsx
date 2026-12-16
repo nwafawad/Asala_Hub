@@ -2,7 +2,7 @@
 
 import { BrandMark } from '@/components/BrandMark';
 import React, { useState } from 'react';
-import { useAuth } from '@/context/AuthContext';
+import { setFirstPassword, useAuth } from '@/context/AuthContext';
 import { useI18n } from '@/context/I18nContext';
 import { useTheme } from 'next-themes';
 import { Lock, Mail, AlertCircle, CheckSquare, Square, LogIn, Languages, Sun, Moon } from 'lucide-react';
@@ -18,6 +18,9 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
 
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
+  const [firstLogin, setFirstLogin] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
   const [rememberMe, setRememberMe] = useState<boolean>(false);
   React.useEffect(() => {
     const remembered = localStorage.getItem('asala_email');
@@ -31,27 +34,49 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
 
   const [hasAcceptedConsent, setHasAcceptedConsent] = useState<boolean>(true);
 
+  const resetForm = () => {
+    setFirstLogin(false);
+    setPassword('');
+    setNewPassword('');
+    setConfirmation('');
+    setError(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!hasAcceptedConsent) return;
+    if (!hasAcceptedConsent || isSubmitting) return;
 
     setError(null);
     setIsSubmitting(true);
 
     try {
-      const result = await login(email, password, rememberMe);
+      if (firstLogin) {
+        if (confirmation !== newPassword) return setError(t.auth.passwordMismatch);
+        const saved = await setFirstPassword(email, password, newPassword);
+        if (saved === 'offline') return setError(t.auth.passwordOffline);
+        if (saved === 'invalid') return setError(t.auth.passwordRules);
+        resetForm();
+        if (saved === 'suspended') return setError(t.auth.suspended);
+        if (saved !== 'ok') return setError(t.auth.passwordUnconfirmed);
+      }
+
+      const result = await login(email, firstLogin ? newPassword : password, rememberMe);
       if (result.success) {
         onSuccess(result.role);
+      } else if (result.error === 'PASSWORD_CHANGE_REQUIRED') {
+        setFirstLogin(true);
+      } else if (result.error === 'PASSWORD_CHANGED') {
+        setError(t.syncStatus.passwordChanged);
+      } else if (result.error === 'ACCOUNT_SUSPENDED') {
+        setError(t.auth.suspended);
+      } else if (firstLogin) {
+        setError(t.auth.passwordSaved);
+      } else if (result.error === 'OFFLINE_LOCKED') {
+        setError(t.syncStatus.locked);
       } else {
-        if (result.error === 'OFFLINE_LOCKED') {
-          setError(t.syncStatus.locked);
-        } else if (result.error === 'ACCOUNT_SUSPENDED') {
-          setError(t.auth.suspended);
-        } else {
-          setError(result.error || t.auth.invalidCredentials);
-        }
+        setError(t.auth.invalidCredentials);
       }
-    } catch (err) {
+    } catch {
       setError(t.auth.invalidCredentials);
     } finally {
       setIsSubmitting(false);
@@ -89,9 +114,9 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
         <div className="flex flex-col items-center text-center gap-2">
           <BrandMark className="h-16" />
           <h1 className="text-2xl font-bold font-heading text-foreground mt-2">
-            {t.auth.loginTitle}
+            {firstLogin ? t.auth.firstTitle : t.auth.loginTitle}
           </h1>
-          <p className="text-xs text-muted-foreground">{t.auth.loginSubtitle}</p>
+          <p className="text-xs text-muted-foreground">{firstLogin ? t.auth.firstHint : t.auth.loginSubtitle}</p>
         </div>
 
         {/* Inline Non-Blocking Credential Error Alert */}
@@ -116,6 +141,7 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
                 autoComplete="username"
                 required
                 dir="ltr"
+                readOnly={firstLogin || isSubmitting}
                 value={email}
                 onChange={e => setEmail(e.target.value)}
                 placeholder="name@example.com"
@@ -124,25 +150,51 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
             </div>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="login-password" className="text-xs font-semibold text-foreground">
-              {t.auth.passwordLabel}
-            </label>
-            <div className="relative">
-              <Lock className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-              <input
-                id="login-password"
-                type="password"
-                autoComplete="current-password"
-                required
-                dir="ltr"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full h-10 pl-9 rtl:pl-3 rtl:pr-9 pr-3 text-left rounded-xl border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all font-mono"
-              />
+          {firstLogin ? (
+            <>
+              <p id="password-rules" className="text-xs text-muted-foreground">{t.auth.passwordRules}</p>
+              {(['new-password', 'confirm-password'] as const).map(id => (
+                <div key={id} className="flex flex-col gap-1.5">
+                  <label htmlFor={id} className="text-xs font-semibold text-foreground">
+                    {id === 'new-password' ? t.auth.newPassword : t.auth.confirmPassword}
+                  </label>
+                  <input
+                    id={id}
+                    type="password"
+                    autoComplete="new-password"
+                    aria-describedby="password-rules"
+                    required
+                    readOnly={isSubmitting}
+                    dir="ltr"
+                    value={id === 'new-password' ? newPassword : confirmation}
+                    onChange={e => (id === 'new-password' ? setNewPassword : setConfirmation)(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 font-mono"
+                  />
+                </div>
+              ))}
+            </>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="login-password" className="text-xs font-semibold text-foreground">
+                {t.auth.passwordLabel}
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                <input
+                  id="login-password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  dir="ltr"
+                  readOnly={isSubmitting}
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full h-10 pl-9 rtl:pl-3 rtl:pr-9 pr-3 text-left rounded-xl border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all font-mono"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Consent Checkbox */}
           <div className="flex flex-col gap-2 pt-1 border-t border-border/60">
@@ -185,8 +237,14 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
             className="w-full min-h-11 mt-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer shadow-sm"
           >
             <LogIn className="w-4 h-4 rtl:rotate-180" />
-            <span>{isSubmitting ? t.auth.signingIn : t.auth.signInButton}</span>
+            <span>{isSubmitting ? t.auth.signingIn : firstLogin ? t.auth.savePassword : t.auth.signInButton}</span>
           </button>
+          {firstLogin && (
+            <button type="button" onClick={resetForm} disabled={isSubmitting}
+              className="min-h-11 text-xs font-semibold text-primary hover:underline disabled:opacity-50">
+              {t.auth.backToLogin}
+            </button>
+          )}
         </form>
       </div>
     </div>

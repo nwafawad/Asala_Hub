@@ -2,8 +2,15 @@ import React, { act } from 'react';
 import { create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { activateAccount, identities } from '@/lib/db';
-import { decryptText, deriveKeyFromPassword, encryptText, zeroKey } from '@/lib/crypto';
+import { decryptText, deriveKeyFromPassword, encryptText, getInMemoryKey, zeroKey } from '@/lib/crypto';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { LoginForm } from '@/components/auth/LoginForm';
+import { dictionary, type Language } from '@/lib/dictionary';
+
+let language: Language = 'en';
+vi.mock('@/context/I18nContext', () => ({ useI18n: () => ({ t: dictionary[language] }) }));
+vi.mock('next-themes', () => ({ useTheme: () => ({ theme: 'light' }) }));
+vi.mock('@/components/BrandMark', () => ({ BrandMark: () => null }));
 
 const { post, get, setAuthToken, revokeRefresh } = vi.hoisted(() => ({
   post: vi.fn(), get: vi.fn(), setAuthToken: vi.fn(), revokeRefresh: vi.fn(),
@@ -20,12 +27,12 @@ function Probe() {
 }
 
 // A reload drops every in-memory secret but keeps IndexedDB and this tab's sessionStorage.
-async function reload(root?: ReactTestRenderer): Promise<ReactTestRenderer> {
+async function reload(root?: ReactTestRenderer, child?: React.ReactNode): Promise<ReactTestRenderer> {
   if (root) await act(async () => root.unmount());
   zeroKey();
   setAuthToken.mockClear();
   let next!: ReactTestRenderer;
-  await act(async () => { next = create(<AuthProvider><Probe /></AuthProvider>); });
+  await act(async () => { next = create(<AuthProvider><Probe />{child}</AuthProvider>); });
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
   return next;
 }
@@ -173,3 +180,90 @@ it('reports suspension only for a suspended account and revokes a rejected profi
     await act(async () => root.unmount());
   }
 });
+
+it.each(['en', 'ar'] as const)('requires a personal password online before enabling offline sign-in (%s)', async lang => {
+  language = lang;
+  const t = dictionary[lang].auth;
+  const onSuccess = vi.fn();
+  const id = crypto.randomUUID();
+  const address = id + '@example.org';
+  const root = await reload(undefined, <LoginForm onSuccess={onSuccess} />);
+  const input = (id: string, value: string) => act(async () => {
+    root.root.findByProps({ id }).props.onChange({ target: { value } });
+  });
+  const submit = () => act(async () => {
+    await root.root.findByType('form').props.onSubmit({ preventDefault: vi.fn() });
+  });
+  const rendered = () => JSON.stringify(root.toJSON());
+
+  try {
+    post.mockClear().mockRejectedValueOnce({ response: { status: 409, data: { detail: 'PASSWORD_CHANGE_REQUIRED' } } });
+    await input('login-email', address);
+    await input('login-password', 'temporary');
+    await submit();
+    expect(rendered()).toContain(t.firstTitle);
+    expect(rendered()).toContain(t.newPassword);
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(await identities.users.get(id)).toBeUndefined();
+    expect(await identities.userSession.count()).toBe(0);
+    expect(getInMemoryKey()).toBeFalsy();
+    expect(sessionStorage.getItem('asala_tab_key')).toBeNull();
+
+    await input('new-password', 'personal');
+    await input('confirm-password', 'typo');
+    await submit();
+    expect(rendered()).toContain(t.passwordMismatch);
+    await input('confirm-password', 'personal');
+    vi.stubGlobal('navigator', { onLine: false });
+    await submit();
+    expect(rendered()).toContain(t.passwordOffline);
+    expect(post).toHaveBeenCalledTimes(1);
+
+    vi.stubGlobal('navigator', { onLine: true });
+    post.mockResolvedValueOnce({ status: 204 }).mockResolvedValueOnce({ data: {
+      access_token: 'new-access', refresh_token: 'new-refresh',
+      user: { id, email: address, role: 'educator', status: 'active' },
+    } });
+    await submit();
+    expect(post).toHaveBeenNthCalledWith(2, '/auth/first-password', {
+      email: address, temporary_password: 'temporary', new_password: 'personal',
+    });
+    expect(post.mock.calls[2][0]).toBe('/auth/login');
+    expect(post.mock.calls[2][1].get('password')).toBe('personal');
+    expect(onSuccess).toHaveBeenCalledWith('educator');
+    expect(await decryptText((await identities.users.get(id))!.offlineVerifier!)).toBe(id);
+    await act(async () => auth.logout());
+    vi.stubGlobal('navigator', { onLine: false });
+    await act(async () => {
+      expect((await auth.login(address, 'temporary', false)).success).toBe(false);
+      expect(await auth.login(address, 'personal', false)).toEqual({ success: true, role: 'educator' });
+    });
+  } finally {
+    await act(async () => root.unmount());
+    language = 'en';
+  }
+}, 15000);
+
+it('preserves the original offline key, verifier and session when a reset password cannot open saved work', async () => {
+  const root = await reload();
+  try {
+    await act(async () => { expect((await auth.login(email, 'test-only', false)).success).toBe(true); });
+    const oldKey = getInMemoryKey();
+    const oldSession = await identities.userSession.get('current_session');
+    const oldUser = await identities.users.get('student-1');
+    const sealed = await encryptText('unsent work');
+    const tabKey = sessionStorage.getItem('asala_tab_key');
+    post.mockResolvedValueOnce({ data: { access_token: 'other', refresh_token: 'discard' } });
+    await act(async () => {
+      expect(await auth.login(email, 'recent-reset', false)).toEqual({ success: false, error: 'PASSWORD_CHANGED' });
+    });
+    expect(revokeRefresh).toHaveBeenCalledWith('discard');
+    expect(getInMemoryKey()).toBe(oldKey);
+    expect(await decryptText(sealed)).toBe('unsent work');
+    expect(sessionStorage.getItem('asala_tab_key')).toBe(tabKey);
+    expect(await identities.userSession.get('current_session')).toEqual(oldSession);
+    expect(await identities.users.get('student-1')).toEqual(oldUser);
+  } finally {
+    await act(async () => root.unmount());
+  }
+}, 15000);

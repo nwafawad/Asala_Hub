@@ -59,6 +59,11 @@ function camelize(value: unknown): unknown {
 }
 
 export function mapModuleReadToCached(dto: ModuleReadDTO): CachedModule {
+  // Uploaded audio already has a playable original. The derived MP3 may
+  // only be a placeholder on servers without a transcoder.
+  const original = dto.media_variants?.original;
+  const originalAudio = original && /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|weba|webm)(?:[?#]|$)/i.test(original)
+    ? original : undefined;
   const quizSchema = camelize(dto.quiz_schema ?? undefined) as CachedModule['quizSchema'];
   return {
     id: dto.id,
@@ -78,8 +83,8 @@ export function mapModuleReadToCached(dto: ModuleReadDTO): CachedModule {
     durationMinutes: dto.duration_minutes ?? undefined,
     points: dto.points ?? undefined,
     dueDate: dto.due_date || undefined,
-    audioUrl: dto.content_type === 'audio' ? dto.media_url || undefined : undefined,
-    videoUrl: dto.content_type === 'video' ? dto.media_url || undefined : undefined,
+    audioUrl: dto.content_type === 'audio' ? dto.media_url || originalAudio || dto.media_variants?.audio || undefined : undefined,
+    videoUrl: dto.content_type === 'video' ? dto.media_url || original || undefined : undefined,
   };
 }
 

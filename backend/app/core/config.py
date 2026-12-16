@@ -48,7 +48,7 @@ class Settings(BaseSettings):
 
     # Campus Node Deployment Configurations
     # Preparation enables enrollment administration without changing the catalog.
-    COHORT_MODE: Literal["off", "prepare"] = "off"
+    COHORT_MODE: Literal["off", "prepare", "enforce"] = "off"
     CAMPUS_MODE: bool = False
     CLOUD_SYNC_ENDPOINT: str = "http://localhost:8000/sync/campus"
     CAMPUS_SERVICE_ACCOUNT_TOKEN: str = ""
@@ -76,6 +76,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_deployment(self):
+        if self.COHORT_MODE == "enforce" and (self.CAMPUS_MODE or self.CAMPUS_SERVICE_ACCOUNT_TOKEN):
+            raise ValueError("Cohort enforcement requires a single authority without a campus relay")
         if not self.is_production:
             return self
         if len(self.JWT_SECRET_KEY.strip()) < 32 or self.JWT_SECRET_KEY.strip() in {

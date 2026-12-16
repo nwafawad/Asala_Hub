@@ -126,7 +126,8 @@ Use a disposable test account and an isolated browser profile. Repeat in English
 
 | Scenario | Action and expected result |
 | --- | --- |
-| Updated client and server | Sign in. Expect one `POST /auth/login` for authentication and no immediate profile fetch. Course and grading requests can follow independently. |
+| Updated client and server | Sign in with an established account. Expect one `POST /auth/login` for authentication and no immediate profile fetch. Course and grading requests can follow independently. |
+| Newly issued student or educator in `prepare` or `enforce` | Expect a 409 challenge on first sign-in with no session or offline verifier. Set a different password online. Expect 204 from `POST /auth/first-password` and a successful login with the new password. Sign out and check that only the personal password opens the account offline. |
 | Older server | Use a test response with token fields only. Verify one authenticated `GET /auth/me` and the correct role dashboard. |
 | Saved server session | Go offline, submit an answer and reconnect with the app unlocked. Expect the same transaction ID to receive one matching receipt when due. |
 | Expired access token | With a usable refresh token, trigger a protected request. Expect one rotation and one replay. Verify the queue drains without entering a password. |
@@ -200,3 +201,7 @@ Use synthetic accounts on a disposable deployment. For a paired rehearsal, provi
 cd backend
 PYTHONPATH=. pytest tests/test_sync.py::test_sync_three_way_merge_overlapping_conflict -vv
 ```
+
+## Cohort regression suites
+
+Run `python -m pytest -q tests/test_cohort*.py tests/test_enrollment.py tests/test_first_password.py` from `backend/` with the environment described above. Include migrated PostgreSQL for concurrent confirmations and submission vs. withdrawal ordering. The suites cover the aggregate inventory, role guards, first-password challenges, CSV matching, dormant and overlapping grants, deleted content, direct resources, media, personal history, activity query counts and lost receipts. The frontend placement and admin tests exercise the gated console, CSV review and credential-free handoff. `frontend/tests/reload.test.tsx` covers English and Arabic first sign-in and preservation of encrypted work after an account reset.

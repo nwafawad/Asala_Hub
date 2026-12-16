@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { PlaceStudentsButton, type PlaceStudents } from './PlaceStudentsButton';
+import { extractErrorMessage } from '@/lib/api';
+import { useI18n } from '@/context/I18nContext';
 import { useAdminApi } from '@/hooks/useAdminApi';
 import { useOverlay } from '@/context/OverlayContext';
 import type { AdminUserCreateResponse, UserRoleType } from '@/types/admin';
@@ -21,6 +23,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
   onSuccess,
   onPlaceStudents,
 }) => {
+  const { t } = useI18n();
   const { createUser } = useAdminApi();
   const { showToast } = useOverlay();
 
@@ -67,7 +70,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
       setCreationResult(res);
       onSuccess();
     } catch (err: any) {
-      showToast('Creation Failed', 'error', err?.response?.data?.detail || err?.message || 'Unable to create account.');
+      showToast('Creation Failed', 'error', extractErrorMessage(err, t.placement.detailError));
     } finally {
       setIsSubmitting(false);
     }
@@ -266,7 +269,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 <div className="p-3 rounded-xl bg-primary/10 border border-primary/20 flex items-center gap-2 text-[11px] text-primary">
                   <ShieldCheck className="w-4 h-4 shrink-0 text-primary" />
                   <span>
-                    User will be required to update their password on first login (`must_change_password`).
+                    {onPlaceStudents ? t.placement.firstLogin : t.placement.privatePassword}
                   </span>
                 </div>
 

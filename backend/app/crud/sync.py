@@ -8,9 +8,11 @@ used during offline synchronization workflows.
 from __future__ import annotations
 
 import uuid
-from typing import Iterable, List, Dict
+from typing import Iterable, List, Dict, Literal
+from sqlalchemy import literal
 from sqlmodel import Session, select, func, col
 
+from app.crud.enrollment import student_courses
 from app.models.transaction import TransactionLog
 from app.models.assignment import Submission, SubmissionConflict
 from app.models.course import Course
@@ -38,24 +40,29 @@ def get_transaction_logs_by_ids(
     return {log.id: log for log in logs}
 
 
-def get_active_module_ids(
-    session: Session, module_ids: Iterable[uuid.UUID]
-) -> Dict[uuid.UUID, bool]:
-    """
-    Check in one read whether each module exists in a course that is not deleted.
+ModuleAccess = Literal["allowed", "unenrolled", "missing"]
 
-    Returns a flag for every requested ID. The query selects IDs only, so it
-    loads no ORM rows and leaves the identity map unchanged.
+
+def get_module_access(
+    session: Session, module_ids: Iterable[uuid.UUID], student_id: uuid.UUID | None,
+) -> Dict[uuid.UUID, ModuleAccess]:
+    """Distinguish an absent parent from missing access in one query per batch.
+
+    An absent student ID means the installation still uses the open catalog.
+    Always resolve parent courses from persisted modules, never the payload.
     """
-    ids = list(dict.fromkeys(module_ids))
-    if not ids:
-        return {}
-    active = set(session.exec(
-        select(Module.id)
+    result: Dict[uuid.UUID, ModuleAccess] = dict.fromkeys(module_ids, "missing")
+    if not result:
+        return result
+    eligible = col(Module.course_id).in_(student_courses(student_id)) if student_id else literal(True)
+    rows = session.exec(
+        select(Module.id, eligible)
         .join(Course, col(Course.id) == col(Module.course_id))
-        .where(col(Module.id).in_(ids), col(Course.is_deleted) == False)  # noqa: E712
-    ).all())
-    return {module_id: module_id in active for module_id in ids}
+        .where(col(Module.id).in_(list(result)), col(Course.is_deleted).is_(False))
+    )
+    for module_id, allowed in rows:
+        result[module_id] = "allowed" if allowed else "unenrolled"
+    return result
 
 
 def get_conflict_receipts(

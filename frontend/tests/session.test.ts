@@ -24,9 +24,11 @@ it('never serves another account’s work from the service worker during an outa
     addEventListener(name: string, handler: (event: unknown) => void) { handlers[name] = handler; },
     clients: { claim: vi.fn() },
   };
+  const audio = { keys: async () => [{url:'https://school.example/uploads/modules/test.mp3'},
+    {url:'https://school.example/public.mp3'}], delete: vi.fn() };
   const caches = {
-    match: vi.fn(() => 'private work'), open: vi.fn(), delete: vi.fn(),
-    keys: async () => ['asala-lms-v1', 'asala-lms-v2', 'asala-lms-v3', 'asala-lms-v4', 'asala-lms-v5', 'asala-lms-v6', 'asala-audio-v1', 'other'],
+    match: vi.fn(() => 'private work'), open: vi.fn(async () => audio), delete: vi.fn(),
+    keys: async () => ['asala-lms-v1', 'asala-lms-v2', 'asala-lms-v3', 'asala-lms-v4', 'asala-lms-v5', 'asala-lms-v6', 'asala-lms-v7', 'asala-audio-v1', 'other'],
   };
   const fetch = vi.fn().mockRejectedValue(new Error('offline'));
   runInNewContext(readFileSync('public/sw.js', 'utf8'), { self, caches, fetch, URL });
@@ -34,8 +36,10 @@ it('never serves another account’s work from the service worker during an outa
   const receive = (p: Promise<unknown>) => { result = p; };
   handlers.activate({ waitUntil: receive });
   await result;
-  expect(caches.delete.mock.calls).toEqual([['asala-lms-v1'], ['asala-lms-v2'], ['asala-lms-v3'], ['asala-lms-v4'], ['asala-lms-v5']]);
-  for (const path of ['/auth/me', '/courses/', '/assignments/my-submissions']) {
+  expect(caches.delete.mock.calls).toEqual([['asala-lms-v1'], ['asala-lms-v2'], ['asala-lms-v3'], ['asala-lms-v4'], ['asala-lms-v5'], ['asala-lms-v6']]);
+  expect(audio.delete.mock.calls).toEqual([[{url:'https://school.example/uploads/modules/test.mp3'}]]);
+  caches.open.mockClear();
+  for (const path of ['/auth/me', '/courses/', '/assignments/my-submissions', '/uploads/modules/test.mp3']) {
     const request = new Request('https://school.example' + path);
     handlers.fetch({ request, respondWith: receive });
     await expect(result).rejects.toThrow('offline');

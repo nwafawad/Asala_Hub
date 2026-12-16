@@ -190,7 +190,13 @@ A student may attach up to 20 files totalling 10 MiB before encoding. Each entry
 | `module_progress`, legacy `module` completion, `quiz_attempt` | Student activity is recorded in the transaction log. |
 | `cohort_enrollment` | Owning educator. Roster changes are logged. |
 
-Activity and roster records have no separate cross-device read model yet. Unknown entities are rejected.
+Student activity remains log-only. Legacy roster transactions never change an administrator's placement decisions. Unknown entities are rejected.
+
+### Enrollment and offline delivery
+
+In `COHORT_MODE=enforce`, new student answers, edits, deletions, restores, completion events and quiz attempts require at least one current [cohort access path](cohorts.md). `backend/app/services/submission_service.py` checks the locked assignment's course. `backend/app/crud/sync.py` checks the stored module parent in one query per activity batch and repeats the same check for a single deferred target. A course ID in the client payload cannot grant permission. This applies across supported sync versions without changing the wire format.
+
+On PostgreSQL, `backend/app/services/sync_service.py` takes a shared placement lock before locking the batch. This lets student uploads run concurrently and orders each upload against administrator changes. An active account can replay an identical accepted transaction after withdrawal to recover its original receipt. If an upload first reaches the server after its last grant ends, that item receives `rejected` with `code=enrollment_required` and `retryable=false`. Preserve the encrypted work for review. The course owner can still grade accepted submissions. See `backend/tests/test_cohort_sync.py`.
 
 ### Conflict policy
 
