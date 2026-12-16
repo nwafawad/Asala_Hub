@@ -134,3 +134,41 @@ it.each(['en', 'ar'] as const)('loads on demand, cancels and retries after netwo
   }
   expect(revoked).toHaveBeenCalledTimes(2);
 });
+
+it('reports audio decoder errors and releases playback resources before a retry', async () => {
+  language = 'en';
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  activateAccount(crypto.randomUUID());
+  const original = path.replace('audio.mp3', 'original.mp3');
+  const module = mapModuleReadToCached({
+    id: moduleId, course_id: 'course', title: 'Audio', content: '', order_index: 1,
+    created_at: '', updated_at: '', content_type: 'audio', media_variants: { original, audio: path },
+  });
+  const files: string[] = [];
+  api.defaults.adapter = async config => {
+    files.push(config.url!);
+    return {data: new Blob(['audio']), status: 200, statusText: 'OK', headers: {}, config};
+  };
+  const audio = {src: '', pause: vi.fn(), getAttribute: () => audio.src};
+  let root!: ReactTestRenderer;
+  await act(async () => {
+    root = create(React.createElement(ModuleViewerModal, { module, isOpen: true, onClose: vi.fn() }), {
+      createNodeMock: node => node.type === 'audio' ? audio : null,
+    });
+  });
+  try {
+    expect(files).toHaveLength(0);
+    const t = dictionary.en.coursesPage;
+    await act(async () => {
+      root.root.findAllByType('button').find(node => node.children.includes(t.loadMedia))!.props.onClick();
+    });
+    expect(files).toEqual([original]);
+    expect(audio.src).toMatch(/^blob:/);
+    await act(async () => { root.root.findByType('audio').props.onError({currentTarget: audio}); });
+    expect(audio.src).toBe('');
+    expect(JSON.stringify(root.toJSON())).toContain(t.mediaPlaybackFailed);
+    expect(JSON.stringify(root.toJSON())).toContain(t.retryMedia);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

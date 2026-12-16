@@ -62,7 +62,7 @@ export function mapModuleReadToCached(dto: ModuleReadDTO): CachedModule {
   // Uploaded audio already has a playable original. The derived MP3 may
   // only be a placeholder on servers without a transcoder.
   const original = dto.media_variants?.original;
-  const originalAudio = original && /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|weba)(?:[?#]|$)/i.test(original)
+  const originalAudio = original && /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|weba|webm)(?:[?#]|$)/i.test(original)
     ? original : undefined;
   const quizSchema = camelize(dto.quiz_schema ?? undefined) as CachedModule['quizSchema'];
   return {
