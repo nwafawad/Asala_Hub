@@ -38,7 +38,7 @@ Relevant code includes `backend/app/core/config.py`, `backend/app/scripts/cohort
 
 ## Access enforcement
 
-`backend/app/core/dependencies.py` guards individual reads. The catalog filters before pagination. `backend/app/routers/access.py` returns a full account grant list under a shared placement lock. Grade polling, downloads of the student's own work and the grade stream preserve personal history. The stream checks account status between updates. Shared courses keep the owner's grading authority following withdrawal.
+`backend/app/core/dependencies.py` guards individual reads. The catalog filters before pagination. `backend/app/routers/access.py` returns a full account grant list under a shared placement lock. Grade polling, downloads of the student's own work and the grade stream preserve personal history. The stream checks the token, account status and student role at each heartbeat and closes when validation fails. Shared courses keep the owner's grading authority following withdrawal.
 
 In enforced mode `backend/app/routers/media.py` replaces the static uploads mount. Test the final proxy and storage configuration so clients cannot retrieve protected course files outside this application. Existing copies on disconnected devices or third-party services cannot be recalled by an API change. See [course access](07-api-reference.md#course-access).
 
@@ -51,3 +51,7 @@ In `prepare` and `enforce`, an educator receives HTTP 409 when deleting a course
 3. Once every link is disabled, the owning educator can retry deletion. Soft deletion also hides the course's submission history. To end access while retaining visible history, stop after unlinking.
 
 See `backend/app/routers/courses.py`, `backend/app/services/cohorts.py` and `frontend/src/components/admin/CohortManagement.tsx`.
+
+### Recording playback
+
+The player requests protected files on demand. A learner can cancel the transfer or retry a failed download. Playback uses the whole file in memory and requires connectivity to start a new download. Uploaded audio uses the original recording when possible because the default backend image generates a placeholder for derived MP3s. Test real encoding and playback before depending on converted video soundtracks.
