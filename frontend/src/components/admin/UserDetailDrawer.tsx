@@ -4,13 +4,13 @@ import React, { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useAdminApi } from '@/hooks/useAdminApi';
 import { AdminUserDetail } from '@/types/admin';
+import { CoursePreview } from './PlacementReport';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { LoadErrorBanner } from '@/components/ui/LoadErrorBanner';
 import { useI18n } from '@/context/I18nContext';
 import {
   X,
   User,
-  BookOpen,
   FileCheck,
   Shield,
   KeyRound,
@@ -45,7 +45,8 @@ export const UserDetailDrawer: React.FC<UserDetailDrawerProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<boolean>(false);
   const [attempt, setAttempt] = useState<number>(0);
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const copy = t.placementReport;
 
   useEffect(() => {
     if (!isOpen || !userId) {
@@ -72,7 +73,7 @@ export const UserDetailDrawer: React.FC<UserDetailDrawerProps> = ({
             <div className="flex items-center gap-2">
               <User className="w-5 h-5 text-primary" />
               <Dialog.Title className="text-base font-bold font-heading text-foreground">
-                Account Details & Operations
+                {copy.details}
               </Dialog.Title>
             </div>
             <button
@@ -101,17 +102,17 @@ export const UserDetailDrawer: React.FC<UserDetailDrawerProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-base font-bold text-foreground truncate">{detail.full_name}</h3>
                     <StatusPill status={detail.status === 'active' ? 'synced' : 'error'}>
-                      {detail.status.toUpperCase()}
+                      {t.placement[detail.status]}
                     </StatusPill>
                   </div>
                   <p className="text-xs text-muted-foreground truncate">{detail.email}</p>
                   <div className="flex items-center gap-2 mt-2">
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-primary/15 text-primary">
-                      {detail.role}
+                      {copy[detail.role]}
                     </span>
                     {detail.must_change_password && (
                       <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                        Must Reset Pass
+                        {copy.resetFlag}
                       </span>
                     )}
                   </div>
@@ -121,7 +122,7 @@ export const UserDetailDrawer: React.FC<UserDetailDrawerProps> = ({
               {/* Quick Actions Panel */}
               <div className="flex flex-col gap-2">
                 <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Administrative Actions
+                  {copy.actions}
                 </span>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -129,7 +130,7 @@ export const UserDetailDrawer: React.FC<UserDetailDrawerProps> = ({
                     className="flex items-center justify-center gap-1.5 p-2.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-semibold text-foreground transition-colors cursor-pointer"
                   >
                     <KeyRound className="w-4 h-4 text-amber-500" />
-                    <span>Reset Password</span>
+                    <span>{copy.reset}</span>
                   </button>
 
                   {detail.status === 'active' ? (
@@ -138,7 +139,7 @@ export const UserDetailDrawer: React.FC<UserDetailDrawerProps> = ({
                       className="flex items-center justify-center gap-1.5 p-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-xs font-semibold text-rose-600 dark:text-rose-400 transition-colors cursor-pointer"
                     >
                       <UserX className="w-4 h-4" />
-                      <span>Suspend</span>
+                      <span>{copy.suspend}</span>
                     </button>
                   ) : (
                     <button
@@ -146,7 +147,7 @@ export const UserDetailDrawer: React.FC<UserDetailDrawerProps> = ({
                       className="flex items-center justify-center gap-1.5 p-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-semibold text-emerald-600 dark:text-emerald-400 transition-colors cursor-pointer"
                     >
                       <UserCheck className="w-4 h-4" />
-                      <span>Reactivate</span>
+                      <span>{copy.reactivate}</span>
                     </button>
                   )}
 
@@ -155,45 +156,23 @@ export const UserDetailDrawer: React.FC<UserDetailDrawerProps> = ({
                     className="col-span-2 flex items-center justify-center gap-1.5 p-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                   >
                     <LogOut className="w-3.5 h-3.5" />
-                    <span>Force Logout (Revoke All Active JWT Sessions)</span>
+                    <span>{copy.logout}</span>
                   </button>
                 </div>
               </div>
 
-              {/* Course List Section */}
-              <div className="flex flex-col gap-2">
-                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                  <BookOpen className="w-3.5 h-3.5 text-primary" />
-                  {detail.role === 'educator' ? 'Assigned Courses' : 'Enrolled Courses'} ({detail.courses.length})
-                </span>
-                <div className="flex flex-col gap-1.5">
-                  {detail.courses.length === 0 ? (
-                    <div className="p-3 rounded-xl border border-dashed border-border text-xs text-muted-foreground text-center">
-                      No courses associated with this account.
-                    </div>
-                  ) : (
-                    detail.courses.map(c => (
-                      <div key={c.id} className="p-2.5 rounded-xl border border-border bg-background flex items-center justify-between text-xs">
-                        <span className="font-semibold text-foreground truncate">{c.title}</span>
-                        <span className="px-2 py-0.5 rounded bg-muted text-[10px] font-mono text-muted-foreground font-bold shrink-0">
-                          {c.code}
-                        </span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
+              <CoursePreview detail={detail} />
 
               {/* Submission History Section */}
               <div className="flex flex-col gap-2">
                 <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                   <FileCheck className="w-3.5 h-3.5 text-primary" />
-                  Recent Submissions ({detail.recent_submissions.length})
+                  {copy.recent} ({detail.submission_count})
                 </span>
                 <div className="flex flex-col gap-1.5">
                   {detail.recent_submissions.length === 0 ? (
                     <div className="p-3 rounded-xl border border-dashed border-border text-xs text-muted-foreground text-center">
-                      No recent submissions recorded.
+                      {copy.noSubmissions}
                     </div>
                   ) : (
                     detail.recent_submissions.map(s => (
@@ -204,9 +183,10 @@ export const UserDetailDrawer: React.FC<UserDetailDrawerProps> = ({
                             {s.sync_status}
                           </StatusPill>
                         </div>
+                        {s.grade != null && <span>{copy.grade} <bdi>{s.grade}%</bdi></span>}
                         <span className="text-[10px] text-muted-foreground flex items-center gap-1">
                           <Clock className="w-3 h-3" />
-                          Submitted: {new Date(s.submitted_at).toLocaleString()}
+                          {copy.submitted} · {new Date(s.submitted_at).toLocaleString(language)}
                         </span>
                       </div>
                     ))
@@ -218,14 +198,14 @@ export const UserDetailDrawer: React.FC<UserDetailDrawerProps> = ({
               <div className="p-3 rounded-xl bg-muted/30 border border-border text-xs flex items-center justify-between font-mono">
                 <span className="text-muted-foreground flex items-center gap-1.5">
                   <Shield className="w-4 h-4 text-primary" />
-                  Active JWT Refresh Sessions
+                  {copy.sessions}
                 </span>
-                <span className="font-bold text-foreground">{detail.active_session_count} Active</span>
+                <span className="font-bold text-foreground">{detail.active_session_count}</span>
               </div>
             </div>
           ) : (
             <div className="text-xs text-muted-foreground italic text-center py-8">
-              User details unavailable.
+              {t.admin.detailFailed}
             </div>
           )}
         </Dialog.Content>

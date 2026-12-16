@@ -15,7 +15,7 @@ flowchart TB
         CTX["React contexts<br/>Auth, Sync, I18n, Storage, Overlay"]
         DEX[("IndexedDB via Dexie 4<br/>AsalaHubDB for identity and session<br/>AsalaHubDB:user UUID for account data")]
         SW["Service worker<br/>frontend/public/sw.js"]
-        CACHE[("Cache Storage<br/>asala-lms-v8, asala-audio-v1")]
+        CACHE[("Cache Storage<br/>asala-lms-v9, asala-audio-v1")]
         UI <--> CTX
         CTX <--> DEX
         SW <--> CACHE
@@ -90,7 +90,7 @@ asala_hub/
 │   ├── app/
 │   │   ├── main.py            # App factory, middleware, /health, /healthz, routers, /uploads
 │   │   ├── core/              # config, database, security, dependencies (RBAC), middleware, exceptions
-│   │   ├── models/            # 12 SQLModel tables including conflict, deletion and import history
+│   │   ├── models/            # 17 SQLModel tables including cohort links, receipts and first sign-in
 │   │   ├── schemas/           # Pydantic request/response DTOs
 │   │   ├── crud/              # Queries, persistence and admin conflict resolution
 │   │   ├── services/          # Account, curriculum, submission, sync, relay and media logic

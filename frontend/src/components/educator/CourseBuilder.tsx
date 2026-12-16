@@ -2,7 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { db, CachedCourse, CachedModule, TransactionLogItem, isAssignmentModule } from '@/lib/db';
-import { rehydrateStorage } from '@/lib/rehydrate';
+import { liveQuery } from 'dexie';
+import { assertAuthoringCourse, authoringCatalog } from '@/lib/authoringCourses';
+import { ASALA_STORAGE_UPDATED_EVENT } from '@/lib/events';
 import { generateUUID } from '@/lib/uuid';
 import { useI18n } from '@/context/I18nContext';
 import { useOverlay } from '@/context/OverlayContext';
@@ -36,6 +38,7 @@ export const CourseBuilder: React.FC = () => {
   const { t, language } = useI18n();
   const curriculum = t.educator.curriculum;
   const { showToast } = useOverlay();
+  const store = db;
 
   const [courses, setCourses] = useState<CachedCourse[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
@@ -58,8 +61,6 @@ export const CourseBuilder: React.FC = () => {
         updatedAt: timestamp,
       };
 
-      const store = db;
-
       // Log UPDATE_COURSE transaction (FR-9, FR-14)
       const logItem: TransactionLogItem = {
         offlineId: generateUUID(),
@@ -77,8 +78,7 @@ export const CourseBuilder: React.FC = () => {
 
       showToast('Course Created', 'success', 'New course saved locally and queued for backend sync.');
       setIsCreatingCourse(false);
-      setSelectedCourseId(courseId);
-      await loadCoursesAndModules();
+      handleSelectCourse(courseId);
     } catch (err) {
       console.error('Error creating new course:', err);
       showToast('Course Creation Error', 'error', 'Failed to save course locally.');
@@ -91,51 +91,59 @@ export const CourseBuilder: React.FC = () => {
     module: CachedModule | null | 'new';
   } | null>(null);
 
+  const [confirmed, setConfirmed] = useState(false);
+  // The selected course left the authoring catalog while an editor was open.
+  const [unavailable, setUnavailable] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const editorOpen = activeEditorState !== null;
+
   useEffect(() => {
-    loadCoursesAndModules();
-  }, []);
+    // SyncContext fetches and verifies access. Re-read this account's data
+    // after every committed manifest, hydration or local course write.
+    let retry: (() => void) | undefined;
+    const subscription = liveQuery(() => authoringCatalog(store, selectedCourseId)).subscribe({
+      next: result => {
+        if (store !== db) return;
+        setCourses(result.courses);
+        setConfirmed(result.confirmed);
+        setIsLoading(false);
+        if (result.preferredMissing && editorOpen) {
+          // Keep the author's unsaved editor. Saving rechecks ownership and
+          // fails without closing it; the course returns after a new grant.
+          setUnavailable(true);
+          return;
+        }
+        setUnavailable(false);
+        setModules(result.modules);
+        if (result.selectedId !== selectedCourseId) setSelectedCourseId(result.selectedId);
+      },
+      error: () => {
+        if (store !== db) return;
+        // Fail closed for the list, but never discard an open editor.
+        setCourses([]);
+        setModules([]);
+        setConfirmed(false);
+        setUnavailable(editorOpen);
+        setIsLoading(false);
+        retry = () => setAttempt(n => n + 1);
+        window.addEventListener(ASALA_STORAGE_UPDATED_EVENT, retry, { once: true });
+      },
+    });
+    return () => {
+      subscription.unsubscribe();
+      if (retry) window.removeEventListener(ASALA_STORAGE_UPDATED_EVENT, retry);
+    };
+  }, [store, selectedCourseId, editorOpen, attempt]);
 
-  const loadCoursesAndModules = async () => {
-    try {
-      setIsLoading(true);
-      // 1. Instant load from IndexedDB
-      const courseList = await db.cachedCourses.toArray();
-      setCourses(courseList);
-
-      if (courseList.length > 0) {
-        const activeId = selectedCourseId || courseList[0].id;
-        setSelectedCourseId(activeId);
-        const moduleList = await db.cachedModules.where('courseId').equals(activeId).sortBy('sequenceOrder');
-        setModules(moduleList);
-      }
-
-      await rehydrateStorage();
-      const fresh = await db.cachedCourses.toArray();
-      setCourses(fresh);
-      const activeId = selectedCourseId || fresh[0]?.id;
-      if (activeId) {
-        setSelectedCourseId(activeId);
-        setModules(await db.cachedModules.where('courseId').equals(activeId).sortBy('sequenceOrder'));
-      }
-    } catch (err) {
-      console.error('Error loading course authoring data:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleSelectCourse = async (courseId: string) => {
-    setSelectedCourseId(courseId);
-    try {
-      const moduleList = await db.cachedModules.where('courseId').equals(courseId).sortBy('sequenceOrder');
-      setModules(moduleList);
-    } catch (err) {
-      console.error('Error switching course:', err);
-    }
+  const handleSelectCourse = (id: string) => {
+    if (id === selectedCourseId) return;
+    setActiveEditorState(null);
+    setModules([]);
+    setSelectedCourseId(id);
   };
 
   const handleSaveModule = async (moduleData: Partial<CachedModule>) => {
-    const targetCourseId = selectedCourseId || (courses.length > 0 ? courses[0].id : null);
+    const targetCourseId = selectedCourseId;
     if (!targetCourseId || (moduleData.courseId && targetCourseId !== moduleData.courseId)) {
       throw new Error('The active course has changed');
     }
@@ -171,8 +179,6 @@ export const CourseBuilder: React.FC = () => {
       isCompleted: moduleData.isCompleted ?? false,
     };
 
-    const store = db;
-
     // 2. Prepare clean JSON payload for sync transaction log (omit raw ArrayBuffers)
     const { audioArrayBuffer, attachmentFile, userNotes, ...cleanPayload } = newModule;
     const cleanAttachment = attachmentFile
@@ -200,13 +206,20 @@ export const CourseBuilder: React.FC = () => {
       timestamp,
       status: 'pending',
     };
-    await enqueue(store, logItem, async () => {
-      await store.cachedModules.put(newModule);
-      await store.cachedCourses.update(targetCourseId, {
-        moduleCount: await store.cachedModules.where('courseId').equals(targetCourseId).count(),
-        updatedAt: timestamp,
-      });
-    });
+    try {
+      await enqueue(store, logItem, async () => {
+        await store.cachedModules.put(newModule);
+        await store.cachedCourses.update(targetCourseId, {
+          moduleCount: await store.cachedModules.where('courseId').equals(targetCourseId).count(),
+          updatedAt: timestamp,
+        });
+      }, () => assertAuthoringCourse(store, targetCourseId));
+    } catch (err) {
+      if (err instanceof Error && err.message === 'Course unavailable') {
+        showToast(curriculum.courseUnavailableTitle, 'error', curriculum.courseUnavailable);
+      }
+      throw err;
+    }
 
     showToast(
       isAssignment
@@ -217,7 +230,6 @@ export const CourseBuilder: React.FC = () => {
     );
 
     setActiveEditorState(null);
-    await loadCoursesAndModules();
   };
 
   const getModuleIcon = (mod: CachedModule) => {
@@ -340,12 +352,19 @@ export const CourseBuilder: React.FC = () => {
           </div>
 
           <div className="flex flex-col gap-2">
+            {!isLoading && !confirmed && (
+              <p role="status" className="text-xs text-muted-foreground">{curriculum.confirmOwnership}</p>
+            )}
+            {unavailable && (
+              <p role="alert" className="text-xs text-destructive">{curriculum.courseUnavailable}</p>
+            )}
             {courses.map(course => {
               const isSelected = course.id === selectedCourseId;
               const titleToShow = language === 'ar' && course.titleAr ? course.titleAr : course.title;
               return (
                 <button
                   key={course.id}
+                  aria-pressed={isSelected}
                   onClick={() => handleSelectCourse(course.id)}
                   className={`p-3.5 rounded-xl text-start flex flex-col gap-1.5 transition-all cursor-pointer border ${
                     isSelected

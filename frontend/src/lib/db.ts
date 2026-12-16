@@ -129,6 +129,8 @@ export interface CachedSubmission {
   id: string;
   assignmentId: string;
   assignmentTitle: string;
+  // Inside the sealed submission only. Older offline copies may lack this identity.
+  studentId?: string;
   studentName: string;
   content: string;
   attachments?: AttachmentFile[];

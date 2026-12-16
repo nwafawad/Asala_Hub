@@ -89,8 +89,8 @@ The guards in `backend/app/core/dependencies.py` and the enrollment queries in `
 | Element | Implementation | File |
 | :--- | :--- | :--- |
 | Key derivation | PBKDF2-SHA256, 310,000 iterations, salt `AsalaHub_Salt_v2_2026_Intranet_Sec` + `:` + lower-cased email. The active AES-GCM 256-bit key is non-extractable. The tab stores a separate random key to reopen sealed key material on reload. | `frontend/src/lib/crypto.ts`, `frontend/src/lib/tabSession.ts` |
-| Encrypted at rest | Session and refresh tokens, offline verifier, transaction payloads, submission snapshots including files, grades, history and remote conflict text | `AuthContext.tsx`, `lib/offline.ts` |
-| Visible database fields | Lookup and delivery metadata, course and module caches, user profiles, cohorts and PIN. Older v7 shared data stays isolated in the original store. | `lib/db.ts` |
+| Encrypted at rest | Session and refresh tokens, offline verifier, transaction payloads, submission snapshots including student IDs, files, grades, history and remote conflict text. Access grants, preserved notes and educator rosters are also sealed | `AuthContext.tsx`, `lib/offline.ts` |
+| Visible database fields | Lookup and delivery metadata, course and module caches, user profiles, legacy roster stores, cache keys and PIN. Older v7 shared data stays isolated in the original store. | `lib/db.ts` |
 | Re-auth | Idle timer (educator 30 min, student 60 min) opens `ReAuthModal`; unlock with a 4-digit PIN (stored in plain text in `userSession.pinCode`) or the password (validated by trying to decrypt the token) | `useIdleTimer.ts`, `ReAuthModal.tsx` |
 | XSS | Educator HTML passed through DOMPurify (`lib/sanitize.ts`); no CSP header is set | |
 | Logout | Clears the active session and key, aborts requests and closes the account store. Online logout also requests revocation of the active refresh token. When offline or unreachable, the server session can persist until expiry. Encrypted pending work stays available to its owner. | `AuthContext.tsx` |

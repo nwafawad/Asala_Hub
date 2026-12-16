@@ -148,7 +148,7 @@ flowchart TD
 
 1. Follow the [existing upgrade order](#upgrading-the-sync-engine) for installations with pending migrations. The added login response field itself requires no database migration or sync version change.
 2. Deploy the backend and verify the login response schema in `/openapi.json`. Confirm `LoginResponse.user` references `UserRead`. Keep `GET /auth/me` available to older clients.
-3. Publish the frontend with the intended API origin. Check that the updated worker controls the page and the shell cache is `asala-lms-v8`. Reopen the app normally. Preserve IndexedDB on devices with pending work.
+3. Publish the frontend with the intended API origin. Check that the updated worker controls the page and the shell cache is `asala-lms-v9`. Reopen the app normally. Preserve IndexedDB on devices with pending work.
 4. Run the [login and reconnect checks](10-testing.md#login-and-reconnect-checks) in both languages. Record route, status and duration only. Do not collect passwords, tokens, cookies or response bodies.
 
 If only the backend rolls back to a token-only login response, the new client can fetch the profile separately. Rolling back the client also removes its in-place sign-in action. Keep queued work on the original device.

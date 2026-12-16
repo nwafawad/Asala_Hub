@@ -94,7 +94,7 @@ Full flow and the token lifecycle: [09-security.md](09-security.md).
 | `routers/access.py` | `/auth/me/course-access` | Complete, account-specific course access snapshot with a revision digest |
 | `routers/cohorts.py` | `/admin` | Cohort management, CSV matching, review and application of enrollment changes |
 | `routers/media.py` | `/uploads` | Protected module media in enforced mode, including HEAD and range reads |
-| `routers/courses.py` | `/courses` | Educator CRUD on own courses, scoped list and detail reads, soft deletion after unlinking in preparation and enforcement modes |
+| `routers/courses.py` | `/courses` | Educator CRUD on own courses, scoped list and detail reads, owner or admin roster, soft deletion after unlinking in preparation and enforcement modes |
 | `routers/modules.py` | `/courses/{course_id}/modules` | Educator CRUD; syllabus list; `POST .../{module_id}/media` multipart upload + background transcoding; delete is hard |
 | `routers/assignments.py` | none (paths start `/courses/...` and `/assignments/...`) | Assignment CRUD under a course; `PUT /assignments/{aid}/submissions/{sid}/grade`; SSE `GET /assignments/my-submissions-stream` |
 | `routers/sync.py` | `/sync` | Client batches and a separate paired campus relay |

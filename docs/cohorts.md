@@ -61,3 +61,16 @@ The player requests protected files on demand. A learner can cancel the transfer
 Deploy the access endpoint before installing the upgraded client. Arrange one online sign-in or reconnect for every learner. The new catalog needs a verified access snapshot even on an open server. Keep the old account store intact until pending work and any legacy rows are reconciled.
 
 A disconnected device can use its last verified snapshot until it reconnects. Withdrawing a student cannot recall copies on a disconnected device. The server checks all new work immediately. After reconnect, verify **My Courses** and **My work** separately. A failed access refresh preserves the last good copy. A successful empty snapshot ends access to course material while retaining the learner’s answers and files. See [the recovery procedure](06-sync-engine.md#refreshing-course-access).
+
+## Report definitions
+
+| Screen | Population and calculation |
+| --- | --- |
+| Admin overview | All student accounts equal placed active students plus active students with no course plus suspended students. Each learner counts once regardless of overlaps. |
+| Account details | The course total is independent of the five preview rows. A shared course shows all applicable sources. In preparation mode these are proposed grants. |
+| Admin cohort | Distinguish active members on active accounts from suspended memberships, completed memberships, withdrawals and active memberships on suspended accounts. Draft and archived cohorts grant no course access. |
+| Student Register | Unique active students for the educator’s selected course and optional cohort, including students with no work. |
+| Assignment totals | Eligible students come from the filtered register. Missing work equals eligible students minus distinct students with an accepted answer for this assessment. An educator’s pending grade does not erase the received answer. A conflict stays visible for review but counts as missing until the server confirms an answer. |
+| Grades | Grades are percentages. Only confirmed grades contribute to the assignment average. Zero counts, an ungraded submission does not. Historical work stays available for grading independently of current headcounts. |
+
+These are current counts based on the latest downloaded data. They do not reconstruct membership at a past deadline. Reconnect and refresh before acting on missing work. Class-wide completion is unavailable until the server can read per-learner progress. An open catalog alone never establishes membership.

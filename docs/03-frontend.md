@@ -202,7 +202,7 @@ flowchart LR
 
 | Event | Behaviour |
 | :--- | :--- |
-| `install` | Precache `/`, `/icon-32.png`, `/asala.webp` and `/manifest.json` individually in `asala-lms-v8`. |
+| `install` | Precache `/`, `/icon-32.png`, `/asala.webp` and `/manifest.json` individually in `asala-lms-v9`. |
 | `activate` | Remove obsolete `asala-lms-*` caches, including old private responses, and claim clients. |
 | API GET or Authorization header | Network only with `no-store`. IndexedDB provides the account-specific offline copy. |
 | Public shell and same-origin static chunks | Cache first. Home tab navigations can reopen the public root shell offline. |
@@ -278,6 +278,28 @@ A saved session can contain an expired access token. [Refresh and retry](06-sync
 
 With preparation enabled, open **Admin → Cohorts**. Create a draft, then add students, assign courses and review each batch. Choose **Activate cohort** when the roster and courses are ready. The preparation banner means the catalog is still open. Check the effect on shared subjects in the preview.
 
-After creating accounts or importing a CSV, use **Add created students to a cohort** to carry successful student identities into the selected draft. For existing accounts, match an email CSV in **Add students**. Review any skipped rows before selecting matches. Manage existing memberships through the register. Select rows to transfer, suspend, restore, complete or withdraw. Select linked subjects to unlink. Restore an archive to draft before editing.
+After creating accounts or importing a CSV, use **Add created students to a cohort** to carry successful student identities into the selected draft. For existing accounts, match an email CSV in **Add students**. Review any skipped rows before selecting matches. Manage existing memberships in the admin cohort view. The educator register is read-only. Select rows to transfer, suspend, restore, complete or withdraw. Select linked subjects to unlink. Restore an archive to draft before editing.
 
 `frontend/src/components/admin/PlacementPicker.tsx` keeps selections across pages. `frontend/src/components/admin/CohortManagement.tsx` reuses the same operation and review on a lost reply. These administrative actions require a server connection.
+
+## Educator register and reports
+
+Open **Student Register**, choose an owned course, then narrow the list by cohort or search. The register is read-only. An administrator can change membership in **Admin → Cohorts**. The educator can continue grading previously received submissions after a student leaves.
+
+`frontend/src/lib/roster.ts` collects the authenticated pages, checks IDs, total and revision, then encrypts the complete result in the active account. A timeout or inconsistent page retains the last complete snapshot. Check its confirmation time when offline. A denied or removed roster invalidates that copy. `frontend/src/hooks/useCourseRoster.ts` supplies the same scoped data to the register, Grade Book and Analytics.
+
+Reports use account IDs and assessment generations. Current enrollment includes learners with no activity. A locally queued grade remains provisional. A confirmed zero is graded. Read historical work separately. The [report definitions](cohorts.md#report-definitions) explain what can be inferred from these counts.
+
+`frontend/src/components/educator/AssessmentReports.tsx` shows **Not confirmed** instead of a missing count, and hides the list of names, until this screen has refreshed the register and downloaded every submission while online. This also applies offline, after a failed or partial download, and while a saved register is shown after a refresh error. A saved answer with no student identity also withholds the claim for that assessment. Totals, grades and grading history stay visible from the saved copy. Use **Refresh** to try again.
+
+### Course authoring ownership
+
+`frontend/src/lib/authoringCourses.ts` decides which cached courses **Curriculum** can open and edit. `CourseBuilder.tsx` reads them through a Dexie `liveQuery`, so a new access snapshot, hydration, or another tab's write updates the list without a reload.
+
+| Access snapshot | Courses shown |
+| :--- | :--- |
+| `off` or `prepare` | Every cached course, as before |
+| `enforce` | Courses in the educator's verified manifest, plus courses this account created that the snapshot cannot confirm yet: an unsent or refused creation, a creation accepted after the snapshot, or a course that still has this author's unsent lessons |
+| None yet (upgraded device) | Only this account's own creations. The pre-upgrade cache that holds other teachers' courses stays hidden until the first verified snapshot. |
+
+Saving a lesson repeats the check inside the queue transaction. If the course becomes unavailable while an editor is open, the editor remains open with the author's changes, and saving reports **Course unavailable** without writing. Save again after the next grant, or copy the text. Hidden courses and lessons stay in IndexedDB for educators. Only student snapshots remove withdrawn material.

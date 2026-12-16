@@ -9,7 +9,7 @@ Status legend: ✅ implemented and tested · 🟡 implemented with known gaps ·
 | ID | Requirement (SRS v3.0) | Priority | Backend | Frontend | Tests | Status | Notes / gaps |
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :--- |
 | FR 1.1 | Offline shell | High | n/a | `public/sw.js`, `ServiceWorkerRegister.tsx` | `session.test.ts` | 🟡 | Private API caches excluded. Install icons added. Full shell precaching remains P-1. |
-| FR 1.2 | Offline course navigation | High | `GET /courses/`, `/courses/{id}/modules/full` | `lib/rehydrate.ts`, `CourseBrowser.tsx` | `test_sync_integrity.py`, `sync.test.tsx` | 🟡 | Refresh preserves local edits. Download and evict controls only change flags (P-9). |
+| FR 1.2 | Offline course navigation | High | `GET /courses/`, `/courses/{id}/modules/full` | `lib/rehydrate.ts`, `CourseBrowser.tsx` | `test_sync_integrity.py`, `sync.test.tsx` | 🟡 | The verified access snapshot controls student navigation. Refresh preserves local edits. Download and evict controls only change flags (P-9). |
 | FR 2.1 | Local IndexedDB answers | High | n/a | `lib/offline.ts`, `AssignmentWorkspace.tsx` | `sync.test.tsx` | ✅ | Encrypted draft and submission snapshots. |
 | FR 2.2 | One timestamped mutation per action | High | `transactionlog` | `lib/offline.ts` | `test_sync_integrity.py`, `sync.test.tsx` | ✅ | Atomic cache and queue writes. |
 | FR 3.1 | Automatic sync | High | `/health`, `/auth/login`, `/auth/refresh`, `/sync` | `AuthContext.tsx`, `SyncContext.tsx`, `lib/api.ts`, `lib/sync.ts` | `test_auth.py`, `sync.test.tsx`, `session.test.ts`, `reload.test.tsx` | 🟡 | [Session recovery](06-sync-engine.md#reconnecting-with-queued-work) and authenticated retry are covered locally. [Device and hosted checks](10-testing.md#login-and-reconnect-checks) remain. |
@@ -28,7 +28,7 @@ Status legend: ✅ implemented and tested · 🟡 implemented with known gaps ·
 
 | ID | Requirement | Evidence in code | Measured? | Status | Notes |
 | :--- | :--- | :--- | :--- | :---: | :--- |
-| NFR 1 | Encryption at rest and XSS isolation | `lib/crypto.ts`, `lib/tabSession.ts`, `lib/offline.ts`, `lib/sanitize.ts` | `sync.test.tsx`, `reload.test.tsx` | 🟡 | Protected submissions, logs and tokens. Remaining caches and PIN tracked in S-7. |
+| NFR 1 | Encryption at rest and XSS isolation | `lib/crypto.ts`, `lib/tabSession.ts`, `lib/offline.ts`, `lib/sanitize.ts` | `sync.test.tsx`, `reload.test.tsx` | 🟡 | Protected submissions, logs, tokens, grant snapshots and roster caches. Remaining caches and PIN tracked in S-7. |
 | NFR 2 | Server under 8 GB RAM | Four slim containers | No | ⚪ | No memory limits configured |
 | NFR 3 | EN/AR switch under 200 ms, no layout breakage | `I18nContext.tsx`, `dictionary.ts`, cookie-driven `dir` | No timing test | ⚪ | The landing page and admin navigation support RTL. Other screens still contain English literals (P-8). |
 | NFR 4 | PWA static cache under 20 MB | Standalone build, code splitting | No | ⚪ | Add a CI size check |
@@ -42,7 +42,7 @@ Status legend: ✅ implemented and tested · 🟡 implemented with known gaps ·
 | :--- | :---: | :--- |
 | Client memory under 256 MB (§2.5) | ⚪ | Not measured; audio buffers stored in IndexedDB as `ArrayBuffer` |
 | IndexedDB up to 50 MB (§6.1) | 🟡 | `StorageContext.tsx` uses a 500 MB budget cap for [warnings](03-frontend.md#storage-warnings-and-local-data). It does not enforce a 50 MB allocation limit. |
-| 8 server tables (§6.1) | 🟡 | The [data model](05-data-model.md) has twelve application tables including `backup_status`, `submissionconflict`, `curriculumdeletion` and `importreceipt` (G-16). |
+| 8 server tables (§6.1) | 🟡 | The [data model](05-data-model.md) has seventeen application tables including five for cohort placement, receipts and onboarding (G-16). |
 | WCAG AA | ⚪ | [Landing checks](10-testing.md#landing-page-checks) cover a subset of interactions. Keyboard access and focus management gaps remain (P-15). |
 | Documentation in English and Arabic | 🔴 | Docs are English only |
 | Creative Marketplace / Portfolio | n/a | Descoped in v3.0. Nothing in code; keep it that way unless re-scoped |
@@ -55,3 +55,15 @@ Status legend: ✅ implemented and tested · 🟡 implemented with known gaps ·
 | BR-6 | Stale edits can merge by line. A rapid correction with a known base can replace the student's previous lines. Ambiguous replacements go to review. | `merge_submission_content` and `merge_correction` in `backend/app/services/submission_service.py` |
 | BR-7 | At-rest encryption (cited in `crypto.ts` header) | `lib/crypto.ts` |
 | FR-8, FR-13 to FR-20, NFR-11, NFR-13, NFR-16 | IDs from an older SRS numbering still cited in code comments and in `disaster-recovery.md` | Map them by meaning: FR-8 ≈ FR 4.2, FR-14/15/16/20 ≈ FR 2.2/3.2/3.3 and NFR 6, NFR-11 ≈ NFR 1, NFR-16 ≈ FR 7.1 |
+
+## Cohort pilot extension
+
+This pilot adds role-based course access across several existing requirements. The rollout settings and constraints are in [the cohort guide](cohorts.md).
+
+| Related requirement | Implementation and evidence |
+| --- | --- |
+| FR 1.2 and FR 3.1 | The account snapshot controls offline course navigation. `tests/courseAccess.test.ts` and `tests/accessHydration.test.ts` in the frontend cover upgrades, revoked access and stale responses. |
+| FR 2.1 and FR 2.2 | `frontend/tests/enrollmentRecovery.test.tsx` and `backend/tests/test_cohort_sync.py` verify retained work, review and retries. |
+| FR 5.2 | `backend/tests/test_course_roster_postgres.py` checks overlapping membership across pages. `frontend/tests/assessmentReports.test.tsx` checks separate submission and grading counts. |
+| FR 6.1 | Administrator placement follows account creation. `backend/tests/test_first_password.py` verifies the separate first-login marker. |
+| FR 7.2 | Enforced access requires one authority. Delivering grants and revocations between paired servers remains G-3. |

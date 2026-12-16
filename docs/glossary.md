@@ -33,7 +33,7 @@
 | **SSE** | Server-Sent Events. The optional grade stream exists and the browser currently polls for grades. |
 | **Module** | A unit of course content: reading, audio, video, PDF, quiz, or assignment |
 | **Syllabus** | Ordered module list for a course (`GET /courses/{id}/modules`) |
-| **Cohort** | Educator-defined student group; client-only today |
+| **Cohort** | Administrator-managed group with memberships and links to one or more courses. A [course roster](cohorts.md#report-definitions) combines eligible learners across groups. |
 | **Media variants** | `{original, audio, summary}` produced by the transcoding pipeline |
 | **RPO / RTO** | Recovery Point / Time Objective for backups (24 h / 4 h cloud, 24 h campus) |
 | **SRS** | Software Requirements Specification v3.0 (31 Jul 2026), the requirements baseline |

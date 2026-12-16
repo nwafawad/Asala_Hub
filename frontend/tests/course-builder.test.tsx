@@ -5,6 +5,7 @@ import { CourseBuilder } from '@/components/educator/CourseBuilder';
 import { AssignmentStudio } from '@/components/educator/AssignmentStudio';
 import { dictionary } from '@/lib/dictionary';
 import { enqueue } from '@/lib/offline';
+import { assertAuthoringCourse } from '@/lib/authoringCourses';
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('@/components/ui/InfoTooltip', () => ({ InfoTooltip: () => null }));
@@ -12,17 +13,20 @@ vi.mock('@/context/I18nContext', () => ({ useI18n: () => ({ t: dictionary.en, la
 vi.mock('@/context/OverlayContext', () => ({ useOverlay: () => ({ showToast: toast }) }));
 vi.mock('@/lib/rehydrate', () => ({ rehydrateStorage: vi.fn() }));
 vi.mock('@/lib/offline', () => ({ enqueue: vi.fn() }));
-vi.mock('@/lib/db', () => ({
-  isAssignmentModule: () => true,
-  db: {
-    cachedCourses: { toArray: async () => [{ id: 'course', title: 'Class', moduleCount: 1 }] },
-    cachedModules: { where: () => ({ equals: () => ({ sortBy: async () => [{
+vi.mock('@/lib/db', () => ({ isAssignmentModule: () => true, db: {} }));
+// Real stores and ownership rules are covered in course-builder-ownership.test.tsx.
+vi.mock('@/lib/authoringCourses', () => ({
+  assertAuthoringCourse: vi.fn(async () => undefined),
+  authoringCatalog: vi.fn(async () => ({
+    courses: [{ id: 'course', title: 'Class', moduleCount: 1 }],
+    modules: [{
       id: 'item', courseId: 'course', title: 'Original', type: 'assignment', sequenceOrder: 0, points: 0,
       durationMinutes: 75, content: 'Instructions', userNotes: 'Local', assignmentSchema: {
         instructions: 'Instructions', maxFileSizeMb: 10, rubricCriteria: [{ criterion: 'A' }],
       },
-    }] }) }) },
-  },
+    }],
+    selectedId: 'course', preferredMissing: false, confirmed: true,
+  })),
 }));
 
 it('keeps a failed assignment edit open and queues the same fields on retry', async () => {
@@ -31,6 +35,8 @@ it('keeps a failed assignment edit open and queues the same fields on retry', as
   let view!: ReactTestRenderer;
   try {
     await act(async () => { view = create(<CourseBuilder />); });
+    // The catalog arrives through an asynchronous liveQuery.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
     await act(async () => { view.root.findByProps({ title: 'Edit Assignment' }).props.onClick(); });
     await act(async () => {
       view.root.findByProps({ value: 'Original' }).props.onChange({ target: { value: 'Edited' } });
@@ -51,6 +57,11 @@ it('keeps a failed assignment edit open and queues the same fields on retry', as
       assignmentSchema: { rubricCriteria: [{ criterion: 'A' }] },
     } });
     expect(item.payload).not.toHaveProperty('userNotes');
+    // Ownership is rechecked inside the queue transaction, not only on render.
+    const checkAccess = vi.mocked(enqueue).mock.calls[1][3];
+    expect(checkAccess).toBeTypeOf('function');
+    await checkAccess!();
+    expect(assertAuthoringCourse).toHaveBeenCalledWith(expect.anything(), 'course');
   } finally {
     await act(async () => view?.unmount());
     vi.unstubAllGlobals();

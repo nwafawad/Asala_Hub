@@ -210,6 +210,20 @@ function Placement({ group, groups, reload, imported, clear }: {
             <button className={primary} disabled={!archived && (!active.length || !courses.length)}
               onClick={() => archived ? preview({ status:'draft' },p.restoreDraft) : preview({ status:'active' },p.activate)}>{archived ? p.restoreDraft : p.activate}</button>}
         </div>
+        <dl aria-label={t.placementReport.memberships} className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {(['suspended', 'withdrawn', 'completed'] as const).map(status => (
+            <div key={status} className="flex items-center justify-between gap-2 rounded-lg bg-muted/50 p-3 text-sm">
+              <dt>{p[status]}</dt>
+              <dd className="font-semibold tabular-nums">{members.filter(m => m.status === status).length}</dd>
+            </div>
+          ))}
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/50 p-3 text-sm">
+            <dt>{t.placementReport.paused}</dt>
+            <dd className="font-semibold tabular-nums">
+              {members.filter(m => m.status === 'active' && m.account_status === 'suspended').length}
+            </dd>
+          </div>
+        </dl>
         {group.status !== 'active' && <p className="text-sm text-muted-foreground">{p.draftHelp}</p>}
         {!archived && <div className="flex gap-2 flex-wrap">
           {(['students','courses'] as const).map(k =>

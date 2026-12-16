@@ -4,9 +4,12 @@ from __future__ import annotations
 import uuid
 from typing import List, Optional
 
+from sqlalchemy import null
 from sqlalchemy.orm import joinedload, load_only
 from sqlmodel import Session, col, func, or_, select
 
+from app.core.config import settings
+from app.crud.enrollment import active_pairs, course_sources, student_courses
 from app.models import AccountStatus, Assignment, Course, RefreshToken, Submission, SyncStatus, User, UserRole
 from app.models.audit import AdminAuditEvent
 from app.models.base import get_naive_utc_now
@@ -22,18 +25,32 @@ def _directory_totals(session: Session, users: list[User]) -> dict[uuid.UUID, tu
         return {}
     ids = [u.id for u in users]
     active = col(Course.is_deleted).is_(False)
-    total = session.exec(select(func.count(Course.id)).where(active)).one()
+    # A NULL educator key holds the catalog total for admins and legacy mode.
     taught = dict(session.exec(
         select(Course.educator_id, func.count(Course.id))
         .where(active, col(Course.educator_id).in_(ids)).group_by(Course.educator_id)
+        .union_all(select(null(), func.count(Course.id)).where(active))
     ).all())
+    placed = {}
+    if settings.COHORT_MODE != "off":
+        pairs = active_pairs().subquery()
+        placed = dict(session.exec(
+            select(pairs.c.student_id, func.count()).where(pairs.c.student_id.in_(ids))
+            .group_by(pairs.c.student_id)
+        ).all())
     submitted = dict(session.exec(
         select(Submission.student_id, func.count(Submission.id))
         .where(col(Submission.is_deleted).is_(False), col(Submission.student_id).in_(ids))
         .group_by(Submission.student_id)
     ).all())
-    return {u.id: (taught.get(u.id, 0) if u.role == UserRole.educator else total,
-                   submitted.get(u.id, 0)) for u in users}
+    def course_count(user):
+        if user.role == UserRole.educator:
+            return taught.get(user.id, 0)
+        if user.role == UserRole.student and settings.COHORT_MODE != "off":
+            return placed.get(user.id, 0)
+        return taught[None]
+
+    return {u.id: (course_count(u), submitted.get(u.id, 0)) for u in users}
 
 
 def get_users_for_admin(
@@ -105,9 +122,14 @@ def get_user_detail_for_admin(session: Session, user_id: uuid.UUID) -> Optional[
     courses = select(Course.id, Course.title).where(col(Course.is_deleted).is_(False))
     if u.role == UserRole.educator:
         courses = courses.where(Course.educator_id == u.id)
+    elif u.role == UserRole.student and settings.COHORT_MODE != "off":
+        courses = courses.where(col(Course.id).in_(student_courses(u.id)))
     courses_db = session.exec(courses.order_by(col(Course.created_at).desc(), Course.id).limit(5)).all()
 
-    course_list = [CourseBasicInfo(id=c.id, title=c.title) for c in courses_db]
+    sources = {}
+    if settings.COHORT_MODE != "off" and courses_db:
+        sources = course_sources(session, u.id if u.role == UserRole.student else None, [c.id for c in courses_db])
+    course_list = [CourseBasicInfo(id=c.id, title=c.title, cohorts=sources.get(c.id, [])) for c in courses_db]
 
     # Fetch recent submissions
     subs_db = session.exec(
@@ -201,12 +223,16 @@ def get_dashboard_stats(session: Session) -> AdminDashboardStats:
     """
     Retrieve aggregate counts and statistics for the Admin Dashboard landing page.
     """
-    students_count, educators_count, active_count, suspended_count = session.exec(
+    pairs = active_pairs().subquery()
+    placed = select(func.count(func.distinct(pairs.c.student_id))).scalar_subquery()
+    students_count, educators_count, active_count, suspended_count, suspended_students, placed_students = session.exec(
         select(
             func.count().filter(User.role == UserRole.student),
             func.count().filter(User.role == UserRole.educator),
             func.count().filter(User.status == AccountStatus.active),
             func.count().filter(User.status == AccountStatus.suspended),
+            func.count().filter(User.role == UserRole.student, User.status == AccountStatus.suspended),
+            placed if settings.COHORT_MODE != "off" else null(),
         ).select_from(User)
     ).one()
 
@@ -232,6 +258,9 @@ def get_dashboard_stats(session: Session) -> AdminDashboardStats:
 
     return AdminDashboardStats(
         total_students=students_count,
+        suspended_students=suspended_students,
+        placed_students=placed_students or 0,
+        unplaced_students=students_count - suspended_students - placed_students if placed_students is not None else 0,
         total_educators=educators_count,
         active_accounts=active_count,
         suspended_accounts=suspended_count,

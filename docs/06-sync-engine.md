@@ -2,6 +2,10 @@
 
 The browser saves work locally first. **Queued** means the device committed the change. **Submitted** means the receiving server committed it and returned a matching receipt. In campus mode that first receipt comes from the campus database. A separate process forwards the log to the cloud.
 
+## Refreshing the educator register
+
+`frontend/src/lib/roster.ts` downloads the owning educator’s course list and register separately from submissions. It replaces the encrypted register only after all pages agree on revision, learner identities, counts and cohort labels. An interrupted refresh retains the last complete copy. A denial invalidates it. Each grade remains bound to the student ID in the encrypted submission snapshot. Older records without an ID need a fresh download before they can contribute to a class report. See [how reports are calculated](cohorts.md#report-definitions).
+
 ## Refreshing course access
 
 An online student or educator session requests `GET /auth/me/course-access` on sign-in, reconnect, manual refresh and every 30 seconds. `frontend/src/lib/courseAccess.ts` checks account ownership, completeness, unique IDs and the server digest. A changed grant list triggers a full download. An incomplete course download is retried. Otherwise the periodic refresh uses grade metadata. API timeouts, partial lists and failed writes leave the previous complete snapshot intact.
@@ -196,7 +200,7 @@ A student may attach up to 20 files totalling 10 MiB before encoding. Each entry
 | `submission` with `GRADE_ASSIGNMENT` | Owning educator. Supply `grade` from 0 through 100, reviewed `version`, optional `feedback` and optional `grade_status` (`graded` by default, or `needs_revision`). `normalize_payload` maps the client's `gradeStatus`. A null or `pending` status means `graded`. |
 | `submission` with `DELETE` | Student owner. Every delete must carry the reviewed `version`. A different revision returns `stale_delete`. A delete never applies to graded or conflicted work. An accepted delete advances the revision. |
 | `module_progress`, legacy `module` completion, `quiz_attempt` | Student activity is recorded in the transaction log. |
-| `cohort_enrollment` | Owning educator. Roster changes are logged. |
+| `cohort_enrollment` | Legacy educator events remain log-only. The current register is read-only. Admin placement uses a separate online preview and confirmation. |
 
 Student activity remains log-only. Legacy roster transactions never change an administrator's placement decisions. Unknown entities are rejected.
 
