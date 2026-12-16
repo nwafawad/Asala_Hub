@@ -15,7 +15,7 @@ flowchart TB
         CTX["React contexts<br/>Auth, Sync, I18n, Storage, Overlay"]
         DEX[("IndexedDB via Dexie 4<br/>AsalaHubDB for identity and session<br/>AsalaHubDB:user UUID for account data")]
         SW["Service worker<br/>frontend/public/sw.js"]
-        CACHE[("Cache Storage<br/>asala-lms-v9, asala-audio-v1")]
+        CACHE[("Cache Storage<br/>asala-lms-v10, asala-audio-v1")]
         UI <--> CTX
         CTX <--> DEX
         SW <--> CACHE
@@ -39,7 +39,7 @@ flowchart TB
 
     Device -- "HTML/JS/CSS" --> FE
     CTX -- "REST JSON + Bearer/cookie JWT<br/>gzip POST /sync" --> BE
-    CTX -- "Poll submission metadata every 30 s" --> BE
+    CTX -- "Refresh course access and grades every 30 s" --> BE
     BE -- "If CAMPUS_MODE=true, POST /sync/campus to cloud" --> CLOUD
 ```
 
@@ -93,9 +93,9 @@ asala_hub/
 │   │   ├── models/            # 17 SQLModel tables including cohort links, receipts and first sign-in
 │   │   ├── schemas/           # Pydantic request/response DTOs
 │   │   ├── crud/              # Queries, persistence and admin conflict resolution
-│   │   ├── services/          # Account, curriculum, submission, sync, relay and media logic
-│   │   ├── routers/           # auth, courses, modules, assignments, sync, admin
-│   │   └── scripts/           # Admin seeding and reviewed campus queue recovery
+│   │   ├── services/          # Accounts, placement, curriculum, submissions, sync, relay and media
+│   │   ├── routers/           # auth, access, courses, modules, assignments, sync, admin, cohorts, media
+│   │   └── scripts/           # Admin seeding, cohort inventory and readiness, campus queue recovery
 │   └── tests/                 # SQLite tests plus isolated PostgreSQL migration and concurrency checks
 └── frontend/
     ├── Dockerfile             # base → deps → dev | builder → runner (standalone)
@@ -121,16 +121,19 @@ asala_hub/
 | AD-5 | Short-lived access tokens and rotating refresh tokens. | Authenticated API requests can resume after rotation. | A bearer header takes precedence over the access cookie. |
 | AD-6 | Compose runs migrations at boot and backs up PostgreSQL with a sidecar. | A campus can run the stack on a single host. | The Render and Vercel setup needs separate backup scheduling and receipt monitoring. |
 | AD-7 | Campus mode uses the same image with `CAMPUS_MODE=true`. | The local server accepts work during WAN outages. | [One-way push](06-sync-engine.md#campus-mode-cloud-push) orders each submission by revision. A campus receipt confirms local acceptance only. |
+| AD-8 | Administrators manage [cohort placement](cohorts.md) online. The server derives distinct student and course pairs in `backend/app/crud/enrollment.py`. | A learner can reach a course through several cohorts. | Removing one link preserves the other grants. Enforcement defaults to off and requires a single server authority because the campus relay does not replicate placements. |
 
 ## Runtime request paths
 
 | Path | Mechanism |
 | :--- | :--- |
 | App shell | The service worker caches public shell assets and Next.js chunks. API reads bypass shared caches. |
-| Login | `POST /auth/login` returns the profile alongside the tokens. [Older servers](07-api-reference.md#login-response-compatibility) require one extra profile request. |
+| Login | Successful `POST /auth/login` returns the profile alongside the tokens. An outstanding first-login challenge requires `POST /auth/first-password` and a new login. [Older servers](07-api-reference.md#login-response-compatibility) require one extra profile request. |
 | Reconnection | The [sync provider](06-sync-engine.md#reconnecting-with-queued-work) gates uploads on connectivity, session state and queue ownership. The browser can restore credentials without reopening the coursework database. |
 | Session recovery | `AuthContext.tsx` uses the tab key and the sealed IndexedDB record to [restore a valid session](09-security.md#offline-login) on reload. |
+| Course access | `GET /auth/me/course-access` returns a [complete account snapshot](06-sync-engine.md#refreshing-course-access). Only a verified snapshot in enforced mode can remove withdrawn material from the student cache. |
 | Read data | `lib/rehydrate.ts` pages through courses, full modules and visible submissions while protecting local edits. |
+| Course register | `lib/roster.ts` reads `GET /courses/{course_id}/roster` for an owned course and encrypts the complete register separately from submissions. |
 | Write data | `lib/offline.ts` commits the snapshot and log together. `lib/sync.ts` sends due work and verifies receipts. |
 | Grades to students | The provider polls `GET /assignments/my-submissions/metadata` every 30 seconds while online and enabled. It requests changed submissions through `GET /assignments/my-submissions/batch`. |
 | Campus to cloud | The campus API stores a delivery record with each accepted submission, grade or admin decision. The relay waits for earlier revisions, then sends eligible work to `POST /sync/campus`. [Delivery checks](05-data-model.md#campus-decisions-and-failed-delivery) determine which rows can be acknowledged. |

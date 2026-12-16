@@ -14,6 +14,7 @@ Start with the [documentation index](docs/README.md). AI agents should also read
 - Guests see the bilingual [landing page](docs/03-frontend.md#public-landing-page) at `/`. Use `/#sign-in` to go directly to the login form.
 - Sign in online first and open the lessons you will need. A valid session can resume when you reload the same tab. A fresh tab without the session key requires your password. When you reconnect, keep the app open and unlocked. If the header shows **Sign in to sync**, enter the same account’s password without leaving your work. See [getting back online with saved work](docs/sign-in-and-sync.md).
 - Students start in Courses and educators in Curriculum. A receipt confirms acceptance by the receiving server. A campus server forwards work to the cloud separately. See [assignments and grading](docs/03-frontend.md#assignments-and-grading).
+- Cohort management is **off by default**. In `prepare`, an administrator can [assign several courses to a cohort](docs/cohorts.md#assigning-several-courses-to-one-cohort) and educators can check their registers while the catalog stays open. Only `enforce` restricts access. Keep enforcement disabled until the [pilot checks](docs/cohort-pilot.md) pass.
 - Administrators use [the online console](docs/03-frontend.md#admin-console) at `/admin`. Conflict resolution and backup monitoring use the API.
 
 ## Contributor guides
@@ -27,6 +28,7 @@ Start with the [documentation index](docs/README.md). AI agents should also read
 | Data model (PostgreSQL + IndexedDB, ER diagram) | [docs/05-data-model.md](docs/05-data-model.md) |
 | Sync engine and conflict resolution | [docs/06-sync-engine.md](docs/06-sync-engine.md) |
 | API reference | [docs/07-api-reference.md](docs/07-api-reference.md) |
+| Student placement and course registers | [Cohort guide](docs/cohorts.md), [pilot runbook](docs/cohort-pilot.md) and [local rehearsal](docs/cohort-rehearsal.md) |
 | Deployment, campus mode, backups | [docs/08-deployment.md](docs/08-deployment.md) |
 | Security model and known weaknesses | [docs/09-security.md](docs/09-security.md) |
 | Testing | [docs/10-testing.md](docs/10-testing.md) |
@@ -119,6 +121,7 @@ Copy `.env.example` to `.env`. The main variables:
 | `ENVIRONMENT` | `development` | `production` forces Secure cookies |
 | `ALLOWED_HOSTS` | `http://localhost:3000,http://127.0.0.1:3000` | CORS origins (never `*` in production) |
 | `JWT_SECRET_KEY` | placeholder | **Must** be set to a strong secret in production |
+| `COHORT_MODE` | `off` | Server-wide [placement and access policy](docs/cohorts.md#rollout-contract). A paired campus deployment cannot use `enforce`. |
 | `CAMPUS_MODE` | `false` | Start the on-campus to cloud push loop |
 | `CLOUD_SYNC_ENDPOINT` / `CAMPUS_SERVICE_ACCOUNT_TOKEN` | local relay URL / empty | Configure the cloud `/sync/campus` URL and paired backend secret before using campus push |
 | `AUTO_SEED` | `false` | Run the admin seeder on every container start |
@@ -133,12 +136,13 @@ Routes have **no `/api/v1` prefix**.
 
 | Prefix | Purpose |
 | :--- | :--- |
-| `/auth/*` | Login returns tokens and the verified profile in one response. Registration, refresh, logout and profile reads remain available. The deprecated role switch returns 403. |
-| `/courses/*` | course CRUD |
+| `/auth/*` | Student registration, login, first-password challenges, refresh, logout, profile and course access snapshots |
+| `/courses/*` | Course management and the read-only register for each course owner and administrators |
 | `/courses/{id}/modules/*` | module CRUD and media upload |
+| `/uploads/modules/*` | Public files in `off` and `prepare`. Course access checks apply in `enforce`. |
 | `/courses/{id}/assignments/*`, `/assignments/*` | Assignment CRUD, grading, metadata polls, changed submissions and an optional SSE stream |
 | `/sync` | Offline batch processing and a separately authenticated `/sync/campus` relay |
-| `/admin/*` | users, CSV import, audit trail, conflicts, health |
+| `/admin/*` | Users, CSV import, cohort mode, placement review and confirmation, audit trail, conflicts and health |
 | `/health`, `/healthz` | liveness, readiness |
 
 Endpoint-level reference: [docs/07-api-reference.md](docs/07-api-reference.md).
@@ -162,7 +166,7 @@ docker compose -f docker-compose.prod.yml up -d --build
 
 Production uses the Next.js standalone image, four Uvicorn workers, a private database port and named volumes. The backup sidecar runs `pg_dump` daily at 02:00 UTC. Follow the [staged restore procedure](docs/disaster-recovery.md#before-restoring-a-compose-backup) using the checkout that matches the backup.
 
-For [campus deployments](docs/08-deployment.md#campus-lan-server), configure exact HTTPS origins and pair the two servers. Upgrade the cloud receiver first, then the campus relay, then clients. Sync v4 and Dexie 10 preserve older queued work.
+For [campus deployments](docs/08-deployment.md#campus-lan-server), configure exact HTTPS origins and pair the two servers. Upgrade the cloud receiver first, then the campus relay, then clients. Sync v4 and Dexie 11 preserve older queued work. The one-way relay does not distribute cohort placements or withdrawals.
 
 ## SRS traceability summary
 
@@ -173,7 +177,7 @@ For [campus deployments](docs/08-deployment.md#campus-lan-server), configure exa
 | FR 3 Automated sync and conflict resolution | Account-specific encrypted queues, verified receipts and version-based conflicts |
 | FR 4 Media transcoding | Prototype (backend only, FFmpeg not packaged) |
 | FR 5 Asynchronous curriculum and grading | Grade and feedback updates use polling |
-| FR 6 Admin user and access management | Online account actions and audit summaries. Conflict resolution is API-only. |
+| FR 6 Admin user and access management | Online account actions, optional cohort placement and audit summaries. Conflict resolution is API-only. |
 | FR 7 Backups, health and campus mode | Backups and one-way campus push with explicit pairing |
 | NFR 1 to 7 | Pilot measurements and security fixes remain open. See the [test inventory](docs/10-testing.md) and [known gaps](docs/12-roadmap-and-known-gaps.md). |
 

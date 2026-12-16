@@ -31,6 +31,7 @@ The generated schema at `GET /openapi.json` includes `CourseReadWithModules.modu
 | POST | `/auth/refresh` | public | optional `{refresh_token}`; else `refresh_token` cookie | New token pair; old refresh token revoked. 401 if missing/expired/revoked |
 | POST | `/auth/logout` | public | optional `{refresh_token}` | Revokes the refresh token, clears cookies |
 | GET | `/auth/me` | any | | `UserRead {id, full_name, email, role, status, must_change_password, preferred_language, requires_guardian_consent, guardian_email, created_at, updated_at}` |
+| GET | `/auth/me/course-access` | student or educator | | Complete [course access snapshot](#course-access) for the current account |
 | POST | `/auth/switch-role` | authenticated | `{role}` | Deprecated. Rejects role changes with 403. |
 
 ### Login response compatibility
@@ -67,7 +68,9 @@ New administrator-issued students and educators in preparation or enforcement mo
 
 ## Course access
 
-`GET /auth/me/course-access` requires a student or educator. The complete snapshot carries `actor_id`, `mode`, `complete`, a content digest `revision` and `courses`. In enforced mode each course entry contains its ID, educator name and applicable cohort IDs and names. The other modes return an empty manifest and keep the open catalog. The revision is the SHA-256 hex digest of compact UTF-8 JSON for `[actor_id, mode, courses]`, with each course ordered as `id, educator_name, cohorts` and each source as `id, name`. A network failure must never be interpreted as an empty authorized list.
+`GET /auth/me/course-access` returns `actor_id`, `mode`, `complete: true`, a content digest `revision` and `courses`. In `off` and `prepare`, `courses: []` means the catalog stays open. In `enforce`, students receive their granted courses with all qualifying cohorts. Educators receive their own courses with `cohorts: []`. Only a verified empty course list in `enforce` means the account has no available courses. Keep the last verified snapshot if a request fails.
+
+`backend/app/routers/access.py` computes the SHA-256 hex digest of compact UTF-8 JSON for `[actor_id, mode, courses]`, with each course ordered as `id, educator_name, cohorts` and each source as `id, name`. Preserve the returned order and Unicode characters when verifying.
 
 For the course, module and assignment tables below, **any** means any active signed-in user in open catalog mode. With `COHORT_MODE=enforce`, students need an active grant, educators have their own courses and administrators retain administrative reads. This applies to direct detail links as well as paginated reads. In `prepare` and `enforce`, unlink the course from every cohort before deletion. The existing paths under `/uploads/modules/{module_id}/` require authenticated course access in enforced mode. Private external links must be protected by their provider.
 
@@ -98,7 +101,7 @@ For the course, module and assignment tables below, **any** means any active sig
 
 `ModuleCreate`: `title`, `title_ar?`, `content_type` (`text|reading|audio|video|quiz|assignment|pdf`), `content=""`, `order_index ≥ 0`, `duration_minutes=15`, `points=100`, `due_date?`, `media_url?`, `video_offline_text?`, `quiz_schema? {questions[{id, type, prompt, prompt_ar?, options?[{id, text, text_ar?, is_correct}], correct_answer?, points, explanation?}], passing_score_percentage=70, time_limit_minutes?, allow_retries=true, is_graded_assignment=false}`, `assignment_schema? {instructions, instructions_ar?, submission_method? (online_text|file_upload|graded_quiz), allowed_file_types?, max_file_size_mb=10, rubric_criteria?}`.
 
-`ModuleRead` adds `id`, `course_id`, `media_variants {original, audio, summary}`, timestamps.
+`ModuleRead` adds `id`, `course_id`, `assessment_generation`, `media_variants {original, audio, summary}` and timestamps.
 
 The curriculum service in `backend/app/services/curriculum_service.py` shares module and assignment writes between REST and offline sync. Both accept snake case and camel case in quiz and assignment schemas. Assignment modules and graded quizzes have an assignment with the same ID. Updating either side keeps the title, instructions and due date aligned. When both content and assignment instructions are supplied, the instructions take precedence. Converting to ungraded content removes an unused mirror. Existing submissions block removal or conversion with HTTP 409 or a rejected sync item. REST-only assignments can remain standalone.
 
@@ -159,7 +162,7 @@ Each new mutation must match its entity. An unrelated action returns `unsupporte
 | `submission` | `CREATE_SUBMISSION`, `GRADE_ASSIGNMENT`, `CREATE`, `UPDATE`, `DELETE`. Only v1/v2 also accept a grade through `UPDATE`. |
 | `module_progress` | `COMPLETE_MODULE` |
 | `quiz_attempt` | `SUBMIT_ASSIGNMENT` |
-| `cohort_enrollment` | `UPDATE_ROSTER` |
+| `cohort_enrollment` | `UPDATE_ROSTER` records a legacy course-owner event only. Use [cohort administration](#cohort-administration) to change placement. |
 
 Use version 0 for new answers. A module with a nonzero `assessment_generation` requires the same value in a v4 answer. The original target uses generation zero and still accepts v3. On an existing submission, legacy v1 creates and version-1 browser v2 creates with an attachment list (including an empty list) require review. A v2 create missing its version also requires review. The older bare v2 API shape with an explicit version and no attachment list retains edit semantics. Never use that shape to submit an independent draft.
 
@@ -177,7 +180,7 @@ All require role `admin` unless noted.
 | GET | `/admin/dashboard-stats` | | `{cohort_mode, total_students, total_educators, active_accounts, suspended_accounts, placed_students, unplaced_students, suspended_students, unresolved_conflicts, pending_sync_items, recent_audit_events[]}` |
 | POST | `/admin/users` | `{full_name, email, role=student, preferred_language, mode: generate\|custom, custom_password?}` | 201 `{user, temporary_password, message}`. Sets `must_change_password` and records `account_created`. |
 | POST | `/admin/users/bulk-import` | Multipart `file` (CSV with `full_name`, `email`, optional `role`, `preferred_language`/`language`) and optional `recovery_key` | `{import_id, total_rows, success_count, skipped_count, created_users[{..., temporary_password, credential_invalidated}], errors[{row_number, email, reason}], message}`. Audit event `bulk_accounts_created`. |
-| GET | `/admin/users` | `skip`, `limit`, `role?`, `status?`, `search?` | `AdminUserRead[]` with `course_count`, `submission_count`, `pending_sync_count` |
+| GET | `/admin/users` | `skip`, `limit`, `role?`, `status?`, `search?` | `AdminUserRead[]` with `cohort_mode`, `course_count`, `submission_count`, `pending_sync_count` |
 | GET | `/admin/users/{user_id}` | | `AdminUserDetail` (+ `courses`, `recent_submissions`, `active_session_count`) |
 | POST | `/admin/users/{user_id}/reset-password` | `{mode: generate\|custom, custom_password?}` | `{success, temporary_password?, message}`. Custom mode requires a password. Revokes sessions and records `password_reset`. |
 | POST | `/admin/users/{user_id}/suspend` | | `{success, had_unsynced_work, message}`; revokes sessions; audit `account_suspended` |
@@ -200,7 +203,7 @@ The client prompts for elevated admin re-authentication. The server checks the a
 
 ## Cohort administration
 
-All routes below require `require_admin`. `GET /admin/cohort-mode` reports the server mode. In `off` the remaining routes return 404. In `prepare`, administrators can review and store placements while students retain catalog access. The UI is in `frontend/src/components/admin/CohortManagement.tsx`. List endpoints take `skip` and `limit` (1–100).
+The routes in `backend/app/routers/cohorts.py` require an administrator. `GET /admin/cohort-mode` returns `{"mode":"off"}` by default. In `off` the remaining cohort administration routes return 404. In `prepare`, administrators can review and store placements while students retain catalog access. The UI is in `frontend/src/components/admin/CohortManagement.tsx`. List endpoints take `skip=0` and `limit=100` (1–100).
 
 | Method and path | Purpose |
 | --- | --- |
@@ -208,11 +211,32 @@ All routes below require `require_admin`. `GET /admin/cohort-mode` reports the s
 | GET and PATCH `/admin/cohorts/{id}` | Read details or replace those four fields with the reviewed revision. |
 | GET `/admin/cohorts/{id}/members` and `/admin/cohorts/{id}/courses` | All membership statuses and enabled course links. |
 | GET `/admin/cohort-courses` | Available courses with educator name. Optional `search`. |
-| POST `/admin/cohorts/{id}/members/preview-import` | Match a UTF-8 CSV file with an email column. Review unmatched, ambiguous, duplicate, suspended, wrong-role and existing rows. No credentials are changed. |
-| POST `/admin/cohort-changes/preview` | Submit `CohortChange` from `backend/app/schemas/cohorts.py`. Returns effective counts, student details and a review token. |
-| POST `/admin/cohort-changes/apply` | Send the same change plus `operation_id` (UUID) and `review_token`. Retry an uncertain outcome with the same body. Reload and preview again after a 409. |
+| POST `/admin/cohorts/{id}/members/preview-import` | Send multipart `file` with a UTF-8 CSV, unique headers including `email`, at most 2 MiB and 5,000 data rows. Returns `matched` students and `errors` with a reason and row number starting at 1 for the first data row. No account or membership changes. |
+| POST `/admin/cohort-changes/preview` | Submit a `CohortChange` from `backend/app/schemas/cohorts.py`. Returns `gained`, `lost`, `retained`, `unplaced`, per-student impact in `students` and a `review_token`. |
+| POST `/admin/cohort-changes/apply` | Submit `{change, operation_id, review_token}`. Returns the four counts, source `cohort_id` and its updated `revision`. |
 
-Change fields include `cohort_id`, `revision`, optional `member_ids` and `member_status`, `enable_courses`, `disable_courses` and `status`. A transfer uses `member_ids` and `transfer_to` with two active groups. Active students and courses must be present at activation. Administrators can restore an archive to draft for review.
+CSV matching returns `missing`, `ambiguous`, `duplicate`, `suspended`, `role` or `existing` for skipped rows. Review the matches before passing their IDs as `member_ids` to the change preview. Use [bulk account import](#admin-routersadminpy) separately for new accounts.
+
+### Assign multiple courses to one cohort
+
+Fetch the current cohort revision and select course UUIDs from `GET /admin/cohort-courses`. Send the following shape directly to `POST /admin/cohort-changes/preview`, replacing the sample values.
+
+```json
+{
+  "cohort_id": "4e7a1970-c355-439d-a077-15ebe3078d14",
+  "revision": 3,
+  "enable_courses": [
+    "2c58cfb2-23f8-47ae-a579-15fd58199551",
+    "6cc0dbdd-b540-4483-8960-4a21c3570022"
+  ]
+}
+```
+
+Review the affected students. `gained`, `lost` and `retained` count distinct student and course pairs across all cohorts. `unplaced` counts affected active students left with no course. A draft grants no access until activated.
+
+For `POST /admin/cohort-changes/apply`, put the exact preview request under `change`, copy the returned `review_token` and generate a fresh UUID for `operation_id`. If the response is lost, retry the identical body as the same administrator to recover the result. HTTP 409 indicates a stale review or a conflicting operation ID. Reload the cohort, preview again and use a new operation ID for a new decision.
+
+Each course list (`enable_courses` or `disable_courses`) accepts up to 500 distinct UUIDs. A course cannot appear in both lists. Submit up to 5,000 distinct student UUIDs in `member_ids` with `member_status` set to `active` (default), `suspended`, `completed` or `withdrawn`. A transfer uses `member_ids` and `transfer_to` between two active groups in a separate change. Setting `status` to `active` requires active students and available courses. Only an archived group may return to `draft`.
 
 ## Course roster
 
@@ -220,4 +244,4 @@ Change fields include `cohort_id`, `revision`, optional `member_ids` and `member
 
 The response includes `course_id`, `revision`, filtered `total`, active linked `cohorts` with IDs, names, codes and terms, and a page of `students` with `student_id`, `full_name`, `email` and `cohort_ids`. The revision tracks displayed fields and grant paths. Restart pagination if it changes. A disabled register returns 404 with `code=ROSTER_DISABLED`. A deleted course returns a plain 404. See `backend/app/crud/enrollment.py` and `backend/app/schemas/courses.py`.
 
-In preparation and enforcement modes, the admin directory and user detail return the student's distinct assigned `course_count` and up to five course previews with source cohorts. In preparation mode this previews placement while the catalog is open. In off mode the existing catalog count is retained. The dashboard separates placed and unplaced active learners from suspended learners. Hide placement figures when the mode is off.
+In preparation and enforcement modes, the admin directory and user detail return the student's distinct assigned `course_count`. User detail also returns up to five course previews with source cohorts. Preparation mode previews placement while the catalog is open. The dashboard separates placed and unplaced active learners from suspended learners. In `off`, students retain the catalog count and the dashboard returns zero for both placement figures. Hide those figures in that mode.

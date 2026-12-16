@@ -18,6 +18,8 @@ flowchart TD
     Send -->|Matching receipt| Done["Submitted to the receiving server"]
     Send -->|Connection interrupted| Retry["Keep the same submission and retry"]
     Retry --> Online
+    Send -->|Course access ended| Held["Keep the saved answer on this device"]
+    Held -->|Access restored, work reviewed and added to queue| Queue
     Send -->|Edit rejected| Review["Review the failed change"]
 ```
 
@@ -30,11 +32,26 @@ flowchart TD
 | The app is offline | Keep working on previously opened material. Leave the device data intact. |
 | The screen is locked | Unlock with your account password or configured PIN. A PIN unlocks this device only. If the app needs server credentials, use the password. |
 | **Sign in to sync** | Check the displayed email. Enter the account password, or choose **Keep working offline** and return later. The same option is available from **Sync Now** for queued work. |
+| **Connect to confirm your courses** | Sign in online and choose **Refresh courses**. After an upgrade, the app needs to confirm your course list once, even if you already saved lessons. |
+| **No courses assigned yet** | Ask your administrator to check your cohort and its courses, then choose **Refresh courses**. |
 | A connection error | Give the server time to respond. Queued uploads retry automatically with a usable session. If a password prompt timed out, retry it when the server is reachable. |
 | The password is rejected or the account differs | Check the account with your institution. Leave the original browser data in place, especially after a password reset. |
 | **Your password changed** | The server accepted the new password, but the work on this device is protected by the previous one. Keep the browser data and ask your institution for help. |
-| A submission needs review | Open the assignment and compare the saved work with the server copy. See [assignments and grading](03-frontend.md#assignments-and-grading). |
+| Course access ended | [Review the saved upload](#if-course-access-ended-before-delivery) after an administrator restores access. |
+| An edit conflicts with another version | Open the assignment and compare the saved work with the server copy. See [assignments and grading](03-frontend.md#assignments-and-grading). |
 
-Before going offline for the first time, sign in online and open the lessons you need. A new tab may ask for your password even if the original tab could reload without it. **Keep site data and the app installed while work is pending.** A server backup cannot recover a draft that never reached the server.
+## If course access ended before delivery
+
+1. Open **My work** and choose **Needs review** to find the saved answer and its files. Ask your administrator to check your course access.
+2. Once access is restored, sign in online and choose **Refresh courses**. Open **Sync Queue** and select **Review saved work** on the failed item.
+3. Check the answer and attachment names. If they are correct, choose **Add to sync queue**. The app checks access and the assignment again. Wait for **Submitted** to confirm delivery.
+
+If the task has changed, a newer draft exists or the answer is already graded, keep the saved copy and check with your educator. **Sync Now** alone cannot resend an item refused because access ended.
+
+## Before going offline
+
+Sign in online first. If prompted to **Create your password**, choose and confirm a personal password, then select **Save password and sign in**. Wait for the course list to refresh and open the lessons you need. Hosted recordings need a connection. A new tab may ask for your password even if the original tab could reload without it.
+
+**Keep site data and the app installed while work is pending.** A server backup cannot recover a draft that never reached the server.
 
 For technical details, see [how login works](09-security.md#online-login-and-token-rotation), [how sync resumes](06-sync-engine.md#reconnecting-with-queued-work) and [how to check a slow connection](08-deployment.md#diagnosing-a-slow-sign-in).

@@ -1,18 +1,18 @@
 # 10. Testing
 
-## Test results as of 15 December 2026
+## Test results as of 16 December 2026
 
-The [main regression run](https://github.com/nwafawad/Asala_Hub/actions/runs/49427135872) covered application revision `4410c9b`. The [backend review record](backend-hardening.md#verification-at-merge) lists the separate diagnostic runs, including all 24 re-audit cases and the archived conflict protocol exception.
+The [single-server rehearsal](cohort-rehearsal.md) used synthetic accounts and a disposable database. The results below cover the seven cohort changes. For the earlier hardening release at `4410c9b`, see the [archived verification record](backend-hardening.md#verification-at-merge).
 
 | Suite | Command | Result |
 | :--- | :--- | :--- |
-| Backend | `python -m pytest -q -rs` from `backend/` with the full environment below | 179 passed including migrated PostgreSQL cases and one isolated restore rehearsal. |
-| Frontend | `npm test` from `frontend/` | 77 passed using Vitest and fake IndexedDB. |
+| Backend | `python -m pytest -q -rs` from `backend/` with the full environment below | 249 passed, including migrated PostgreSQL tests and a separate restore rehearsal. |
+| Frontend | `npm test` from `frontend/` | 179 passed in 24 files. |
 | TypeScript | `npx tsc --noEmit --incremental false` | Passed. |
-| Lint | `npm run lint` | Passed. Next.js warns that `next lint` is deprecated. |
-| Production build | `npm run build` | Passed in an isolated copy. |
+| Lint | `npm run lint` | Passed with a known TypeScript coverage gap (P-17). |
+| Production build | `npm run build` | Passed. |
 
-Local verification after the reconnect and login changes covered all 87 frontend tests and all 179 backend cases across the standard suite and isolated PostgreSQL 16 runs. TypeScript, lint and the production build passed. The login tests check request count and profile identity. Hosted latency still needs measurement after deployment.
+The [cohort regression suites](#cohort-regression-suites) exercise all three modes using isolated fixtures. Keep the test environment in `off` for the rest of the suite. A successful rehearsal does not verify the institution's roster, hosted latency or physical devices.
 
 [Regression CI](../.github/workflows/regression.yml) runs on pull requests and pushes to main. The backend job supplies PostgreSQL 16 and its local restore tools. The frontend job runs a clean install, Vitest, TypeScript, lint and a production build. See [reconnect and load tests](sync-resilience.md) for the optional 500-request run.
 
@@ -32,6 +32,7 @@ For the full backend run, stay in `backend/`. Use a disposable PostgreSQL 16 dat
 export ASALA_TEST_POSTGRES_URL=postgresql://localhost/asala_test
 export DATABASE_URL="$ASALA_TEST_POSTGRES_URL"
 export CAMPUS_MODE=false
+export COHORT_MODE=off
 export PYTHONPATH=.:tests
 python -m pytest -q -rs
 ```
@@ -91,18 +92,29 @@ To check lint coverage, run `./node_modules/.bin/eslint --print-config src/compo
 | `test_sync_resilience.py` | 3 | Account checks, pool release, metadata bursts and lost responses |
 | `test_answer_lineage.py` | 16 | Reviewed deletes, grade status, replacement and rapid corrections |
 | `test_account_hardening.py` | 6 | Import replay after password changes, seeding collisions and poll authorization |
-| **Backend total** | **179** | |
+| `test_cohort_inventory.py`, `test_cohort_rollout.py` | 3 | Aggregate inventory, default mode and configuration validation |
+| `test_cohort_migration.py`, `test_enrollment.py` | 12 | Existing records, constraints, overlapping and inactive grants |
+| `test_cohort_changes.py`, `test_cohort_api.py` | 10 | Admin permissions, CSV matching, transfer, stale review and concurrent retries |
+| `test_first_password.py`, `test_cohort_access.py`, `test_cohort_media.py` | 13 | New credentials, direct reads, history, media and stream expiry |
+| `test_cohort_sync.py` | 4 | Withdrawal ordering, accepted receipts, older payloads and query budgets |
+| `test_course_roster.py`, `test_course_roster_postgres.py` | 6 | Course ownership, filtering, pagination and distinct counts |
+| `test_cohort_pilot.py`, `test_cohort_readiness.py`, `test_cohort_readiness_postgres.py` | 22 | Bulk placement, retained grades, approval comparisons and a consistent read during withdrawal |
+| **Backend total** | **249** | |
 
 ## Client regressions
 
 - `frontend/tests/landing.test.tsx` covers guest navigation, motion preferences, playback, loading and asset budgets (16 tests).
-- `frontend/tests/sync.test.tsx` contains 23 tests that mount real React providers and the assignment workspace with a mock transport. They verify encrypted drafts, rollback after a failed insert, account switching, incorrect offline passwords, recovery with saved, expired or missing sessions, changed passwords and revocation of unused server sessions, automatic delivery, manual retries below newer successes, a 151-item queue, health failures, receipt validation, file hashes, conflicts, v8 upgrades, receipt preservation and refresh protection.
-- `frontend/tests/session.test.ts` has 10 tests covering reconnect refresh outcomes, role routing, logout, the worker cache policy and late refresh during account switching.
-- `frontend/tests/reload.test.tsx` covers same-tab recovery with rotated tokens, lock preservation, missing tab keys compatibility with previously encrypted work, single-request profile verification, adoption of a session rotated by another tab and suspension detection (6 tests).
+- `frontend/tests/sync.test.tsx` contains 28 tests that mount real React providers and the assignment workspace with a mock transport. They verify encrypted drafts, rollback after a failed insert, account switching, incorrect offline passwords, recovery with saved, expired or missing sessions, changed passwords and revocation of unused server sessions, automatic delivery, manual retries below newer successes, a 151-item queue, health failures, receipt validation, file hashes, conflicts, v8 upgrades, receipt preservation and refresh protection.
+- `frontend/tests/session.test.ts` has 11 tests covering reconnect refresh outcomes, role routing, logout, the worker cache policy and late refresh during account switching.
+- `frontend/tests/reload.test.tsx` covers same-tab recovery with rotated tokens, lock preservation, missing tab keys, compatibility with previously encrypted work, single-request profile verification, adoption of a session rotated by another tab, suspension detection, first-password challenges in both languages and encrypted work after a reset (9 tests).
 - `frontend/tests/assignment-studio.test.tsx` checks that edits retain assignment identity, order and assessment settings (2 tests).
 - `frontend/tests/submissionPolling.test.ts` covers metadata and batch polling, late commits, stale grades, retries, merge receipts, encrypted history, grade display and account isolation (21 tests).
 - `frontend/tests/answerLineage.test.ts` checks receipt identity, grade status and the transaction behind a correction (6 tests).
 - `frontend/tests/course-builder.test.tsx`, `import-recovery.test.tsx` and `syncReconnect.test.tsx` exercise local save failure, recovery key reuse and reconnect after a lost reply.
+- `frontend/tests/admin-placement.test.tsx`, `placement-picker.test.tsx`, `placementReview.test.tsx` and `adminReport.test.tsx` cover placement, multi-page selection, previews and administrator counts.
+- `frontend/tests/courseAccess.test.ts`, `accessHydration.test.ts`, `studentCourses.test.tsx`, `myWork.test.tsx` and `enrollmentRecovery.test.tsx` cover verified access, stale downloads, withdrawal and recovery.
+- `frontend/tests/hostedMedia.test.ts` and `lessonLabels.test.tsx` check protected recordings, playback and bilingual lesson controls.
+- `frontend/tests/courseRoster.test.tsx`, `assessmentReports.test.tsx` and `course-builder-ownership.test.tsx` cover register refresh, grade totals and editing permissions.
 
 ## Frontend smoke checks
 
@@ -177,7 +189,7 @@ The constrained cold load is still slow. Deferring the Arabic font on English pa
 
 ## Pilot smoke test
 
-Use synthetic accounts on a disposable deployment. For a paired rehearsal, provision matching student, educator and reviewer IDs at both sites. Keep a record of the transaction IDs and revisions.
+Use synthetic accounts on a disposable deployment. Keep `COHORT_MODE=off` for this paired smoke test. Provision matching student, educator and reviewer IDs at both sites. Keep a record of the transaction IDs and revisions.
 
 1. Author an assignment offline. Correct a rejected first save and reconnect. Verify one matching assignment and module appear on the other device. Retire a separate unused assessment and reuse the module for a new graded quiz. An old queued essay must return `stale_assessment`.
 2. Queue student A's answer with an attachment. Switch to B before upload. Confirm B cannot see or send A's work. Submit a different answer as B. Return to A, lose one successful reply and let the client retry. Verify one submission per student, matching file hashes and one receipt per accepted mutation.
@@ -204,11 +216,11 @@ PYTHONPATH=. pytest tests/test_sync.py::test_sync_three_way_merge_overlapping_co
 
 ## Cohort regression suites
 
-Run `python -m pytest -q tests/test_cohort*.py tests/test_enrollment.py tests/test_first_password.py` from `backend/` with the environment described above. Include migrated PostgreSQL for concurrent confirmations and submission vs. withdrawal ordering. The suites cover the aggregate inventory, role guards, first-password challenges, CSV matching, dormant and overlapping grants, deleted content, direct resources, media, personal history, activity query counts and lost receipts. The frontend placement and admin tests exercise the gated console, CSV review and credential-free handoff. `frontend/tests/reload.test.tsx` covers English and Arabic first sign-in and preservation of encrypted work after an account reset.
+Run `python -m pytest -q tests/test_cohort*.py tests/test_enrollment.py tests/test_first_password.py tests/test_course_roster*.py` from `backend/` with the environment described above. Include migrated PostgreSQL for concurrent confirmations and submission vs. withdrawal ordering. The suites cover the aggregate inventory, role guards, first-password challenges, CSV matching, dormant and overlapping grants, deleted content, direct resources, media, personal history, activity query counts and lost receipts. The frontend placement and admin tests exercise the gated console, CSV review and credential-free handoff. `frontend/tests/reload.test.tsx` covers English and Arabic first sign-in and preservation of encrypted work after an account reset.
 
 ### Learner access and recovery
 
-Run from `frontend/` with `npm test -- --run tests/courseAccess.test.ts tests/accessHydration.test.ts tests/myWork.test.tsx tests/enrollmentRecovery.test.tsx tests/session.test.ts`. These tests use fake IndexedDB. They cover a populated v10 upgrade, independent device stores, blocked writes, stale responses, switching accounts, interrupted downloads, protected notes, retained files, a zero grade and reviewed recovery. The browser tests in the [pilot procedure](cohorts.md) supplement these simulations.
+Run from `frontend/` with `npm test -- --run tests/courseAccess.test.ts tests/accessHydration.test.ts tests/myWork.test.tsx tests/enrollmentRecovery.test.tsx tests/session.test.ts`. These tests use fake IndexedDB. They cover a populated v10 upgrade, independent device stores, blocked writes, stale responses, switching accounts, interrupted downloads, protected notes, retained files, a zero grade and reviewed recovery. The browser tests in the [pilot procedure](cohort-pilot.md) supplement these simulations.
 
 For a manual check, open a lesson on one device and disconnect a second one. Withdraw the final grant, refresh the first device and reconnect the second. Check My work on both. A blocked file should remain on the originating device. Restore access and check the original assignment before retry. Repeat with a changed assessment or confirmed grade and verify the old upload stays blocked.
 
@@ -217,3 +229,9 @@ For a manual check, open a lesson on one device and disconnect a second one. Wit
 Run `tests/test_course_roster.py` and `tests/test_course_roster_postgres.py` in the backend suite. The migrated database case splits 101 students with the same name and two grants each across two pages. It checks the dashboard, directory and course list against the same learners. SQLite also checks role guards, cross-course isolation and the query count for each page. A roster revision scans the matching grant identifiers for every page, so test larger classes before extending the pilot.
 
 In `frontend/`, run `npm test`. The register tests cover encrypted caching, interrupted pagination and filter state. The reporting tests include a zero grade, a queued local grade, an ungraded submission and students with no submissions. Verify that all current counts exclude historical submissions from a former member.
+
+### Single-server pilot rehearsal
+
+From `backend/` use the disposable PostgreSQL environment above and run `PYTHONPATH=.:tests python -m pytest -q -rs tests/test_cohort_pilot.py tests/test_cohort_readiness*.py`. Check the skip summary. The full rehearsal needs both SQLite and PostgreSQL. The approval tests exercise a placement change while the report is running, invalid identities, malformed CSV and output privacy.
+
+From `frontend/` run `npm test` including `tests/lessonLabels.test.tsx`, `tests/placementReview.test.tsx` and `tests/session.test.ts`. Check the [browser and restore observations](cohort-rehearsal.md) on representative devices before proceeding through the [pilot runbook](cohort-pilot.md).

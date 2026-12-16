@@ -3,6 +3,7 @@
 import React from 'react';
 import { type CachedCourse, type CachedModule, isAssignmentModule } from '@/lib/db';
 import { useI18n } from '@/context/I18nContext';
+import { fillText, formatDueDate, moduleTypeLabel } from '@/lib/dictionary';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
 import {
@@ -125,7 +126,7 @@ export const CourseDetail: React.FC<CourseDetailProps> = ({
             <Download className="w-4 h-4 text-primary" />
             <span>
               {course.isCachedOffline
-                ? `${course.sizeMb} MB Cached`
+                ? fillText(t.coursesPage.lesson.cachedSize, { size: course.sizeMb })
                 : t.coursesPage.downloadOffline}
             </span>
           </button>
@@ -164,7 +165,7 @@ export const CourseDetail: React.FC<CourseDetailProps> = ({
                     {t.coursesPage.academicProgress}
                   </span>
                   <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                    {completedCount} / {totalCount} Completed ({completedPercentage}%)
+                    {fillText(t.coursesPage.lesson.completedCount, { done: completedCount, total: totalCount, pct: completedPercentage })}
                   </span>
                 </div>
                 <div className="w-full h-2.5 rounded-full bg-muted overflow-hidden">
@@ -184,10 +185,10 @@ export const CourseDetail: React.FC<CourseDetailProps> = ({
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold font-heading text-foreground flex items-center gap-2">
             <Layers className="w-5 h-5 text-primary" />
-            {t.coursesPage.modules} Sequence ({sortedModules.length})
+            {fillText(t.coursesPage.lesson.sequence, { count: sortedModules.length })}
           </h2>
           <span className="text-xs text-muted-foreground">
-            Tap any row to view module content or workspace
+            {t.coursesPage.lesson.selectHint}
           </span>
         </div>
 
@@ -232,33 +233,33 @@ export const CourseDetail: React.FC<CourseDetailProps> = ({
                             : 'bg-muted text-muted-foreground'
                         }`}
                       >
-                        {isAssign ? 'Graded Assignment' : `Module #${mod.sequenceOrder || idx + 1}`}
+                        {isAssign ? t.coursesPage.lesson.gradedAssignment : fillText(t.coursesPage.lesson.moduleNumber, { n: mod.sequenceOrder || idx + 1 })}
                       </span>
 
                       {!isAssign && (
-                        <span className="text-xs text-muted-foreground capitalize">
-                          {(t.coursesPage?.moduleTypes as Record<string, string>)?.[mod.type] || mod.type}
+                        <span className="text-xs text-muted-foreground">
+                          {moduleTypeLabel(t, mod.type)}
                         </span>
                       )}
 
                       {isAssign && mod.dueDate && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 inline-flex items-center gap-1">
                           <Calendar className="w-3 h-3" />
-                          Due: {new Date(mod.dueDate).toLocaleDateString()}
+                          {fillText(t.coursesPage.lesson.due, { date: formatDueDate(mod.dueDate, language) })}
                         </span>
                       )}
 
                       {mod.points && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 inline-flex items-center gap-1">
                           <Award className="w-3 h-3" />
-                          {mod.points} pts
+                          {fillText(t.coursesPage.lesson.points, { n: mod.points })}
                         </span>
                       )}
 
                       {mod.isCompleted && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3" />
-                          Completed
+                          {t.coursesPage.lesson.completed}
                         </span>
                       )}
                     </div>
@@ -303,7 +304,7 @@ export const CourseDetail: React.FC<CourseDetailProps> = ({
                   ) : (
                     <>
                       <span className="text-xs font-mono text-muted-foreground">
-                        {mod.sizeMb} MB
+                        {fillText(t.coursesPage.lesson.sizeMb, { size: mod.sizeMb })}
                       </span>
 
                       <button

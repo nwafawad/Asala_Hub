@@ -14,18 +14,20 @@ Current phase: MVP built (Sprints 1 to 3); next is **pilot hardening**. The prio
 | :--- | :--- |
 | `backend/app/main.py` | FastAPI app, middleware, `/health`, `/healthz`, router registration |
 | `backend/app/core/` | settings, DB engine, JWT/bcrypt, RBAC dependencies, middleware, exceptions |
-| `backend/app/models/` | 12 SQLModel tables |
+| `backend/app/models/` | 17 SQLModel tables |
 | `backend/app/schemas/` | Pydantic DTOs (`sync.py` is the sync wire contract) |
 | `backend/app/crud/` | data access |
 | `backend/app/services/sync_service.py` | **sync engine**: idempotency, sequences, batch processing |
 | `backend/app/services/submission_service.py` | REST and sync grading, submission revisions, BR-4/BR-6 |
+| `backend/app/services/cohorts.py`, `backend/app/crud/enrollment.py` | Placement previews, atomic changes and course grants |
 | `backend/app/services/curriculum_service.py` | Module and assignment identity and lifecycle |
-| `backend/app/routers/` | `auth`, `courses`, `modules`, `assignments`, `sync`, `admin` (no `/api/v1` prefix) |
+| `backend/app/routers/` | `auth`, `access`, `courses`, `modules`, `assignments`, `sync`, `admin`, `cohorts` and mode-dependent `media` (no `/api/v1` prefix) |
 | `backend/alembic/versions/` | linear migrations |
 | `backend/tests/` | SQLite fixtures plus opt-in migrated PostgreSQL tests |
 | `frontend/src/context/SyncContext.tsx`, `frontend/src/lib/sync.ts`, `frontend/src/lib/offline.ts` | Client scheduling, receipts, encrypted storage and retry |
 | `frontend/src/context/AuthContext.tsx` | online/offline login, encrypted session, PIN re-auth |
-| `frontend/src/lib/db.ts` | Account-scoped Dexie schema (version 10) |
+| `frontend/src/lib/db.ts` | Account-scoped Dexie schema (version 11) |
+| `frontend/src/lib/courseAccess.ts`, `frontend/src/lib/enrollmentRecovery.ts` | Verified course access, retained notes and reviewed retries |
 | `frontend/src/lib/api.ts` | Axios client, auth + silent refresh |
 | `frontend/src/lib/dictionary.ts` | all UI strings, `en` and `ar` |
 | `frontend/public/sw.js` | hand-written service worker |
@@ -76,7 +78,7 @@ Running `npx tsc` rewrites `frontend/tsconfig.tsbuildinfo`, which is tracked; do
 - `GET /assignments/my-submissions` returns the current student’s work or submissions to the educator’s courses.
 - Assignment modules and graded quizzes share an ID with their `Assignment` row. Use `submissionId` from `frontend/src/lib/offline.ts` for new student work. Sync v4 carries assessment generations and merge corrections. Keep version 0 for new submissions and positive reviewed revisions for edits. Preserve queued v1, v2 and v3 transactions.
 - Keep unowned legacy v7 rows isolated. New writes go through the active account’s encrypted queue.
-- Student completion, quiz attempts and roster changes are log-only on the server.
+- Student completion, quiz attempts and legacy roster events are log-only. Admin placement uses the [cohort service](docs/cohorts.md). Keep enforcement off until the [pilot runbook](docs/cohort-pilot.md) checks pass.
 - Campus forwarding requires a paired service secret and a cloud `/sync/campus` endpoint.
 - SQLite fixtures use `create_all`. The PostgreSQL suites exercise migrations and PostgreSQL locking.
 - Use the account role for routing, including during offline login. Prefer `LoginResponse.user` and keep `GET /auth/me` as the fallback for older campus servers.

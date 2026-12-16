@@ -24,7 +24,9 @@ This folder is the single source of truth for **what Asala Hub is, how it is bui
 | :--- | :--- |
 | See what the backend reviews fixed and how it was verified | [Backend hardening and re-audit](backend-hardening.md) |
 | Upgrade existing installations or reconcile campus grades | [Upgrade order](08-deployment.md#upgrading-the-sync-engine) and [blocked deliveries](05-data-model.md#campus-decisions-and-failed-delivery) |
-| Prepare student placement and review access rules | [Cohort rollout](cohorts.md) |
+| Reconcile institution rosters and rehearse restricted rollback | [Cohort pilot runbook](cohort-pilot.md) and [local rehearsal](cohort-rehearsal.md) |
+| Assign a group of courses to a cohort | [Administrator walkthrough](cohorts.md#assigning-several-courses-to-one-cohort) and [access modes](cohorts.md#rollout-contract) |
+| Check student work after a withdrawal or transfer | [Access and recovery checks](10-testing.md#learner-access-and-recovery) and [register checks](10-testing.md#register-and-reporting-checks) |
 | Understand the product, users and scope | [01-product-overview.md](01-product-overview.md) |
 | See the whole system on one page | [02-architecture.md](02-architecture.md) |
 | Work on the Next.js PWA | [03-frontend.md](03-frontend.md) |

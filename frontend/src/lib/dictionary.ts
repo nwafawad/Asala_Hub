@@ -450,6 +450,75 @@ export const dictionary = {
         audio: 'Video Lecture (Audio)',
         syllabus: 'Course Syllabus',
         assignment: 'Assignment Workspace',
+        video: 'Video Lesson',
+        quiz: 'Quiz',
+        pdf: 'PDF Document',
+      },
+      lesson: {
+        genericType: 'Lesson',
+        sequence: 'Module sequence ({count})',
+        selectHint: 'Select a module to open its content or workspace',
+        moduleNumber: 'Module {n}',
+        gradedAssignment: 'Graded assignment',
+        due: 'Due: {date}',
+        points: '{n} pts',
+        completed: 'Completed',
+        completedCount: '{done} / {total} completed ({pct}%)',
+        cachedSize: '{size} MB saved offline',
+        sizeMb: '{size} MB',
+        minutes: '{n} min',
+        language: 'Lesson language',
+        fontSize: 'Adjust font size',
+        smallFont: 'Small font size',
+        normalFont: 'Normal font size',
+        largeFont: 'Large font size',
+        fullscreen: 'Fullscreen',
+        exitFullscreen: 'Exit fullscreen',
+        toggleFullscreen: 'Toggle fullscreen reader',
+        closeViewer: 'Close module viewer',
+        downloading: 'Downloading…',
+        fallbackContent: 'This lesson is saved on this device and can be studied offline.',
+        notesLabel: 'Personal study notes (saved on this device)',
+        notesPlaceholder: 'Type your notes, reminders or summaries for this module…',
+        markCompleted: 'Mark as completed',
+        moduleCompleted: 'Module completed',
+        previous: 'Previous',
+        next: 'Next',
+        previousTitle: 'Previous: {title}',
+        nextTitle: 'Next: {title}',
+        youtubeVideo: 'YouTube video',
+        transcriptTab: 'Offline transcript & summary',
+        videoMinutes: '{n} min video lesson',
+        videoOfflineHint: 'Offline: switch to the transcript if the video does not load',
+        noVideo: 'The educator has not added a video link.',
+        noVideoHint: 'Check the offline transcript tab for lesson summaries.',
+        youtubeLecture: 'YouTube video lecture',
+        readTranscript: 'Read video transcript',
+        transcriptTitle: 'Offline video transcript & key concepts',
+        availableOffline: 'Available offline',
+        noTranscript: 'No offline video transcript was provided for this lesson. You can take personal study notes below while watching.',
+        audioPlayer: 'Audio lecture player',
+        audioCached: 'Audio saved offline',
+        prefetchAudio: 'Save audio offline',
+        playbackSpeed: 'Playback speed {speed}x',
+        assignmentOverview: 'Assignment overview & instructions',
+        pointsTotal: '{n} points',
+        dueDate: 'Due date',
+        allowedFileTypes: 'Allowed file types',
+        openAssignment: 'Open assignment workspace & submit solution',
+        pdfResource: 'PDF document',
+        pdfDownloadable: '{size} MB downloadable document',
+        downloadPdf: 'Download PDF',
+        quizTitle: 'Interactive quiz',
+        questionCount: '({n} questions)',
+        passing: 'Passing: {pct}%',
+        question: 'Q{n}. {prompt}',
+        correct: 'Correct ✓',
+        submitQuiz: 'Submit quiz answers',
+        quizPassed: 'Quiz passed! 🎉',
+        quizNotPassed: 'Quiz not passed',
+        quizScore: 'Your score: {score}% (passing score: {passing}%)',
+        retryQuiz: 'Retry quiz',
       },
     },
     assignmentPage: {
@@ -1077,6 +1146,75 @@ export const dictionary = {
         audio: 'محاضرة مرئية (صوت)',
         syllabus: 'خطة المقرر',
         assignment: 'مساحة العمل والتكليف',
+        video: 'درس مرئي',
+        quiz: 'اختبار قصير',
+        pdf: 'مستند PDF',
+      },
+      lesson: {
+        genericType: 'درس',
+        sequence: 'تسلسل الوحدات ({count})',
+        selectHint: 'اختر وحدة لفتح محتواها أو مساحة العمل',
+        moduleNumber: 'الوحدة {n}',
+        gradedAssignment: 'تكليف مُقيَّم',
+        due: 'موعد التسليم: {date}',
+        points: '{n} درجة',
+        completed: 'مكتملة',
+        completedCount: '{done} / {total} مكتملة ({pct}%)',
+        cachedSize: '{size} ميغابايت محفوظة على الجهاز',
+        sizeMb: '{size} ميغابايت',
+        minutes: '{n} دقيقة',
+        language: 'لغة الدرس',
+        fontSize: 'تعديل حجم الخط',
+        smallFont: 'خط صغير',
+        normalFont: 'خط عادي',
+        largeFont: 'خط كبير',
+        fullscreen: 'ملء الشاشة',
+        exitFullscreen: 'الخروج من ملء الشاشة',
+        toggleFullscreen: 'تبديل وضع القراءة بملء الشاشة',
+        closeViewer: 'إغلاق عارض الوحدة',
+        downloading: 'جارٍ التحميل…',
+        fallbackContent: 'هذا الدرس محفوظ على هذا الجهاز ويمكن دراسته دون اتصال.',
+        notesLabel: 'ملاحظات الدراسة الشخصية (محفوظة على هذا الجهاز)',
+        notesPlaceholder: 'اكتب ملاحظاتك أو تذكيراتك أو ملخصاتك لهذه الوحدة…',
+        markCompleted: 'تحديد كمكتملة',
+        moduleCompleted: 'الوحدة مكتملة',
+        previous: 'السابق',
+        next: 'التالي',
+        previousTitle: 'السابق: {title}',
+        nextTitle: 'التالي: {title}',
+        youtubeVideo: 'فيديو يوتيوب',
+        transcriptTab: 'النص والملخص دون اتصال',
+        videoMinutes: 'درس مرئي مدته {n} دقيقة',
+        videoOfflineHint: 'أنت غير متصل: انتقل إلى النص المكتوب إذا لم يُحمَّل الفيديو',
+        noVideo: 'لم يُضف المعلم رابط فيديو.',
+        noVideoHint: 'راجع تبويب النص المكتوب للاطلاع على ملخصات الدرس.',
+        youtubeLecture: 'محاضرة فيديو على يوتيوب',
+        readTranscript: 'قراءة نص الفيديو',
+        transcriptTitle: 'نص الفيديو والمفاهيم الأساسية دون اتصال',
+        availableOffline: 'متاح دون اتصال',
+        noTranscript: 'لم يُرفق نص مكتوب لهذا الدرس. يمكنك كتابة ملاحظاتك الدراسية أدناه أثناء المشاهدة.',
+        audioPlayer: 'مشغل المحاضرة الصوتية',
+        audioCached: 'الصوت محفوظ على الجهاز',
+        prefetchAudio: 'حفظ الصوت للاستماع دون اتصال',
+        playbackSpeed: 'سرعة التشغيل {speed}x',
+        assignmentOverview: 'نظرة عامة على التكليف والتعليمات',
+        pointsTotal: '{n} درجة',
+        dueDate: 'تاريخ التسليم',
+        allowedFileTypes: 'أنواع الملفات المسموح بها',
+        openAssignment: 'فتح مساحة عمل التكليف وتسليم الحل',
+        pdfResource: 'مستند PDF',
+        pdfDownloadable: 'مستند قابل للتحميل بحجم {size} ميغابايت',
+        downloadPdf: 'تحميل ملف PDF',
+        quizTitle: 'اختبار تفاعلي',
+        questionCount: '({n} أسئلة)',
+        passing: 'درجة النجاح: {pct}%',
+        question: 'س{n}. {prompt}',
+        correct: 'إجابة صحيحة ✓',
+        submitQuiz: 'إرسال إجابات الاختبار',
+        quizPassed: 'نجحت في الاختبار! 🎉',
+        quizNotPassed: 'لم تجتز الاختبار',
+        quizScore: 'نتيجتك: {score}% (درجة النجاح: {passing}%)',
+        retryQuiz: 'إعادة الاختبار',
       },
     },
     assignmentPage: {
@@ -1256,3 +1394,31 @@ export const dictionary = {
     },
   },
 };
+
+export type Dictionary = (typeof dictionary)[Language];
+
+/** Replaces `{name}` placeholders. Unknown placeholders are left unchanged. */
+export function fillText(text: string, values: Record<string, string | number>): string {
+  return text.replace(/\{(\w+)\}/g, (match, key: string) =>
+    Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : match);
+}
+
+/**
+ * Localized due date. A date-only value (`YYYY-MM-DD`) is a calendar day, so it
+ * is formatted in UTC and no viewer timezone can move it to the previous day.
+ * Datetimes keep the viewer's local date. Unparseable values are shown as given.
+ */
+export function formatDueDate(value: string, language: Language, includeTime = false): string {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const date = day ? new Date(Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]))) : new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  if (day) return date.toLocaleDateString(language, { timeZone: 'UTC' });
+  return includeTime ? date.toLocaleString(language, { dateStyle: 'short', timeStyle: 'short' })
+    : date.toLocaleDateString(language);
+}
+
+/** Localized module type, with a localized generic label for unknown types. */
+export function moduleTypeLabel(t: Dictionary, type: string): string {
+  const types: Record<string, string> = t.coursesPage.moduleTypes;
+  return Object.prototype.hasOwnProperty.call(types, type) ? types[type] : t.coursesPage.lesson.genericType;
+}

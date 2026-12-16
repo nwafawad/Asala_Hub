@@ -64,7 +64,9 @@ In `frontend/src/components/educator/CourseBuilder.tsx`, the three creation butt
 
 ## Admin console
 
-`frontend/src/components/admin/AdminContent.tsx` shows the dashboard (`adminDashboard`) or user management (`userManagement`) at `/admin`. It checks `?tab=` and otherwise restores `asala_admin_tab`, defaulting to the dashboard. `AdminShell.tsx` provides a skip link and Alt+1 / Alt+2 shortcuts. Below the `md` breakpoint the sidebar becomes a drawer that closes on selection, Escape, backdrop click or the close button.
+`frontend/src/components/admin/AdminContent.tsx` shows the dashboard (`adminDashboard`, Alt+1) and user management (`userManagement`, Alt+2) at `/admin`. [Cohorts](#admin-cohort-setup) (`cohorts`, Alt+3) appears only when `GET /admin/cohort-mode` confirms `prepare` or `enforce`. A failed check hides this tab until a successful check on reconnect or reload.
+
+The console checks `?tab=` and otherwise restores `asala_admin_tab`, defaulting to the dashboard. `AdminShell.tsx` provides a skip link. Below the `md` breakpoint the sidebar becomes a drawer that closes on selection, Escape, backdrop click or the close button.
 
 Account operations require the API. `frontend/src/hooks/useAdminApi.ts` propagates request failures. The dashboard, user list and user detail drawer show `ui/LoadErrorBanner.tsx` with a Retry action. Failed dashboard counts display dashes. Local directory updates follow server confirmation.
 
@@ -117,7 +119,7 @@ flowchart TB
 | `OverlayContext` | Global toast and overlay stack | `useOverlay()` → `showToast(...)` |
 | `AuthContext` | Account activation, online and verified offline login, encrypted session, PIN quick re-auth and idle timeout | `useAuth()` |
 | `StorageContext` | Storage estimate, budget and pending queue thresholds described in [Storage warnings and local data](#storage-warnings-and-local-data) | `useStorage()` |
-| `SyncContext` | Online/offline detection, pending log counts, `syncNow()`, backoff retries, SW message listener, 30 s grade poll | `useSync()` → `isOnline`, `syncState`, `pendingCount`, `lastFailure`, `syncNow` (resolves with the failure kind), ... |
+| `SyncContext` | Online/offline detection, pending log counts, `syncNow()`, backoff retries, SW message listener, 30 s course access and grade refresh | `useSync()` → `isOnline`, `syncState`, `pendingCount`, `lastFailure`, `refreshAccess`, `syncNow` (resolves with the failure kind), ... |
 
 ## Component map
 
@@ -133,7 +135,7 @@ flowchart LR
         CourseBrowser --> CourseDetail --> ModuleViewerModal
         AssignmentListView -->|selection via HomeContent| AssignmentWorkspace
         ProgressTracker
-        SyncQueueView
+        MyWork -->|Review failed upload| SyncQueueView
     end
     subgraph educator["components/educator"]
         CourseBuilder --> ModuleStudio & AssignmentStudio
@@ -144,7 +146,8 @@ flowchart LR
     end
     subgraph admin["components/admin"]
         AdminShell --> AdminSidebar
-        AdminContent --> AdminDashboardView & UserManagementView
+        AdminContent --> AdminDashboardView & UserManagementView & CohortManagement
+        CohortManagement --> PlacementPicker
         UserManagementView --> UserDetailDrawer & CreateUserModal & BulkUserImportModal & PasswordResetModal & SuspendConfirmModal
     end
     subgraph landing["components/landing"]
@@ -179,7 +182,9 @@ Title inputs stop at 200 characters, the server limit. If the latest create for 
 
 ```mermaid
 flowchart LR
-    API[(FastAPI)] -- "GET /courses/, /courses/{id}/modules" --> RH[lib/rehydrate.ts<br/>throttled, batches of 5]
+    API[(FastAPI)] -- "GET /auth/me/course-access" --> AC[lib/courseAccess.ts]
+    AC -- "Verify and encrypt" --> DEX
+    API -- "GET /courses/, /courses/{id}/modules/full" --> RH[lib/rehydrate.ts<br/>throttled, batches of 5]
     RH -- "lib/mappers.ts DTO → Cached*" --> DEX[(Dexie tables)]
     DEX --> HOOKS[hooks/useDashboardData] --> VIEWS[Views]
     VIEWS -- "user action" --> W[enqueue cache change and log atomically]
@@ -194,7 +199,7 @@ flowchart LR
 
 `src/lib/studentCatalog.ts` reads the active account’s verified catalog for My Courses, assignments, progress and the dashboard. An unverified upgrade needs one online access check. A confirmed open catalog retains the previous browsing behavior. In enforced mode the browser shows the educator and cohort labels associated with each grant. A verified empty list, a missing download and a network failure have different meanings.
 
-`src/components/student/MyWork.tsx` is a read-only view of personal history. The original blocked upload remains available even if a later draft occupies the editor. Use the sync queue to review a refused upload after the administrator restores access. See [offline access](06-sync-engine.md#refreshing-course-access).
+`src/components/student/MyWork.tsx` is a read-only view of personal history. The original blocked upload remains available even if a later draft occupies the editor. After the administrator restores access, follow the [saved work recovery steps](sign-in-and-sync.md#if-course-access-ended-before-delivery) to review the upload online. See [offline access](06-sync-engine.md#refreshing-course-access).
 
 ## Service worker and offline shell
 
@@ -202,7 +207,7 @@ flowchart LR
 
 | Event | Behaviour |
 | :--- | :--- |
-| `install` | Precache `/`, `/icon-32.png`, `/asala.webp` and `/manifest.json` individually in `asala-lms-v9`. |
+| `install` | Precache `/`, `/icon-32.png`, `/asala.webp` and `/manifest.json` individually in `asala-lms-v10`. |
 | `activate` | Remove obsolete `asala-lms-*` caches, including old private responses, and claim clients. |
 | API GET or Authorization header | Network only with `no-store`. IndexedDB provides the account-specific offline copy. |
 | Public shell and same-origin static chunks | Cache first. Home tab navigations can reopen the public root shell offline. |
@@ -216,7 +221,9 @@ Public audio can use `lib/audioCache.ts` and `asala-audio-v1`. An authenticated 
 
 ## Authentication on the client
 
-Detailed in [09-security.md](09-security.md). Short version:
+When an administrator creates or imports a student or educator in `prepare` or `enforce`, the [first sign-in](07-api-reference.md#first-sign-in-for-issued-accounts) needs a connection. After `PASSWORD_CHANGE_REQUIRED`, `auth/LoginForm.tsx` asks the user to choose and confirm a personal password. **Save password and sign in** submits the change and starts a new login with the personal password. The temporary password never opens a session for these accounts.
+
+See [09-security.md](09-security.md) for session handling.
 
 1. `login()` derives an AES-GCM key from the password with PBKDF2 (310,000 iterations, salt includes the email). `lib/tabSession.ts` seals the key material under a random key in `sessionStorage`. A same-tab reload can restore an unexpired session with the matching key. Without that key, a fresh sign-in is required. A reload preserves an existing screen lock.
 2. Online login checks the returned profile and records the access token, refresh token and password verifier encrypted under that key. `api.ts` fires `asala:tokens-rotated` after a refresh so the stored tokens stay current. Remembering the email is opt-in.
@@ -264,6 +271,7 @@ A saved session can contain an expired access token. [Refresh and retry](06-sync
 - `I18nContext` sets `document.documentElement.dir`; layout code should use logical Tailwind utilities (`ms-*`, `me-*`, `ps-*`, `start-*`) rather than `left/right` so RTL flips for free.
 - Fonts: Geist (UI), Lora (serif headings), Noto Sans Arabic (`--font-arabic`), loaded via `next/font/google` in `layout.tsx`.
 - Module content supports Arabic titles, assignment instructions and quiz text (`titleAr`, `instructionsAr`, `promptAr`, `textAr`).
+- `student/CourseDetail.tsx` and `student/ModuleViewerModal.tsx` use `formatDueDate` in `src/lib/dictionary.ts` to preserve calendar dates across time zones. For timestamps the lesson viewer also shows local time.
 - NFR 3 (switch under 200 ms) has not been measured by an automated test.
 
 ## Conventions
@@ -276,21 +284,25 @@ A saved session can contain an expired access token. [Refresh and retry](06-sync
 
 ## Admin cohort setup
 
-With preparation enabled, open **Admin → Cohorts**. Create a draft, then add students, assign courses and review each batch. Choose **Activate cohort** when the roster and courses are ready. The preparation banner means the catalog is still open. Check the effect on shared subjects in the preview.
+**Cohorts** is hidden by default. In `prepare` and `enforce`, administrators can [assign multiple courses in one operation](cohorts.md#assigning-several-courses-to-one-cohort). Only courses already synced to the server appear in the picker. In `prepare`, activating a cohort updates the register while the catalog stays open.
 
-After creating accounts or importing a CSV, use **Add created students to a cohort** to carry successful student identities into the selected draft. For existing accounts, match an email CSV in **Add students**. Review any skipped rows before selecting matches. Manage existing memberships in the admin cohort view. The educator register is read-only. Select rows to transfer, suspend, restore, complete or withdraw. Select linked subjects to unlink. Restore an archive to draft before editing.
+If every student already gets a course through another cohort, adding the link can show zero courses gained. Each student keeps that course until the final grant ends.
+
+After creating accounts or importing a CSV, use **Add created students to a cohort** to carry successful student identities into a draft or active cohort. For existing accounts, match an email CSV in **Add students**. Review any skipped rows before selecting matches.
+
+In **Admin → Cohorts**, select membership rows to transfer, suspend, restore, complete or withdraw. Select linked subjects to [unlink courses](cohorts.md#unlinking-a-course-before-deletion). Restore an archive to draft before changing memberships or course links.
 
 `frontend/src/components/admin/PlacementPicker.tsx` keeps selections across pages. `frontend/src/components/admin/CohortManagement.tsx` reuses the same operation and review on a lost reply. These administrative actions require a server connection.
 
 ## Educator register and reports
 
-Open **Student Register**, choose an owned course, then narrow the list by cohort or search. The register is read-only. An administrator can change membership in **Admin → Cohorts**. The educator can continue grading previously received submissions after a student leaves.
+With `COHORT_MODE=off`, the register is unavailable and **Grade Book & Grader** still shows **All grading history**. In `prepare` and `enforce`, open **Student Register**, choose an owned course and filter by cohort, student name or email. The register is read-only. An administrator can change membership in **Admin → Cohorts**. Use **All grading history** to grade previously received submissions after a student leaves.
 
 `frontend/src/lib/roster.ts` collects the authenticated pages, checks IDs, total and revision, then encrypts the complete result in the active account. A timeout or inconsistent page retains the last complete snapshot. Check its confirmation time when offline. A denied or removed roster invalidates that copy. `frontend/src/hooks/useCourseRoster.ts` supplies the same scoped data to the register, Grade Book and Analytics.
 
 Reports use account IDs and assessment generations. Current enrollment includes learners with no activity. A locally queued grade remains provisional. A confirmed zero is graded. Read historical work separately. The [report definitions](cohorts.md#report-definitions) explain what can be inferred from these counts.
 
-`frontend/src/components/educator/AssessmentReports.tsx` shows **Not confirmed** instead of a missing count, and hides the list of names, until this screen has refreshed the register and downloaded every submission while online. This also applies offline, after a failed or partial download, and while a saved register is shown after a refresh error. A saved answer with no student identity also withholds the claim for that assessment. Totals, grades and grading history stay visible from the saved copy. Use **Refresh** to try again.
+`frontend/src/components/educator/AssessmentReports.tsx` shows **Not confirmed** instead of a missing count, and hides the list of names, until this screen has refreshed the register and downloaded every submission while online. This also applies offline, after a failed or partial download, and while a saved register is shown after a refresh error. A saved answer with no student identity also withholds the claim for that assessment. Totals, grades and grading history stay visible from the saved copy. Use **Refresh roster** to try again.
 
 ### Course authoring ownership
 
