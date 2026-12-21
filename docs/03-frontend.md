@@ -197,7 +197,7 @@ flowchart LR
 
 ## Student access and history
 
-`src/lib/studentCatalog.ts` reads the active account’s verified catalog for My Courses, assignments, progress and the dashboard. An unverified upgrade needs one online access check. A confirmed open catalog retains the previous browsing behavior. In enforced mode the browser shows the educator and cohort labels associated with each grant. A verified empty list, a missing download and a network failure have different meanings.
+`frontend/src/lib/studentCatalog.ts` supplies My Courses, assignments, progress and the dashboard. Before the first successful access check, students can open their account’s cached lessons and queue work offline. An unreadable or invalid snapshot blocks course access. A confirmed open catalog retains the previous browsing behavior. In enforced mode the browser shows the educator and cohort labels associated with each grant. A verified empty list, a missing download and a network failure have different meanings.
 
 `src/components/student/MyWork.tsx` is a read-only view of personal history. The original blocked upload remains available even if a later draft occupies the editor. After the administrator restores access, follow the [saved work recovery steps](sign-in-and-sync.md#if-course-access-ended-before-delivery) to review the upload online. See [offline access](06-sync-engine.md#refreshing-course-access).
 

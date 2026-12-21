@@ -81,9 +81,11 @@ A match proves that the server grants equal the approved list at that moment. It
 
 1. Deploy the server with the access endpoint before installing the upgraded client.
 2. Students and educators issued accounts by an administrator in `prepare` or `enforce` must replace their temporary password online before receiving a session. A pending first sign-in survives a mode change. The migration leaves legacy accounts and offline keys alone.
-3. Arrange one online sign-in or reconnect per learner so the device receives a verified access snapshot.
+3. On an upgraded test device with no snapshot, disconnect and open a lesson from the student's own cache. Queue an answer and a quiz. Reconnect and check the **Last confirmed** time and delivery receipts. Arrange a successful check on each pilot device before enforcement.
 4. Keep the old account store until pending work and legacy rows are reconciled. Check **My Courses** and **My work** separately after reconnect.
 5. Review unresolved conflicts and wait for device queues to drain before enforcement. Zero pending submissions on the server cannot establish that every device is clear. See [refreshing course access](06-sync-engine.md#refreshing-course-access).
+
+Until its first successful check, an upgraded device can show cached courses the student has since lost. In `enforce`, the server refuses new work without a grant at sync. On the rehearsal server, verify that the first enforced snapshot removes the withdrawn course and that the refused answer remains in **My work**. A failed check leaves the cache and any existing restrictions in place.
 
 ## Pause
 

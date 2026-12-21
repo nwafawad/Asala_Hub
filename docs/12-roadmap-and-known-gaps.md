@@ -56,6 +56,8 @@ S-1 through S-3 and S-5 / P-7 are addressed. Public registration creates student
 
 ## PWA and frontend (P)
 
+The Cohorts upgrade no longer hides a student's cached courses before the first successful access check. Until then the device may show a course the student has lost. In `enforce`, sync refuses new work without a grant and the device retains it for review. See [learner upgrades](cohorts.md#upgrading-a-learner-device) and the [pilot checks](cohort-pilot.md#first-sign-in-device-upgrade-and-queues).
+
 P-2 was addressed with 192 px, 512 px and maskable PNG icons in `frontend/public/manifest.json`. Verify installation on physical Android devices before the pilot.
 
 The landing page scroll flicker was fixed: entrances now hold only items below the fold in their starting pose, so on-screen content never dims, and the walkthrough no longer replays its step each time it scrolls back into view.
