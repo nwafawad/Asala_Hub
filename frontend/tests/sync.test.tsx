@@ -4,7 +4,8 @@ import { create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import Dexie from 'dexie';
 import { activateAccount, AsalaHubDatabase, db, identities, type CachedSubmission, type TransactionLogItem } from '@/lib/db';
-import { setInMemoryKey, zeroKey } from '@/lib/crypto';
+import { Header } from '@/components/shell/Header';
+import { encryptText, setInMemoryKey, zeroKey } from '@/lib/crypto';
 import { canPrintReceipt, enqueue, openSubmissionForEditing, queueSubmission, readSubmissions, saveDraft, submissionId, unseal } from '@/lib/offline';
 import { makeDue, nextDue, retryItem, syncPage } from '@/lib/sync';
 import { classifyFailure, syncErrorText } from '@/lib/syncErrors';
@@ -23,7 +24,12 @@ vi.mock('@/context/OverlayContext', () => ({ useOverlay: () => ({ showToast: toa
 vi.mock('@/context/I18nContext', () => ({ useI18n: () => ({ language: 'en', t: dictionary.en }) }));
 vi.mock('@/hooks/useIdleTimer', () => ({ useIdleTimer: () => ({ updateLastActive: vi.fn() }) }));
 vi.mock('@/components/ui/InfoTooltip', () => ({ InfoTooltip: () => null }));
-vi.mock('@/components/ui/SystemModal', () => ({ SystemModal: () => null }));
+const modal = vi.hoisted(() => vi.fn(() => null));
+vi.mock('@/components/ui/SystemModal', () => ({ SystemModal: modal }));
+vi.mock('@radix-ui/react-dropdown-menu', () => ({ Root: () => null, Trigger: () => null, Portal: () => null,
+  Content: () => null, Item: () => null }));
+vi.mock('next-themes', () => ({ useTheme: () => ({ theme: 'light' }) }));
+vi.mock('@/components/auth/ReAuthModal', () => ({ ReAuthModal: () => null }));
 
 const now = () => new Date().toISOString();
 const submission = (id = crypto.randomUUID() as string): CachedSubmission => ({
@@ -474,13 +480,20 @@ it.each(['saved', 'offline', 'expired'])('recovers the %s session and sends the 
       get.mockResolvedValueOnce({ data: { ...me, id: 'other' } });
       await act(async () => { expect(await auth.reconnect('test-only')).toBe('mismatch'); });
       expect(revoke).toHaveBeenLastCalledWith('server-refresh');
-      // The server accepts a new password, but it cannot open this device's work.
-      await act(async () => { expect(await auth.reconnect('changed-password')).toBe('password_changed'); });
-      expect(revoke).toHaveBeenLastCalledWith('server-refresh');
+      revoke.mockClear();
+      // An outstanding first-password challenge issued no credentials. Keep working locally.
+      post.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'PASSWORD_CHANGE_REQUIRED' } } });
+      await act(async () => { expect(await auth.reconnect('temporary')).toBe('first_password'); });
+      expect(revoke).not.toHaveBeenCalled();
       expect(await store.transactionLogs.toArray()).toEqual(pending);
       expect(auth.isOfflineSession).toBe(true);
       revoke.mockClear();
-      await act(async () => { expect(await auth.reconnect('test-only')).toBe('ok'); });
+      await act(async () => {
+        expect(await auth.reconnect('changed-password')).toBe('ok');
+        const [rotated] = await store.transactionLogs.toArray();
+        expect({ ...rotated, payload: pending[0].payload }).toEqual(pending[0]);
+        expect(await unseal(rotated.payload.sealed)).toEqual({ title: 'Test' });
+      });
       expect(revoke.mock.calls.filter(([token]) => token)).toEqual([]);
     }
     await act(async () => { await wait(60); });
@@ -591,4 +604,337 @@ it('sends waiting changes at once on a manual sync instead of waiting out the ba
   await makeDue(db);
   expect(await syncPage(db)).toBeUndefined();
   expect((await db.transactionLogs.toArray())[0].status).toBe('synced');
+});
+
+async function unreadableLogs(count: number) {
+  const old = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const logs = await Promise.all(Array.from({ length: count }, async () => ({
+    ...item(), ownerId: db.ownerId!, nextRetryAt: new Date(0).toISOString(),
+    payload: { sealed: await encryptText('{"title":"old"}', old) },
+  })));
+  await db.transactionLogs.bulkAdd(logs);
+  return logs;
+}
+
+it('review: fifty locked entries cannot starve the next readable upload', async () => {
+  const held = await unreadableLogs(50);
+  const ready = item();
+  await enqueue(db, ready);
+  await syncPage(db);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post.mock.calls[0][1].transactions.map((tx: SyncTransactionInDTO) => tx.transaction_id)).toEqual([ready.offlineId]);
+  expect(await nextDue(db)).toBeUndefined();
+  const copies = JSON.stringify(await db.privateCache.toArray());
+  for (const row of held) expect(copies).toContain(row.payload.sealed);
+});
+
+async function openSyncTab() {
+  await identities.userSession.clear();
+  const id = crypto.randomUUID();
+  const email = id + '@example.org';
+  post.mockResolvedValueOnce({ data: { access_token: 'server', refresh_token: 'refresh', user: { id, email, role: 'student' } } });
+  let auth!: ReturnType<typeof useAuth>;
+  let sync!: ReturnType<typeof useSync>;
+  function Probe() {
+    auth = useAuth();
+    sync = useSync();
+    return auth.user && <><Header /><AssignmentWorkspace assignmentId="work" /></>;
+  }
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(<AuthProvider><SyncProvider><Probe /></SyncProvider></AuthProvider>); });
+  await act(async () => { await wait(40); });
+  await act(async () => { expect((await auth.login(email, 'password', false)).success).toBe(true); });
+  await act(async () => { await seedAssignment('work'); await confirmCourses(); await wait(60); });
+  post.mockClear();
+  modal.mockClear();
+  return { root, auth, sync: () => sync, id };
+}
+
+it('review: stops scheduling unreadable due work and reports it as locked', async () => {
+  const { root, sync } = await openSyncTab();
+  try {
+    await unreadableLogs(1);
+    await act(async () => { await sync().refreshLogs(); });
+    for (let i = 0; i < 4; i++) await act(async () => { await wait(140); });
+    expect(await nextDue(db)).toBeUndefined();
+    expect(sync().hasLockedWork).toBe(true);
+    expect(sync().pendingCount).toBe(1);
+    expect(sync().syncState).not.toBe('syncing');
+    expect(modal).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('review: stale verifier stops sync and refresh, leaves text visible and preserves the new session', async () => {
+  const { root, sync, id, auth } = await openSyncTab();
+  try {
+    const text = 'type just before the reset';
+    await act(async () => root.root.findByType('textarea').props.onChange({ target: { value: text } }));
+    const changed = { ...auth.user!, offlineVerifier: 'enc:new:verifier' };
+    const saved = { ...(await identities.userSession.get('current_session'))!, user: changed, token: 'enc:new:token' };
+    await act(async () => {
+      await enqueue(db, item());
+      await identities.userSession.put(saved);
+      await db.transaction('rw', db.users, db.privateCache, async () => {
+        await db.users.put(changed);
+        await db.privateCache.delete('course-access');
+      });
+      await wait(50);
+    });
+    get.mockClear();
+    for (let i = 0; i < 3; i++) await act(async () => {
+      await sync().syncNow(true);
+      await sync().refreshAccess();
+      await wait(125);
+    });
+    expect(modal).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+    expect(JSON.stringify(root.toJSON())).toContain('Sign in again');
+    expect(root.root.findByType('textarea').props.value).toBe(text);
+    expect(db.ownerId).toBe(id);
+    await act(async () => auth.logout());
+    expect(await identities.userSession.get('current_session')).toEqual(saved);
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('review: a verifier change during preflight cancels delivery and clears the old tab timer', async () => {
+  const { root, sync, auth } = await openSyncTab();
+  try {
+    await act(async () => { await enqueue(db, item()); });
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      await db.users.put({ ...auth.user!, offlineVerifier: 'enc:new:verifier' });
+      return { ok: true } as Response;
+    });
+    await act(async () => { await sync().syncNow(); });
+    for (let i = 0; i < 3; i++) await act(async () => { await wait(130); });
+    expect(JSON.stringify(root.toJSON())).toContain('Sign in again');
+    expect(post).not.toHaveBeenCalled();
+    expect(modal).not.toHaveBeenCalled();
+    expect(await nextDue(db)).toBeUndefined();
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('review: discovers an old build writing while this tab stays open', async () => {
+  const { root, sync } = await openSyncTab();
+  try {
+    await act(async () => { await unreadableLogs(1); await wait(180); });
+    expect(sync().hasLockedWork).toBe(true);
+    expect(post).not.toHaveBeenCalled();
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('review: drops the stale tab’s API credentials without adopting a late expiry event', async () => {
+  const { root, auth } = await openSyncTab();
+  try {
+    const { setAuthToken } = await import('@/lib/api');
+    vi.mocked(setAuthToken).mockClear();
+    await act(async () => {
+      await db.users.put({ ...auth.user!, offlineVerifier: 'enc:new:verifier' });
+      await wait(80);
+    });
+    expect(setAuthToken).toHaveBeenCalledWith(null);
+    await act(async () => {
+      window.dispatchEvent(new Event('asala:session-expired'));
+      await wait(40);
+    });
+    expect(setAuthToken).toHaveBeenLastCalledWith(null);
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('review: a corrupted payload with the same IV cannot keep a due timer alive', async () => {
+  const ready = item();
+  ready.payload = { title: 'a long answer'.repeat(20) };
+  await enqueue(db, ready);
+  await makeDue(db);
+  const [row] = await db.transactionLogs.toArray();
+  const text = String(row.payload.sealed);
+  const sealed = text.slice(0, 40) + (text[40] === 'a' ? 'b' : 'a') + text.slice(41);
+  await db.transactionLogs.update(row.id!, { payload: { sealed } });
+  await syncPage(db);
+  expect(await nextDue(db)).toBeUndefined();
+  expect(JSON.stringify(await db.privateCache.toArray())).toContain(sealed);
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('review: a payload that opens but cannot decode cannot block the page', async () => {
+  const broken = item();
+  broken.payload = { file: { __asalaBytes: '!' } };
+  await enqueue(db, broken);
+  const [original] = await db.transactionLogs.toArray();
+  await syncPage(db);
+  expect(await nextDue(db)).toBeUndefined();
+  expect(JSON.stringify(await db.privateCache.toArray())).toContain(original.payload.sealed);
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('review: warns about a stale editor even while the network check is stalled', async () => {
+  const { root, auth, sync } = await openSyncTab();
+  let release!: (result: Response) => void;
+  const health = new Promise<Response>(resolve => { release = resolve; });
+  let inFlight: Promise<unknown> | undefined;
+  try {
+    vi.mocked(fetch).mockImplementationOnce(() => health);
+    await act(async () => {
+      await enqueue(db, item());
+      inFlight = sync().syncNow();
+      await wait(60);
+    });
+    expect(fetch).toHaveBeenCalled();
+    await act(async () => {
+      await db.users.put({ ...auth.user!, offlineVerifier: 'enc:new:verifier' });
+      await wait(60);
+    });
+    expect(JSON.stringify(root.toJSON())).toContain('Sign in again');
+  } finally {
+    await act(async () => { release({ ok: true } as Response); await inFlight; root.unmount(); });
+  }
+});
+
+it('scan: counting is read-only even after an immediate native rejection with several pending rows', async () => {
+  for (let i = 0; i < 4; i++) await enqueue(db, item());
+  const before = await db.transactionLogs.toArray();
+  const decrypt = vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(async () => { throw new Error('busy'); });
+  const transaction = vi.spyOn(IDBDatabase.prototype, 'transaction');
+  const { lockedCounts } = await import('@/lib/passwordRecovery');
+  expect((await lockedCounts(db)).locked).toBe(0);
+  expect(await db.transactionLogs.toArray()).toEqual(before);
+  expect(decrypt).not.toHaveBeenCalled();
+  expect(transaction.mock.calls.some(([, mode]) => mode === 'readwrite')).toBe(false);
+});
+
+it('scan: checks a large pending upload once across refreshes, failed status and other tab writes', async () => {
+  const { root, sync, id } = await openSyncTab();
+  const other = new AsalaHubDatabase(id);
+  other.verifier = db.verifier;
+  try {
+    const { lockedCounts } = await import('@/lib/passwordRecovery');
+    const { seal } = await import('@/lib/offline');
+    const sealed = await seal({ attachments: [{ data: 'A'.repeat(256 * 1024) }] });
+    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+    const checks: (string | undefined)[] = [];
+    vi.spyOn(crypto.subtle, 'decrypt').mockImplementation((algorithm, key, bytes) => {
+      if (bytes.byteLength > 200000) checks.push(Dexie.currentTransaction?.mode);
+      return decrypt(algorithm, key, bytes);
+    });
+    await act(async () => {
+      const row = await other.transactionLogs.add({ ...item(), ownerId: id, payload: { sealed },
+        nextRetryAt: new Date(Date.now() + 60000).toISOString() });
+      await sync().refreshLogs();
+      await lockedCounts(db);
+      await other.transactionLogs.update(row, { status: 'failed' });
+      await other.transactionLogs.add({ ...item(), ownerId: id, payload: { sealed: await seal({}) } });
+      await sync().refreshLogs();
+      await sync().refreshLogs();
+      await lockedCounts(db);
+      await wait(60);
+    });
+    expect(checks).toHaveLength(1);
+    expect(checks).not.toContain('readwrite');
+  } finally {
+    other.close();
+    await act(async () => root.unmount());
+  }
+});
+
+it('scan: retries an immediate rejection in delivery without losing a page or changing retry metadata', async () => {
+  for (let i = 0; i < 4; i++) await enqueue(db, item());
+  const rows = await db.transactionLogs.toArray();
+  vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(() => Promise.reject(new Error('busy')));
+  await syncPage(db);
+  expect(post).toHaveBeenCalledOnce();
+  expect(post.mock.calls[0][1].transactions.map((tx: SyncTransactionInDTO) => tx.transaction_id))
+    .toEqual(rows.map(row => row.offlineId));
+  expect((await db.transactionLogs.toArray()).every(row => row.status === 'synced' && !row.retryCount)).toBe(true);
+  expect(await db.privateCache.count()).toBe(0);
+});
+
+it('scan: retries before moving a failed item during manual retry', async () => {
+  await enqueue(db, { ...item(), status: 'failed' });
+  const [row] = await db.transactionLogs.toArray();
+  vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(() => Promise.reject(new Error('busy')));
+  expect(await retryItem(db, row)).toBeUndefined();
+  expect(await db.transactionLogs.get(row.id!)).toMatchObject({ status: 'pending', payload: row.payload });
+});
+
+it('scan: an immediate native rejection leaves multiple pending rows unchanged on refresh', async () => {
+  const { lockedCounts } = await import('@/lib/passwordRecovery');
+  for (let i = 0; i < 5; i++) await enqueue(db, item());
+  const before = await db.transactionLogs.toArray();
+  const native = Promise;
+  vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(() => native.reject(new Error('busy')));
+  await expect(lockedCounts(db)).resolves.toMatchObject({ locked: 0 });
+  expect(await db.transactionLogs.toArray()).toEqual(before);
+  expect(await db.privateCache.count()).toBe(0);
+});
+
+it('scan: a native rejection cannot escape the transaction and commit a partial move', async () => {
+  const { holdUnreadable } = await import('@/lib/passwordRecovery');
+  for (let i = 0; i < 4; i++) await enqueue(db, item());
+  const rows = await db.transactionLogs.toArray();
+  const native = Promise;
+  const fail = () => native.reject(new Error('busy'));
+  vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(fail).mockImplementationOnce(fail);
+  await expect(db.transaction('rw', db.transactionLogs, db.privateCache, async () => {
+    for (const id of await db.transactionLogs.toCollection().primaryKeys()) {
+      const row = (await db.transactionLogs.get(id))!;
+      await holdUnreadable(db, { kind: 'log', row });
+      expect(Dexie.currentTransaction?.mode).toBe('readwrite');
+    }
+    throw new Error('forced rollback');
+  })).rejects.toThrow('forced rollback');
+  expect(await db.transactionLogs.toArray()).toEqual(rows);
+  expect(await db.privateCache.count()).toBe(0);
+});
+
+it('scan: submission and note readers isolate unreadable rows even without a tab notification', async () => {
+  const { readModuleState } = await import('@/lib/courseAccess');
+  const old = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const sub = submission();
+  const content = await encryptText(JSON.stringify(sub), old);
+  const sealed = await encryptText('{"userNotes":"old"}', old);
+  await db.cachedSubmissions.put({ ...sub, content });
+  await db.privateCache.put({ id: 'module-state:old', sealed });
+  expect(await readSubmissions()).toEqual([]);
+  expect((await readModuleState(db, ['old'])).size).toBe(0);
+  expect(await db.cachedSubmissions.count()).toBe(0);
+  expect(await db.privateCache.get('module-state:old')).toBeUndefined();
+  const archive = JSON.stringify(await db.privateCache.toArray());
+  expect(archive).toContain(content);
+  expect(archive).toContain(sealed);
+});
+
+it('scan: a roster reader holds late ciphertext without waiting for a tab notification', async () => {
+  const { readCourseRoster } = await import('@/lib/roster');
+  const old = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const sealed = await encryptText('{"actor":"old"}', old);
+  await db.privateCache.put({ id: 'course-roster:late', sealed });
+  expect(await readCourseRoster(db, 'late')).toBeUndefined();
+  expect(await db.privateCache.get('course-roster:late')).toBeUndefined();
+  expect(JSON.stringify(await db.privateCache.toArray())).toContain(sealed);
+});
+
+it('access: verified refresh replaces an unreadable snapshot with the same revision', async () => {
+  const { readCourseAccess, refreshCourseAccess } = await import('@/lib/courseAccess');
+  const snapshot = await confirmCourses('prepare');
+  const before = await db.privateCache.get('course-access');
+  setInMemoryKey(await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']));
+  get.mockResolvedValueOnce({ data: snapshot });
+  expect((await refreshCourseAccess(db, 'student')).changed).toBe(true);
+  expect(await db.privateCache.get('course-access')).not.toEqual(before);
+  expect((await readCourseAccess(db))?.revision).toBe(snapshot.revision);
+});
+
+it('access: unreadable grants stop catalog hydration while queued work still syncs', async () => {
+  await seedAssignment('essay');
+  const row = { id: 'course-access', sealed: 'enc:broken' };
+  await db.privateCache.put(row);
+  await enqueue(db, item());
+  await rehydrateStorage(true);
+  expect(get).not.toHaveBeenCalled();
+  await syncPage(db);
+  expect(post).toHaveBeenCalledOnce();
+  expect((await db.transactionLogs.toArray())[0].status).toBe('synced');
+  expect(await db.privateCache.get(row.id)).toEqual(row);
+  expect(await db.cachedModules.count()).toBe(1);
 });

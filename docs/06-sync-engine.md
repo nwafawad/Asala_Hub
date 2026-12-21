@@ -10,6 +10,8 @@ The browser saves work locally first. **Queued** means the device committed the 
 
 An online student or educator session requests `GET /auth/me/course-access` on sign-in, reconnect, manual refresh and every 30 seconds. `frontend/src/lib/courseAccess.ts` checks account ownership, completeness, unique IDs and the server digest. The first verified snapshot is required even on an upgraded student device with saved courses. In `off` and `prepare`, an empty `courses` list means the catalog is open. In `enforce`, an empty list confirms there are no current grants.
 
+An existing `course-access` row records that the device has already checked access. If the app cannot decrypt or validate that snapshot, cached courses stay closed. Recovery and background scans leave the row in place. A matching previous password can rotate it. A complete, verified server response can replace it if the original ciphertext and account verifier still match at commit. Replacing an unreadable snapshot triggers a full download even if the server revision stayed the same.
+
 A changed grant list triggers a full download. An incomplete course download is retried. Otherwise the periodic refresh uses grade metadata. A failed access check preserves the last verified snapshot. `frontend/src/context/SyncContext.tsx` still attempts to refresh personal submissions and grades.
 
 The client serializes refreshes per account. A write also compares the last encrypted value inside the transaction. Cross-tab storage events trigger a new read. Downloads and new learner actions check the grant revision again before they commit. In enforced mode a confirmed withdrawal closes the lesson and removes the affected course and lesson bodies. The same transaction saves any existing notes and completion state in encrypted form for restoration. Submitted work, local drafts, attachments and queue entries stay in their account stores.
@@ -63,7 +65,7 @@ sequenceDiagram
 flowchart TD
     Start["Pending work on an unlocked, connected device"] --> Auth{"Server credentials available?"}
     Auth -->|No| Prompt["Offer Sign in to sync"]
-    Prompt -->|Same account and key verified| Due
+    Prompt -->|Account verified and work unlocked| Due
     Prompt -->|Cancel or fail| Hold["Leave work queued"]
     Auth -->|Yes| Due["Wait until the next retry is due"]
     Due --> Health{"GET /health succeeds?"}
@@ -88,7 +90,17 @@ flowchart TD
 
 `frontend/src/lib/api.ts` shares a single rotation across concurrent 401 responses for the current session. A changed account invalidates the pending rotation. Tabs share the stored session, so another tab can rotate the refresh token first. Before locking, `AuthContext` adopts a newer session that tab saved for the same account. When it locks, it records the local-only session only if the stored session is still the rejected one. A timeout during refresh leaves work pending. A 403 follows the permission error path and does not start token rotation.
 
-On expiry, a PIN restores local access. Unlocking with the account password while online also attempts server sign-in, reusing the key the unlock derived. If the server accepts a password that cannot open the local work, the client reports a changed password, revokes the issued session and keeps the work queued ([G-15](12-roadmap-and-known-gaps.md#sync-and-data-integrity-g)). The user can retry from the header or **Sync Now**. [Sign-in checks](09-security.md#offline-login) protect the open queue. A successful login enables the scheduler, while only a verified receipt confirms delivery.
+On expiry, a PIN restores local access. Unlocking with the account password while online also attempts server sign-in, reusing the key the unlock derived. If the server accepts a changed password, `frontend/src/context/AuthContext.tsx` checks the unlocked key and rotates the encrypted work in place. The first-password challenge is separate and issues no session. The user can retry from the header or **Sync Now**. [Sign-in checks](09-security.md#offline-login) protect the open queue. A successful login enables the scheduler, while only a verified receipt confirms delivery.
+
+If a user skips [password recovery](09-security.md#recovering-work-after-a-reset), locked rows stay outside the active queue. Counts include held unsent work. A snapshot and its pending upload share one count. No retry, receipt, cleanup or supersession runs against it. Recovery restores the original transaction IDs and sealed payloads under the active password and wakes the scheduler. When a newer answer exists, the recovered answer remains a reviewable draft in **My work** and the earlier transaction stays out of delivery. Older access grants and registers are never reinstated over later access decisions.
+
+An older build may still write encrypted rows after a reset. On account activation, `frontend/src/lib/passwordRecovery.ts` checks held records with the current key and scans for late writes. Dexie mutation notifications identify subsequent changes, including writes from other tabs. The background check reads one row at a time outside write transactions. A short transaction compares the complete ciphertext again before moving a row. Only the background scan uses the row ID, length and ends of the ciphertext to skip repeat decrypts. Ordinary readers, delivery and replacement writes still authenticate the actual data.
+
+Queue and storage counts read archive keys without starting or waiting for scans. Earlier recovery records missing classification in the key require a metadata lookup. Delete Local Data waits for pending checks and verifies the account again. A count can briefly lag an incoming write while the scan runs.
+
+Page selection in `frontend/src/lib/sync.ts` moves unreadable or foreign entries out of the due index in the transaction that reads them. Only readable rows count toward the page size and byte limits. Foreign transactions stay isolated even after successful recovery.
+
+`frontend/src/context/SyncContext.tsx` watches the account verifier and checks it before sync and course refresh. A changed verifier pauses scheduling, invalidates this tab’s API credentials and leaves open assignment text available to copy. A second check after the health request prevents a stale upload. The shared session belongs to the newer sign-in.
 
 ## Client sync state machine
 

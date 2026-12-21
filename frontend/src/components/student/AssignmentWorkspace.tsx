@@ -51,7 +51,7 @@ interface AssignmentWorkspaceProps {
 export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack, assignmentId }) => {
   const { t, language } = useI18n();
   const isRtl = language === 'ar';
-  const { isOnline, pendingLogs } = useSync();
+  const { isOnline, pendingLogs, stale } = useSync();
   const { showToast } = useOverlay();
   const { user } = useAuth();
 
@@ -430,6 +430,7 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
 
   const BackIcon = language === 'ar' ? ArrowRight : ArrowLeft;
 
+  if (stale) return <textarea aria-label={t.auth.staleTab} className="min-h-64 w-full p-4" readOnly value={content} />;
   if (!ready) return (
     <section className="mx-auto max-w-xl space-y-3 rounded-2xl border border-border bg-card p-5">
       <p role="status">{unavailable ? t.studentAccess[unavailable] : t.studentAccess.checking}</p>

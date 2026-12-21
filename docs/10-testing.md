@@ -1,13 +1,13 @@
 # 10. Testing
 
-## Test results as of 16 December 2026
+## Test results
 
-The [single-server rehearsal](cohort-rehearsal.md) used synthetic accounts and a disposable database. The results below cover the seven cohort changes. For the earlier hardening release at `4410c9b`, see the [archived verification record](backend-hardening.md#verification-at-merge).
+The [single-server rehearsal](cohort-rehearsal.md) used synthetic accounts and a disposable database. The backend and build results are from the 16 December 2026 cohort rehearsal. The frontend checks include the password recovery changes on 22 December. For the earlier hardening release at `4410c9b`, see the [archived verification record](backend-hardening.md#verification-at-merge).
 
 | Suite | Command | Result |
 | :--- | :--- | :--- |
 | Backend | `python -m pytest -q -rs` from `backend/` with the full environment below | 249 passed, including migrated PostgreSQL tests and a separate restore rehearsal. |
-| Frontend | `npm test` from `frontend/` | 179 passed in 24 files. |
+| Frontend | `npm test` from `frontend/` | 253 passed in 24 files. |
 | TypeScript | `npx tsc --noEmit --incremental false` | Passed. |
 | Lint | `npm run lint` | Passed with a known TypeScript coverage gap (P-17). |
 | Production build | `npm run build` | Passed. |
@@ -104,9 +104,9 @@ To check lint coverage, run `./node_modules/.bin/eslint --print-config src/compo
 ## Client regressions
 
 - `frontend/tests/landing.test.tsx` covers guest navigation, motion preferences, playback, loading and asset budgets (16 tests).
-- `frontend/tests/sync.test.tsx` contains 28 tests that mount real React providers and the assignment workspace with a mock transport. They verify encrypted drafts, rollback after a failed insert, account switching, incorrect offline passwords, recovery with saved, expired or missing sessions, changed passwords and revocation of unused server sessions, automatic delivery, manual retries below newer successes, a 151-item queue, health failures, receipt validation, file hashes, conflicts, v8 upgrades, receipt preservation and refresh protection.
+- `frontend/tests/sync.test.tsx` contains 47 tests that mount real React providers and the assignment workspace with a mock transport. They verify encrypted drafts, rollback after a failed insert, account switching, incorrect offline passwords, recovery with saved, expired or missing sessions, changed passwords and revocation of unused server sessions, automatic delivery, manual retries below newer successes, a 151-item queue, health failures, receipt validation, file hashes, conflicts, v8 upgrades, receipt preservation, refresh protection, unreadable pages, late writes and stale tabs during network checks. They also count attachment decrypts across refreshes, check read-only counts and force rollback after an immediately rejected native crypto promise. Access tests cover verified replacement at the same revision and continued delivery while catalog hydration is blocked.
 - `frontend/tests/session.test.ts` has 11 tests covering reconnect refresh outcomes, role routing, logout, the worker cache policy and late refresh during account switching.
-- `frontend/tests/reload.test.tsx` covers same-tab recovery with rotated tokens, lock preservation, missing tab keys, compatibility with previously encrypted work, single-request profile verification, adoption of a session rotated by another tab, suspension detection, first-password challenges in both languages and encrypted work after a reset (9 tests).
+- `frontend/tests/reload.test.tsx` covers same-tab recovery with rotated tokens, lock preservation, missing tab keys, compatibility with previously encrypted work, single-request profile verification, adoption of a session rotated by another tab, suspension detection, bilingual first-password and recovery prompts, cancellation, wrong previous passwords, deferred recovery, competing tabs, mixed keys, interrupted commits, successive resets, reconnect, notes, roster access, delivery with attachments, role and email changes, late ciphertext, unexpected owners, cache-only resets, graded answers, review warnings, earlier recovery record formats, quota fallback, active-key restores, damaged uploads, interrupted crypto and concurrent edits during a stalled scan (64 tests). Access regressions check that unreadable snapshots survive scans, hold helpers, skipped resets and partial recovery, and that only valid snapshots reopen courses.
 - `frontend/tests/assignment-studio.test.tsx` checks that edits retain assignment identity, order and assessment settings (2 tests).
 - `frontend/tests/submissionPolling.test.ts` covers metadata and batch polling, late commits, stale grades, retries, merge receipts, encrypted history, grade display and account isolation (21 tests).
 - `frontend/tests/answerLineage.test.ts` checks receipt identity, grade status and the transaction behind a correction (6 tests).
@@ -146,7 +146,10 @@ Use a disposable test account and an isolated browser profile. Repeat in English
 | Local-only session | Sign out before creating the test work, go offline and sign back in using the cached account. Submit, reconnect, select **Sign in to sync** and cancel. Check that the queue remains. Retry with the password and verify delivery without signing out. |
 | Rejected refresh | Simulate refresh returning 401. Verify the screen locks. Unlocking with a PIN leaves sync sign-in available. A valid account password can recover the same workspace. |
 | Wrong password or mismatched account | Reject the password or return another UUID in a test double. Verify that no upload occurs and the original encrypted queue stays unchanged. For a mismatch, expect a `POST /auth/logout` that revokes the session just issued. |
-| Changed password | Reset the test account's password, then select **Sign in to sync** with the new password in a local-only session. Expect the changed-password message, one `POST /auth/logout`, no upload and an unchanged queue. |
+| Changed password | Reset the test account's password, then select **Sign in to sync** with the new password in a local-only session. Expect the unlocked queue to send under the same account with the original transaction IDs. Reload and verify the new password offline. |
+| Unreadable access after reset | Skip recovery and interrupt the access request. Check that the encrypted `course-access` row remains, courses stay closed and the snapshot alone causes no recovery warning. Restore connectivity and confirm that only courses granted by the verified response reopen. |
+| Stale editor | Type in an assignment in one tab. Reset and sign in from another tab. Check that the first tab shows a sign-in notice, keeps the text available to copy and stops network retries. Sign out there and verify that the second tab retains its session. |
+| Skipped recovery | Reset another test account with a queued attachment. Try a wrong previous password, cancel and verify revocation. Sign in again, select **Continue and recover later**, save a new answer and use **Recover saved work** in the header. Check both copies in **My work** and verify only the newer upload runs. |
 | Two tabs | Sign in, then open a second tab while the server is unreachable so it reuses the saved session. Wait for the access token to expire and trigger requests in both tabs. Expect one tab to rotate and the other to adopt the new session without locking. A reload of either tab should resume the server session. |
 | Slow server or lost reply | Delay the health probe beyond three seconds or interrupt the response after commit. Verify backoff and reuse of the original transaction ID. Check that the server has one accepted change. |
 

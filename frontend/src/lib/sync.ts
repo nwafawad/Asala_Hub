@@ -1,4 +1,5 @@
-import { type AsalaHubDatabase, type TransactionLogItem, db } from './db';
+import { holdStray, holdUnreadable } from './passwordRecovery';
+import { waitForCrypto, type AsalaHubDatabase, type TransactionLogItem, db } from './db';
 import { api } from './api';
 import { assertCourseAccessCurrent } from './courseAccess';
 import { verifyEnrollmentRetry, type EnrollmentReview, type RecoveryBlock } from './enrollmentRecovery';
@@ -14,6 +15,7 @@ type Payload = Record<string, unknown>;
 type Outcome = SyncTransactionResultDTO | undefined;
 
 export async function nextDue(store: AsalaHubDatabase) {
+  if (!await store.currentVerifier()) return;
   return (await store.transactionLogs.where('[status+nextRetryAt]')
     .between(['pending', ''], ['pending', '\uffff']).first())?.nextRetryAt;
 }
@@ -32,6 +34,7 @@ export async function retryItem(store: AsalaHubDatabase, item: TransactionLogIte
     const current = await store.transactionLogs.get(item.id!);
     if (!current || current.ownerId !== store.ownerId || current.offlineId !== item.offlineId ||
         current.status === 'synced' || current.status === 'superseded') return 'enrollment_changed';
+    if (await holdUnreadable(store, { kind: 'log', row: current })) return 'enrollment_changed';
     const sub = await store.cachedSubmissions.get(current.entityId);
     // Inspect the persisted error, even when a stale queue view still says pending.
     if (current.errorMessage === 'enrollment_required') {
@@ -88,7 +91,7 @@ async function record(store: AsalaHubDatabase, item: Entry, payload: Payload, re
   let matched = false;
   await store.transaction('rw', store.transactionLogs, store.cachedSubmissions, async () => {
     const current = await store.transactionLogs.get(item.id);
-    if (current?.offlineId !== item.offlineId || current.status !== 'pending') return;
+    if (current?.offlineId !== item.offlineId || current.payload.sealed !== item.payload.sealed || current.status !== 'pending') return;
     await store.transactionLogs.update(item.id, {
       status, serverSeqNum: accepted ? result!.server_sequence! : undefined,
       errorMessage: accepted ? undefined : errorMessage,
@@ -133,11 +136,12 @@ async function record(store: AsalaHubDatabase, item: Entry, payload: Payload, re
  * the same item already follows, so obsolete edits are never replayed.
  */
 async function reviveServerRefusals(store: AsalaHubDatabase) {
-  await store.transaction('rw', store.transactionLogs, store.cachedSubmissions, async () => {
-    const refused = await store.transactionLogs.where('status').equals('failed')
-      .filter(log => log.ownerId === store.ownerId && log.errorMessage === 'upgrade' && serverIsBehind(log))
-      .toArray();
-    for (const log of refused) {
+  await store.transaction('rw', [store.transactionLogs, store.cachedSubmissions, store.privateCache], async () => {
+    const failed = await store.transactionLogs.where('status').equals('failed').primaryKeys();
+    for (const id of failed) {
+      const log = (await store.transactionLogs.get(id))!;
+      if (log.errorMessage !== 'upgrade' || !serverIsBehind(log)) continue;
+      if (await holdUnreadable(store, { kind: 'log', row: log })) continue;
       const newer = await store.transactionLogs.where('entityId').equals(log.entityId)
         .filter(other => (other.id ?? 0) > (log.id ?? 0) && other.status !== 'superseded').count();
       if (newer) continue;
@@ -152,24 +156,39 @@ async function reviveServerRefusals(store: AsalaHubDatabase) {
 /** Sends one page of due changes. Resolves with the reason the attempt failed, if it did. */
 async function sendPage(store: AsalaHubDatabase): Promise<SyncFailure | undefined> {
   assertActive(store);
+  if (!await store.currentVerifier()) return;
   await reviveServerRefusals(store);
   assertActive(store);
-  // This index covers the whole account, independently of the visible history.
+  // Count only readable entries against both page limits. Move any late
+  // ciphertext out of the due index in the same transaction that reads it.
   const rows: Entry[] = [];
-  let bytes = 0;
-  await store.transactionLogs.where('[status+nextRetryAt]')
-    .between(['pending', ''], ['pending', new Date().toISOString()], true, true)
-    .until(row => rows.length >= 50 || (rows.length > 0 && bytes + String(row.payload.sealed).length > 2_000_000))
-    .each(row => {
-      if (row.ownerId !== store.ownerId || !row.id) throw new Error('Unowned mutation');
-      rows.push(row as Entry);
+  const decoded = new Map<string, Payload>();
+  await store.transaction('rw', store.transactionLogs, store.privateCache, async () => {
+    const ids = await store.transactionLogs.where('[status+nextRetryAt]')
+      .between(['pending', ''], ['pending', new Date().toISOString()], true, true).primaryKeys();
+    let bytes = 0;
+    for (const id of ids) {
+      const row = (await store.transactionLogs.get(id))!;
+      let payload: Payload | undefined;
+      if (row.ownerId === store.ownerId) {
+        payload = await waitForCrypto(() => unseal<Payload>(row.payload.sealed).catch(() => undefined));
+      }
+      assertActive(store);
+      if (!payload) {
+        await holdStray(store, { kind: 'log', row });
+        continue;
+      }
       bytes += String(row.payload.sealed).length;
-    });
+      if (rows.length && bytes > 2_000_000) break;
+      decoded.set(row.offlineId, payload);
+      rows.push(row as Entry);
+      if (rows.length >= 50) break;
+    }
+  });
   if (!rows.length) return undefined;
   const signal = store.abort.signal;
   let results: SyncTransactionResultDTO[] = [];
   let failure: SyncFailure | undefined;
-  const decoded = new Map<string, Payload>();
   try {
     const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
     let check: Response;
@@ -184,15 +203,7 @@ async function sendPage(store: AsalaHubDatabase): Promise<SyncFailure | undefine
       failure = statusFailure(check.status);
       throw new Error('Unavailable');
     }
-    for (const item of rows) {
-      try {
-        decoded.set(item.offlineId, await unseal<Payload>(item.payload.sealed));
-      } catch {
-        // Keep the encrypted work intact if the key is unavailable.
-        results.push({ transaction_id: item.offlineId, status: 'rejected', code: 'locked' });
-      }
-    }
-    const body = { actor_id: store.ownerId, transactions: rows.filter(i => decoded.has(i.offlineId)).map(i => ({
+    const body = { actor_id: store.ownerId, transactions: rows.map(i => ({
       transaction_id: i.offlineId, action: i.action, entity_id: i.entityId,
       entity_type: i.entityType.toLowerCase(), client_timestamp: i.timestamp,
       // Old account queues predate explicit create-only semantics. Never relabel their payloads as v3.
@@ -200,6 +211,8 @@ async function sendPage(store: AsalaHubDatabase): Promise<SyncFailure | undefine
     })) };
     if (body.transactions.length) {
       const gzip = await compressGzipStream(JSON.stringify(body));
+      assertActive(store);
+      if (!await store.currentVerifier()) return;
       assertActive(store);
       // A page can carry up to 2 MB, which needs longer than the default timeout on slow links.
       const response = await api.post('/sync', gzip ?? body, {
@@ -231,9 +244,16 @@ async function sendPage(store: AsalaHubDatabase): Promise<SyncFailure | undefine
 /** A manual "Sync now" sends waiting changes at once instead of waiting out their backoff. */
 export async function makeDue(store: AsalaHubDatabase) {
   assertActive(store);
+  if (!await store.currentVerifier()) return;
   const now = new Date().toISOString();
-  await store.transactionLogs.where('[status+nextRetryAt]').between(['pending', now], ['pending', '\uffff'], false, true)
-    .filter(log => log.ownerId === store.ownerId).modify({ nextRetryAt: now });
+  await store.transaction('rw', store.transactionLogs, store.privateCache, async () => {
+    const ids = await store.transactionLogs.where('[status+nextRetryAt]')
+      .between(['pending', now], ['pending', '\uffff'], false, true).primaryKeys();
+    for (const id of ids) {
+      const row = (await store.transactionLogs.get(id))!;
+      if (!await holdUnreadable(store, { kind: 'log', row })) await store.transactionLogs.update(id, { nextRetryAt: now });
+    }
+  });
 }
 
 const runs = new WeakMap<AsalaHubDatabase, Promise<SyncFailure | undefined>>();

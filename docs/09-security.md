@@ -61,7 +61,7 @@ With `COHORT_MODE=prepare` or `enforce`, `backend/app/services/admin_accounts.py
 2. Choose a different password and confirm it. It must contain at least six characters, fit in 72 UTF-8 bytes and avoid leading or trailing whitespace and invisible marks stripped by the form. `POST /auth/first-password` accepts JSON fields `email`, `temporary_password` and `new_password`. The route verifies the temporary password again and checks for an active account with a pending challenge. Under the account lock, the service updates the hash, clears the flag, revokes refresh sessions and deletes the marker in one commit. It returns HTTP 204.
 3. The browser signs in with the personal password. Only this successful login establishes the offline verifier and sealed session. If connectivity drops while saving, try the new password online, then the temporary password if needed. An administrator can reset the temporary password while a challenge is pending. A reset of an established account leaves that account outside the challenge flow to protect existing encrypted work.
 
-`frontend/src/context/AuthContext.tsx` checks any saved verifier before adopting a server session. If a changed password cannot open existing work, the client requests revocation of the unused refresh token, preserves the original verifier and session and asks the user to contact the institution. Keep the original device data intact. Clearing it can permanently remove unsent work. See [G-15](12-roadmap-and-known-gaps.md#sync-and-data-integrity-g).
+For an established account, a reset can change the key that protects work on a particular device. See [recovering work after a reset](#recovering-work-after-a-reset).
 
 The credential checks live in `backend/app/routers/auth.py` and `backend/app/services/auth_service.py`. Regression tests cover challenge consumption, suspension, reset and import recovery in `backend/tests/test_first_password.py` and bilingual login and key preservation in `frontend/tests/reload.test.tsx`.
 
@@ -109,9 +109,7 @@ An online login creates a verifier by encrypting the authenticated UUID under th
 | Cached password verifier matches | Open local work. Reuse a saved server session only for the same UUID with a future local expiry and readable encrypted server token. |
 | PIN matches | Unlock the device. A PIN cannot create server credentials. |
 | Protected request outside `/auth/` returns 401 for the current bearer token | Attempt token rotation once for the active session. If another tab of the same account has already saved a rotated session, adopt it. Otherwise a missing refresh token or a 401 from refresh locks the screen and leaves work local, without overwriting a stored session that another tab saved. A network timeout keeps the queue eligible for retry. |
-| Password supplied for sync | Verify the server profile against the open account’s email, UUID and role. Check that the entered password derives the same key as the in-memory key by opening the stored session with both. If the server accepts a password that cannot open local work, report a changed password (G-15). Revoke any issued refresh token that is not adopted. Update credentials only while the same account store is active. An unlock with the password reuses its derived key. |
-
-`frontend/src/context/AuthContext.tsx` uses the existing key to protect replacement credentials. If a password reset changes the key, preserve the original device data and review [G-15](12-roadmap-and-known-gaps.md#sync-and-data-integrity-g) before attempting recovery. A new password alone cannot decrypt work saved under the previous one.
+| Password supplied for sync | Verify the server profile against the open account’s email, UUID and role. Verify the unlocked key against the account verifier before using it to recover work under a new password. A first-password challenge requires online sign-in. Revoke any issued refresh token that is not adopted. Update credentials only while the same account store is active. An unlock with the password reuses its derived key. |
 
 On reload, `restoreSession` in `frontend/src/context/AuthContext.tsx` checks the session expiry. It uses the random key in `sessionStorage` to open `userSession.tabSeal` in IndexedDB and recover the key needed to decrypt the token. A missing or mismatched tab key requires a fresh sign-in. Inactivity and expiry locks survive a reload.
 
@@ -124,6 +122,24 @@ The PWA keeps live tokens in memory and stores them only encrypted under the pas
 A recovered bulk import withholds any temporary password that a later reset or user change replaced (`temporary_password` is empty and `credential_invalidated` is true) and never alters the reset. `seed_admin` fails when `ADMIN_EMAIL` belongs to a non-admin account and never promotes it. Migration `o5fb61a89012` refuses a legacy `refreshtoken` table with additional unique rules that include neither `id` nor `token_hash`. Review these before upgrading.
 
 The service worker excludes API responses from shared caches. Campus relay uses a separate backend secret and retains the original actor’s permissions.
+
+### Recovering work after a reset
+
+After server authentication, `frontend/src/context/AuthContext.tsx` offers recovery for locked pending or failed uploads, drafts, unresolved conflicts, unsent edits, preserved lesson notes and completion, including review copies. Server access lists, rosters and delivered copies stay encrypted on the device but never trigger a prompt, a warning or a deletion block by themselves. The previous password stays local. A wrong guess cannot unlock or modify work encrypted with a different password. Cancelling requests revocation of the unused refresh token. Continuing without recovery keeps the ciphertext on this device. Each previous password can unlock another set of records. The server cannot recover a forgotten local key.
+
+`frontend/src/lib/passwordRecovery.ts` first commits the account verifier and the work together. It checks the destination key before trying a previous key and verifies each new ciphertext by decrypting it. Authenticated decryption of the work itself proves possession of the previous key. A malformed verifier never authenticates an offline user. No old password or wrapped old key is stored. The existing tab seal protects only the active key. Changing passwords resets the quick PIN.
+
+The encrypted `course-access` snapshot stays in its original slot across skipped or partial recovery. An unreadable snapshot blocks course reads and edits until [access is confirmed](06-sync-engine.md#refreshing-course-access) or the matching key opens it. Access snapshots from older recovery archives never become active grants. Account sign-in, personal submission delivery and grade refresh can continue independently.
+
+A failed Web Crypto decrypt gets one retry. At activation, held work the active key opens returns to the workspace automatically, subject to the same collision checks as manual recovery. An unrelated previous password cannot undo this restore. A damaged upload that fails decoding stays out of delivery.
+
+`waitForCrypto` in `frontend/src/lib/db.ts` starts native crypto promises outside Dexie’s transaction context before calling `Dexie.waitFor`. This keeps subsequent writes in the original transaction even when a native promise rejects immediately. Rotation, delivery, access and note writes use this wrapper where crypto must run inside a transaction.
+
+For the same authenticated UUID, online login adopts the server role and email. Offline login uses the stored role. Previous emails remain in the account profile as local salt inputs for recovery, since changing the email changes the derived key. A mismatched transaction owner always goes into isolation.
+
+On a quota error during rotation with a previous key, the client retries once by keeping the original ciphertext locked. If even that smaller transaction or the identity write cannot fit, freeing space elsewhere and retrying sign-in is necessary. Keep the site data intact.
+
+The shared identity transaction saves the profile, verifier and session together after the account commit. If interrupted between commits, sign in with the new password. Offline login checks the account verifier first and can repair the shared copy. Reload rejects a session from an older key. Web Locks serialize recovery where supported. Each account write also checks the verifier inside its IndexedDB transaction, so a tab running this build cannot write under a stale key. Copy open text before signing out of a stale tab. Older builds lack this check. Recovery can collect their surviving writes, but cannot reconstruct data a previous build already overwrote.
 
 ## HTTP hardening
 

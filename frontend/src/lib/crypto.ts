@@ -146,25 +146,30 @@ export async function decryptText(encryptedPayload: string, key?: CryptoKey | nu
   }
 
   try {
-    const parts = encryptedPayload.split(':');
-    if (parts.length !== 3) return encryptedPayload;
-
-    const ivB64 = parts[1];
-    const cipherB64 = parts[2];
-
-    const iv = base64ToUint8Array(ivB64);
-    const cipherBuffer = base64ToUint8Array(cipherB64);
-
-    const decryptedBuffer = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: iv as unknown as BufferSource },
-      targetKey,
-      cipherBuffer as unknown as BufferSource
-    );
-
-    const dec = new TextDecoder();
-    return dec.decode(decryptedBuffer);
+    return await openCiphertext(encryptedPayload, targetKey);
   } catch (err) {
     console.warn('Decryption failed (key mismatch or corrupt data):', err);
     return '[DECRYPTION FAILED - SECURE DATA LOCKED]';
   }
+}
+
+// Recovery needs authenticated plaintext, never the display fallback from decryptText.
+export async function openCiphertext(value: string, key: CryptoKey) {
+  const parts = value.split(':');
+  if (parts.length !== 3 || parts[0] !== 'enc') throw new Error('Invalid ciphertext');
+  const algorithm = { name: 'AES-GCM', iv: base64ToUint8Array(parts[1]) };
+  const ciphertext = base64ToUint8Array(parts[2]);
+  const decrypt = () => crypto.subtle.decrypt(algorithm, key, ciphertext);
+  // A transient failure is not evidence that the password changed.
+  let bytes: ArrayBuffer;
+  try { bytes = await decrypt(); }
+  catch { bytes = await decrypt(); }
+  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+}
+
+export async function sealChecked(plain: string, key: CryptoKey) {
+  const sealed = await encryptText(plain, key);
+  if (sealed === plain || !sealed.startsWith('enc:') || await openCiphertext(sealed, key) !== plain)
+    throw new Error('Encryption unavailable');
+  return sealed;
 }

@@ -21,7 +21,7 @@ const syncVariantMap: Record<SyncState, { variant: StatusVariant; key: string; a
 
 export const SyncIndicator: React.FC = () => {
   const { isOfflineSession } = useAuth();
-  const { isOnline, syncState, pendingCount, pendingLogs, lastFailure, syncNow, clearSyncedLogs } = useSync();
+  const { isOnline, syncState, pendingCount, pendingLogs, hasLockedWork, lastFailure, syncNow, clearSyncedLogs } = useSync();
   const { t } = useI18n();
   const { showToast } = useOverlay();
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
@@ -117,7 +117,7 @@ export const SyncIndicator: React.FC = () => {
             <div className="flex-1 min-h-32 overflow-y-auto flex flex-col gap-2 pe-1">
               {pendingLogs.length === 0 ? (
                 <div className="py-12 text-center text-xs text-muted-foreground">
-                  {t.syncStatus.emptyQueue}
+                  {hasLockedWork ? t.auth.lockedWork : t.syncStatus.emptyQueue}
                 </div>
               ) : (
                 pendingLogs.map(log => (

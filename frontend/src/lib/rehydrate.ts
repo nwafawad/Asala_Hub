@@ -53,6 +53,7 @@ function receiptFor(old: CachedSubmission | undefined, fresh: CachedSubmission, 
 }
 
 async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
+  const verifier = store.verifier;
   const startId = (await store.transactionLogs.orderBy('id').last())?.id ?? 0;
   const dirty = new Set<string>();
   const failures = new Map<string, Pick<TransactionLogItem, 'action' | 'errorMessage'> & { id: number }>();
@@ -123,6 +124,7 @@ async function pull(store: AsalaHubDatabase, gradesOnly: boolean) {
   const applied: SubmissionReadDTO[] = [];
   await store.transaction('rw', [store.cachedCourses, store.cachedModules, store.cachedSubmissions,
     store.transactionLogs, store.privateCache], async () => {
+    if (store.verifier !== verifier) throw new Error('Account changed');
     if (!gradesOnly) await assertCourseAccessCurrent(store, access);
     await collect();
     for (const dto of courses) {

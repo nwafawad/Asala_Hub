@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
+import { lockedCounts } from '@/lib/passwordRecovery';
 import { db } from '@/lib/db';
 import { useAuth } from './AuthContext';
 import { useStorageUpdateListener } from '@/hooks/useStorageUpdateListener';
@@ -65,7 +66,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       // 3. Monitor Dexie IndexedDB Transaction Queue Size
-      const pendingCount = await store.transactionLogs.where('status').equals('pending').count();
+      const pendingCount = (await lockedCounts(store)).pending + await store.transactionLogs.where('status').equals('pending').count();
       if (store !== db) return;
       setQueueSize(pendingCount);
       setIsQueueFull(pendingCount >= 150);
