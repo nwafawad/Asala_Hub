@@ -82,7 +82,9 @@ The player requests protected files on demand. A learner can cancel the transfer
 
 ## Upgrading a learner device
 
-Deploy the access endpoint before installing the upgraded client. Arrange one online sign-in or reconnect for every learner. The new catalog needs a verified access snapshot even on an open server. Keep the old account store intact until pending work and any legacy rows are reconciled.
+Deploy the access endpoint before installing the upgraded client. Keep the old account store intact until pending work and any legacy rows are reconciled. Until the first successful access check, a student can use courses and lessons cached for that account, write notes and queue answers, quizzes and completion offline.
+
+The tradeoff is that an upgraded device can still show a course the student has since lost. In `enforce`, the server refuses new work for that course at sync. The device keeps the work for review. A damaged or wrong-account snapshot blocks course access until a verified refresh succeeds.
 
 A disconnected device can use its last verified snapshot until it reconnects. Withdrawing a student cannot recall copies on a disconnected device. After reconnect, verify **My Courses** and **My work** separately. A failed access refresh preserves the last good copy. In `enforce`, a verified empty snapshot removes cached course material while retaining the learner’s answers and files. In `off` and `prepare`, an empty list in the snapshot means the catalog is open. See [the recovery procedure](06-sync-engine.md#refreshing-course-access).
 

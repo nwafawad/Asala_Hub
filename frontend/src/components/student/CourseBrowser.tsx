@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { startViewTransition } from '@/lib/view-transition';
 import { db, type CachedCourse, type CachedModule } from '@/lib/db';
-import { assertCourseAccessCurrent } from '@/lib/courseAccess';
+import { assertStudentCourseCurrent } from '@/lib/studentCatalog';
 import { useI18n } from '@/context/I18nContext';
 import { useOverlay } from '@/context/OverlayContext';
 import { useStorage } from '@/context/StorageContext';
@@ -69,10 +69,10 @@ export const CourseBrowser: React.FC<CourseBrowserProps> = ({ onOpenAssignment }
   };
 
   const setCache = async (id: string, enabled: boolean, moduleId?: string) => {
-    if (!access || store !== db) return;
+    if (store !== db) return;
     try {
       await store.transaction('rw', store.privateCache, store.cachedCourses, store.cachedModules, async () => {
-        await assertCourseAccessCurrent(store, access);
+        await assertStudentCourseCurrent(store, access, id);
         if (moduleId) {
           await store.cachedModules.update(moduleId, { isCachedOffline: enabled });
         } else {
@@ -102,7 +102,7 @@ export const CourseBrowser: React.FC<CourseBrowserProps> = ({ onOpenAssignment }
         {new Date(access.verifiedAt).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' })}
       </time></p>}
       {!isOnline && access && <p>{text.offline}</p>}
-      {isOnline && (error || accessError || refreshFailed) && <p className="text-destructive">{text.failed}</p>}
+      {(error || (isOnline && (accessError || refreshFailed))) && <p className="text-destructive">{text.failed}</p>}
       {missing && !refreshingAccess && <p>{text.missing}</p>}
       {removed && <p>{text.removed}</p>}
     </div>
@@ -173,7 +173,7 @@ export const CourseBrowser: React.FC<CourseBrowserProps> = ({ onOpenAssignment }
           <option value="size">{text.size}</option>
         </select>
       </div>}
-      {checking ? <div role="status"><span className="sr-only">{text.checking}</span><SkeletonCard /></div>
+      {error ? null : checking ? <div role="status"><span className="sr-only">{text.checking}</span><SkeletonCard /></div>
         : !visible.length ? (
           <div role="status" className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card p-6 text-center">
             <FolderOpen aria-hidden className="size-9 text-muted-foreground" />

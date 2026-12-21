@@ -6,20 +6,19 @@ import { assertActive } from './offline';
 
 export type StudentCourse = CachedCourse & { cohorts: { id: string; name: string }[] };
 
-export function permitsCourse(access: CourseAccess | undefined, id: string): access is CourseAccess {
-  return !!access && (access.mode !== 'enforce' || access.courses.some(course => course.id === id));
+export function permitsCourse(access: CourseAccess | undefined, id: string) {
+  return access === undefined || access.mode !== 'enforce' || access.courses.some(course => course.id === id);
 }
 
-// A v10 cache predates access checks. Only an explicit open-catalog snapshot
-// allows every cached course. Never store the decrypted cohort names on a course.
+// An upgraded account can use its own cache until its first successful check.
+// An unreadable snapshot throws instead of taking this fallback.
 export async function readStudentCatalog(store = db) {
   assertActive(store);
-  const access = await readCourseAccess(store);
+  const access = await readCourseAccess(store, 'student');
   const courses: StudentCourse[] = [];
   const modules: CachedModule[] = [];
-  if (!access || access.actor_id !== store.ownerId) return { courses, modules, access: undefined };
-  const grants = new Map(access.courses.map(course => [course.id, course]));
-  const cached = access.mode === 'enforce'
+  const grants = new Map(access?.courses.map(course => [course.id, course]));
+  const cached = access?.mode === 'enforce'
     ? await store.cachedCourses.bulkGet([...grants.keys()]) : await store.cachedCourses.toArray();
   for (const course of cached) {
     if (!course) continue;
@@ -34,15 +33,22 @@ export async function readStudentCatalog(store = db) {
   return { courses, modules, access };
 }
 
+// A first snapshot can confirm an edit already in progress. Keep the strict
+// revision check for edits that started with a verified snapshot.
+export async function assertStudentCourseCurrent(store: AsalaHubDatabase, access: CourseAccess | undefined, id: string) {
+  if (access) return assertCourseAccessCurrent(store, access);
+  if (!permitsCourse(await readCourseAccess(store, 'student'), id)) throw new Error('Course unavailable');
+}
+
 // Called before encrypting a submission or quiz attempt. The returned check
 // runs in the same transaction as the queue insert, after any slow file work.
 export async function lessonWriteGuard(store: AsalaHubDatabase, lesson: CachedModule) {
   assertActive(store);
-  const access = await readCourseAccess(store);
+  const access = await readCourseAccess(store, 'student');
   if (!permitsCourse(access, lesson.courseId)) throw new Error('Course unavailable');
   return async () => {
     assertActive(store);
-    await assertCourseAccessCurrent(store, access);
+    await assertStudentCourseCurrent(store, access, lesson.courseId);
     const current = await store.cachedModules.get(lesson.id);
     if (!current || current.courseId !== lesson.courseId || current.type !== lesson.type ||
         (current.assessmentGeneration ?? 0) !== (lesson.assessmentGeneration ?? 0)) {

@@ -79,7 +79,7 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
   const [submitting, setSubmitting] = useState(false);
   const [reading, setReading] = useState(0);
   const [ready, setReady] = useState(false);
-  const [unavailable, setUnavailable] = useState<'removed' | 'unconfirmed' | 'failed'>();
+  const [unavailable, setUnavailable] = useState<'removed' | 'failed'>();
   const activeLesson = useRef<CachedModule | null>(null);
   const isSubmitted = delivery === 'synced';
   const editingDisabled = !ready || submitting || delivery === 'pending';
@@ -128,7 +128,7 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
     setReady(false);
     setUnavailable(undefined);
 
-    function block(reason: 'removed' | 'unconfirmed' | 'failed') {
+    function block(reason: 'removed' | 'failed') {
       activeLesson.current = null;
       setReady(false);
       setUnavailable(reason);
@@ -137,11 +137,10 @@ export const AssignmentWorkspace: React.FC<AssignmentWorkspaceProps> = ({ onBack
 
     async function load(ticket: number) {
       if (!user || store.ownerId !== user.id) return;
-      const access = await readCourseAccess(store);
-      const module = access && await store.cachedModules.get(assignmentId);
+      const access = await readCourseAccess(store, 'student');
+      const module = await store.cachedModules.get(assignmentId);
       const course = module && permitsCourse(access, module.courseId) && await store.cachedCourses.get(module.courseId);
       if (cancelled || ticket !== request || store !== db) return;
-      if (!access) return block('unconfirmed');
       if (!course || !module || !isAssignmentModule(module)) return block('removed');
       const generation = module.assessmentGeneration ?? 0;
       const row = await store.cachedSubmissions.where('assignmentId').equals(assignmentId)

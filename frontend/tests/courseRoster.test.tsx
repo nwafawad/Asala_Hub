@@ -6,7 +6,7 @@ import { setInMemoryKey, zeroKey } from '@/lib/crypto';
 import {
   readCourseRoster, readOwnedCourses, refreshCourseRoster, refreshOwnedCourses, rosterDenial,
 } from '@/lib/roster';
-import { seal } from '@/lib/offline';
+import { confirmCourses } from './studentCatalogFixture';
 import { useCourseRoster } from '@/hooks/useCourseRoster';
 import { dictionary, type Language } from '@/lib/dictionary';
 import { CohortRoster } from '@/components/educator/CohortRoster';
@@ -173,11 +173,6 @@ it('keeps a newer snapshot when a delayed denied request finishes last', async (
 const rosterKeys = async () => (await db.privateCache.toCollection().primaryKeys())
   .filter(key => String(key).startsWith('course-roster:')).sort();
 
-const sealedAccess = async (mode: 'off' | 'prepare') => db.privateCache.put({
-  id: 'course-access',
-  sealed: await seal({ actor_id: db.ownerId, mode, complete: true, revision: 'r', courses: [], verifiedAt: '' }),
-});
-
 it('purges dropped course registers, and all of them once access is verified off', async () => {
   const other = 'course-2';
   get.mockImplementation(async path => ({
@@ -195,11 +190,11 @@ it('purges dropped course registers, and all of them once access is verified off
   get.mockResolvedValueOnce({ data: [owned()] });
   await refreshOwnedCourses(db);
   expect(await rosterKeys()).toEqual(['course-roster:' + course]);
-  await sealedAccess('prepare');
+  await confirmCourses('prepare');
   get.mockResolvedValueOnce({ data: [owned()] });
   await refreshOwnedCourses(db);
   expect(await rosterKeys()).toEqual(['course-roster:' + course]);
-  await sealedAccess('off');
+  await confirmCourses('off');
   get.mockResolvedValueOnce({ data: [owned()] });
   await refreshOwnedCourses(db);
   expect(await rosterKeys()).toEqual([]);
