@@ -190,7 +190,7 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
         <div className="p-12 rounded-2xl bg-card border border-border flex flex-col items-center justify-center text-center gap-3">
           <FileText className="w-10 h-10 text-muted-foreground" />
           <h3 role="status" className="text-base font-bold text-foreground">
-            {error ? t.studentAccess.failed : !access ? t.studentAccess.unconfirmed
+            {error ? t.studentAccess.failed : !access && !courses.length ? t.studentAccess.unconfirmed
               : assignments.length ? t.studentAccess.noAssignmentMatch : t.studentAccess.noAssignments}
           </h3>
           {assignments.length > 0 && <button className="min-h-11 text-primary underline"

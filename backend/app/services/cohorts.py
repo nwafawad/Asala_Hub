@@ -111,16 +111,18 @@ def _project(session: Session, actor: User, change: CohortChange):
     incoming = _members(session, target) if target else {}
     selected = set(change.member_ids)
     people = set(members) | selected if change.status or change.enable_courses or change.disable_courses else selected
-    students = {uid: (name, status) for uid, name, status in session.exec(
-        select(User.id, User.full_name, User.status).where(
-            col(User.id).in_(people), User.role == UserRole.student))}
-    if any(uid not in students or ((change.member_status == "active" or uid not in members)
-            and students[uid][1] != AccountStatus.active) for uid in selected):
-        raise DomainException("Choose eligible students", 422)
+    accounts = {row.id: row for row in session.exec(
+        select(User.id, User.full_name, User.role, User.status).where(col(User.id).in_(people)))}
+    students = {uid for uid, user in accounts.items() if user.role == UserRole.student}
+    eligible = {uid for uid in students if accounts[uid].status == AccountStatus.active}
     if (change.member_status != "active" and selected - members.keys()) or (
         target and any(uid not in members or members[uid].status != "active" for uid in selected)
     ):
         raise DomainException("Missing source membership", 422)
+    if (change.member_status == "active" and selected - eligible) or (
+        change.member_status != "withdrawn" and selected - students
+    ):
+        raise DomainException("Choose eligible students", 422)
 
     enabled = {cid for cid, link in links.items() if link.enabled}
     added, removed = set(change.enable_courses), set(change.disable_courses)
@@ -132,7 +134,6 @@ def _project(session: Session, actor: User, change: CohortChange):
         raise DomainException("Choose available courses", 422)
     new_status = change.status or group.status
     next_member = "withdrawn" if target else change.member_status
-    eligible = {uid for uid, (_, state) in students.items() if state == AccountStatus.active}
     active = {uid for uid, m in members.items() if m.status == "active"}
     after_members = ((active - selected) | (selected if next_member == "active" else set())) & eligible
     if change.status == "active" and (not after_members or not new_courses.intersection(available)):
@@ -158,10 +159,10 @@ def _project(session: Session, actor: User, change: CohortChange):
     signature = []
     for uid in sorted(people):
         old, new = before[uid], after[uid]
-        name, state = students[uid]
-        details.append(dict(id=str(uid), name=name, gained=len(new-old), lost=len(old-new),
-                            retained=len(old & new), unplaced=not new and state == AccountStatus.active))
-        signature.append((uid, name, state, sorted(old), sorted(new)))
+        user = accounts[uid]
+        details.append(dict(id=str(uid), name=user.full_name, gained=len(new-old), lost=len(old-new),
+                            retained=len(old & new), unplaced=not new and uid in eligible))
+        signature.append((uid, user.full_name, user.role, user.status, sorted(old), sorted(new)))
     review = _json([actor.id, change.model_dump(mode="json"), target.revision if target else None, signature])
     result = {key: sum(person[key] for person in details) for key in ("gained", "lost", "retained", "unplaced")}
     result.update(students=details, review_token=hmac.new(settings.JWT_SECRET_KEY.encode(), review, sha256).hexdigest())

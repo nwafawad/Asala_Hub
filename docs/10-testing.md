@@ -2,12 +2,12 @@
 
 ## Test results
 
-The [single-server rehearsal](cohort-rehearsal.md) used synthetic accounts and a disposable database. The backend and build results are from the 16 December 2026 cohort rehearsal. The frontend checks include the password recovery changes on 22 December. For the earlier hardening release at `4410c9b`, see the [archived verification record](backend-hardening.md#verification-at-merge).
+The [single-server rehearsal](cohort-rehearsal.md) used synthetic accounts and a disposable database. The build result is from the 16 December 2026 cohort rehearsal. The backend result includes the cohort membership fixes on 21 December. The frontend checks on 22 December cover the offline catalog, cohort membership and password recovery changes together. For the earlier hardening release at `4410c9b`, see the [archived verification record](backend-hardening.md#verification-at-merge).
 
 | Suite | Command | Result |
 | :--- | :--- | :--- |
-| Backend | `python -m pytest -q -rs` from `backend/` with the full environment below | 249 passed, including migrated PostgreSQL tests and a separate restore rehearsal. |
-| Frontend | `npm test` from `frontend/` | 253 passed in 24 files. |
+| Backend | `python -m pytest -q -rs` from `backend/` with the full environment below | 257 passed, including migrated PostgreSQL tests and a separate restore rehearsal. |
+| Frontend | `npm test` from `frontend/` | 273 passed in 24 files. |
 | TypeScript | `npx tsc --noEmit --incremental false` | Passed. |
 | Lint | `npm run lint` | Passed with a known TypeScript coverage gap (P-17). |
 | Production build | `npm run build` | Passed. |
@@ -94,12 +94,12 @@ To check lint coverage, run `./node_modules/.bin/eslint --print-config src/compo
 | `test_account_hardening.py` | 6 | Import replay after password changes, seeding collisions and poll authorization |
 | `test_cohort_inventory.py`, `test_cohort_rollout.py` | 3 | Aggregate inventory, default mode and configuration validation |
 | `test_cohort_migration.py`, `test_enrollment.py` | 12 | Existing records, constraints, overlapping and inactive grants |
-| `test_cohort_changes.py`, `test_cohort_api.py` | 10 | Admin permissions, CSV matching, transfer, stale review and concurrent retries |
+| `test_cohort_changes.py`, `test_cohort_api.py` | 18 | Admin permissions, role changes, withdrawal, CSV matching and reactivation, transfer, stale review and concurrent retries |
 | `test_first_password.py`, `test_cohort_access.py`, `test_cohort_media.py` | 13 | New credentials, direct reads, history, media and stream expiry |
 | `test_cohort_sync.py` | 4 | Withdrawal ordering, accepted receipts, older payloads and query budgets |
 | `test_course_roster.py`, `test_course_roster_postgres.py` | 6 | Course ownership, filtering, pagination and distinct counts |
 | `test_cohort_pilot.py`, `test_cohort_readiness.py`, `test_cohort_readiness_postgres.py` | 22 | Bulk placement, retained grades, approval comparisons and a consistent read during withdrawal |
-| **Backend total** | **249** | |
+| **Backend total** | **257** | |
 
 ## Client regressions
 
@@ -111,8 +111,9 @@ To check lint coverage, run `./node_modules/.bin/eslint --print-config src/compo
 - `frontend/tests/submissionPolling.test.ts` covers metadata and batch polling, late commits, stale grades, retries, merge receipts, encrypted history, grade display and account isolation (21 tests).
 - `frontend/tests/answerLineage.test.ts` checks receipt identity, grade status and the transaction behind a correction (6 tests).
 - `frontend/tests/course-builder.test.tsx`, `import-recovery.test.tsx` and `syncReconnect.test.tsx` exercise local save failure, recovery key reuse and reconnect after a lost reply.
-- `frontend/tests/admin-placement.test.tsx`, `placement-picker.test.tsx`, `placementReview.test.tsx` and `adminReport.test.tsx` cover placement, multi-page selection, previews and administrator counts.
-- `frontend/tests/courseAccess.test.ts`, `accessHydration.test.ts`, `studentCourses.test.tsx`, `myWork.test.tsx` and `enrollmentRecovery.test.tsx` cover verified access, stale downloads, withdrawal and recovery.
+- `frontend/tests/admin-placement.test.tsx`, `placement-picker.test.tsx`, `placementReview.test.tsx` and `adminReport.test.tsx` cover placement, multi-page selection, reviewed reactivation through search and CSV, previews and administrator counts.
+- `frontend/tests/courseAccess.test.ts` (20 tests) checks upgraded caches, snapshot validation, failed refreshes and withdrawals. `frontend/tests/studentCourses.test.tsx` (15 tests) covers bilingual browsing, offline work before the first check, delivery with mocked receipts, and grants or denials during edits.
+- `frontend/tests/accessHydration.test.ts`, `myWork.test.tsx` and `enrollmentRecovery.test.tsx` cover stale downloads, retained work and reviewed retries.
 - `frontend/tests/hostedMedia.test.ts` and `lessonLabels.test.tsx` check protected recordings, playback and bilingual lesson controls.
 - `frontend/tests/courseRoster.test.tsx`, `assessmentReports.test.tsx` and `course-builder-ownership.test.tsx` cover register refresh, grade totals and editing permissions.
 
@@ -223,7 +224,7 @@ Run `python -m pytest -q tests/test_cohort*.py tests/test_enrollment.py tests/te
 
 ### Learner access and recovery
 
-Run from `frontend/` with `npm test -- --run tests/courseAccess.test.ts tests/accessHydration.test.ts tests/myWork.test.tsx tests/enrollmentRecovery.test.tsx tests/session.test.ts`. These tests use fake IndexedDB. They cover a populated v10 upgrade, independent device stores, blocked writes, stale responses, switching accounts, interrupted downloads, protected notes, retained files, a zero grade and reviewed recovery. The browser tests in the [pilot procedure](cohort-pilot.md) supplement these simulations.
+Run from `frontend/` with `npm test -- --run tests/courseAccess.test.ts tests/studentCourses.test.tsx tests/accessHydration.test.ts tests/myWork.test.tsx tests/enrollmentRecovery.test.tsx tests/session.test.ts`. These tests use fake IndexedDB. They cover a populated v10 upgrade, independent device stores, blocked writes, stale responses, switching accounts, interrupted downloads, protected notes, retained files, a zero grade and reviewed recovery. The browser tests in the [pilot procedure](cohort-pilot.md) supplement these simulations.
 
 For a manual check, open a lesson on one device and disconnect a second one. Withdraw the final grant, refresh the first device and reconnect the second. Check My work on both. A blocked file should remain on the originating device. Restore access and check the original assignment before retry. Repeat with a changed assessment or confirmed grade and verify the old upload stays blocked.
 

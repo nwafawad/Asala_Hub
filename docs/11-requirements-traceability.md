@@ -62,7 +62,7 @@ The [cohort guide](cohorts.md) describes the optional extension to these require
 
 | Related requirement | Implementation and evidence |
 | --- | --- |
-| FR 1.2 and FR 3.1 | The account snapshot controls offline course navigation. `tests/courseAccess.test.ts` and `tests/accessHydration.test.ts` in the frontend cover upgrades, revoked access and stale responses. |
+| FR 1.2 and FR 3.1 | Students can use their account cache offline before the first snapshot. Stored snapshots control access thereafter. `frontend/tests/courseAccess.test.ts`, `frontend/tests/studentCourses.test.tsx` and `frontend/tests/accessHydration.test.ts` cover upgrades, offline writes, revoked access and stale responses. |
 | FR 2.1 and FR 2.2 | `frontend/tests/enrollmentRecovery.test.tsx` and `backend/tests/test_cohort_sync.py` verify retained work, review and retries. |
 | FR 5.2 | `backend/tests/test_course_roster_postgres.py` checks overlapping membership across pages. `frontend/tests/assessmentReports.test.tsx` checks separate submission and grading counts. |
 | FR 6.1 | Account creation and placement are separate. `backend/tests/test_first_password.py` verifies the first-login marker. `backend/tests/test_cohort_pilot.py` verifies bulk placement, transfers, overlapping grants and history. `frontend/tests/placementReview.test.tsx` verifies multi-course confirmation. |

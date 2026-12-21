@@ -194,7 +194,7 @@ def preview_import(cohort_id: UUID, file: UploadFile, actor: Admin, session: Dat
     for start in range(0, len(candidates), 500):
         query = (
             select(User.id, User.full_name, User.email, User.role, User.status,
-                   col(CohortMember.id).label("membership_id"))
+                   col(CohortMember.status).label("membership_status"))
             .outerjoin(CohortMember, (CohortMember.student_id == User.id) & (CohortMember.cohort_id == cohort_id))
             .where(func.lower(User.email).in_(candidates[start:start + 500]))
         )
@@ -215,7 +215,7 @@ def preview_import(cohort_id: UUID, file: UploadFile, actor: Admin, session: Dat
             reason = "role"
         elif matches[0].status != AccountStatus.active:
             reason = "suspended"
-        elif matches[0].membership_id:
+        elif matches[0].membership_status not in (None, "withdrawn"):
             reason = "existing"
         else:
             reason = None

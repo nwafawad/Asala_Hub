@@ -3,10 +3,12 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { activateAccount, AsalaHubDatabase, db, type CachedModule } from '@/lib/db';
-import { setInMemoryKey, zeroKey } from '@/lib/crypto';
+import { encryptText, setInMemoryKey, zeroKey } from '@/lib/crypto';
 import { assertCourseAccessCurrent, readCourseAccess, readModuleState, refreshCourseAccess } from '@/lib/courseAccess';
 import { ASALA_STORAGE_UPDATED_EVENT } from '@/lib/events';
 import { protectSubmission, seal } from '@/lib/offline';
+import { lessonWriteGuard, readStudentCatalog } from '@/lib/studentCatalog';
+import { seedAssignment } from './studentCatalogFixture';
 
 const get = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: { get } }));
@@ -70,6 +72,9 @@ it('upgrades a populated v10 store and preserves work, files and receipts when a
   expect(await readCourseAccess(db)).toBeUndefined();
   expect(db.verno).toBe(11);
   expect(await db.cachedModules.count()).toBe(18);
+  const upgraded = await readStudentCatalog();
+  expect(upgraded.courses.map(c => c.id)).toEqual([grant.id, 'other']);
+  expect(upgraded.modules).toEqual([lesson]);
   const updated = vi.fn();
   window.addEventListener(ASALA_STORAGE_UPDATED_EVENT, updated);
   get.mockResolvedValue({ data: manifest() });
@@ -105,6 +110,69 @@ it('upgrades a populated v10 store and preserves work, files and receipts when a
   const restored = await readModuleState(db, [lesson.id, 'unseen']);
   expect(restored.get(lesson.id)).toEqual({ userNotes: lesson.userNotes, isCompleted: true });
   expect(restored.size).toBe(1);
+});
+
+it('keeps the upgraded cache usable through a failed or incomplete first check', async () => {
+  await seedAssignment('essay', grant.id);
+  get.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({ data: { ...manifest([]), complete: false } });
+  for (let i = 0; i < 2; i++) {
+    await expect(refreshCourseAccess(db, 'student')).rejects.toThrow();
+    const catalog = await readStudentCatalog();
+    expect(catalog.access).toBeUndefined();
+    expect(catalog.courses.map(c => c.id)).toEqual([grant.id]);
+    expect(catalog.modules.map(m => m.id)).toEqual(['essay']);
+  }
+  get.mockResolvedValueOnce({ data: manifest([]) });
+  await refreshCourseAccess(db, 'student');
+  expect(await db.cachedCourses.count()).toBe(0);
+  expect(await db.cachedModules.count()).toBe(0);
+  await seedAssignment('essay', grant.id);
+  get.mockResolvedValueOnce({ data: { ...manifest([], 'off'), complete: false } });
+  await expect(refreshCourseAccess(db, 'student')).rejects.toThrow();
+  expect((await readStudentCatalog()).courses).toEqual([]);
+  expect(await db.cachedModules.count()).toBe(1);
+});
+
+const saved = () => ({ ...manifest(), verifiedAt: new Date().toISOString() });
+
+const invalidSnapshots: [string, () => Promise<string>][] = [
+  ['corrupt ciphertext', async () => 'enc:broken'],
+  ['wrong key', async () => {
+    const sealed = await seal(saved());
+    setInMemoryKey(await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']));
+    return sealed;
+  }],
+  ['invalid JSON', () => encryptText('not JSON')],
+  ['wrong owner', () => seal({ ...saved(), ...manifest([grant], 'enforce', 'another') })],
+  ['unknown mode', () => seal({ ...saved(), ...manifest([], 'unknown') })],
+  ['incomplete', () => seal({ ...saved(), complete: false })],
+  ['invalid revision', () => seal({ ...saved(), revision: manifest([]).revision })],
+  ['invalid time', () => seal({ ...saved(), verifiedAt: 'invalid' })],
+  ['duplicate grants', () => seal({ ...saved(), ...manifest([grant, grant]) })],
+  ['invalid student grant', () => seal({ ...saved(), ...manifest([{ ...grant, cohorts: [] }]) })],
+];
+
+it.each(invalidSnapshots)('keeps saved lessons closed for a snapshot with %s', async (_, createRow) => {
+  await seedAssignment('essay', grant.id);
+  const essay = (await db.cachedModules.get('essay'))!;
+  const sealed = await createRow();
+  await db.privateCache.put({ id: 'course-access', sealed });
+  await expect(readStudentCatalog()).rejects.toThrow();
+  await expect(lessonWriteGuard(db, essay)).rejects.toThrow();
+  expect(await db.cachedModules.count()).toBe(1);
+  expect((await db.privateCache.get('course-access'))?.sealed).toBe(sealed);
+});
+
+it('repairs an unreadable snapshot only after a complete verified response', async () => {
+  await seedAssignment('essay', grant.id);
+  await db.privateCache.put({ id: 'course-access', sealed: 'enc:broken' });
+  get.mockResolvedValueOnce({ data: { ...manifest([]), complete: false } });
+  await expect(refreshCourseAccess(db, 'student')).rejects.toThrow();
+  await expect(readStudentCatalog()).rejects.toThrow();
+  expect(await db.cachedModules.count()).toBe(1);
+  get.mockResolvedValueOnce({ data: manifest() });
+  expect((await refreshCourseAccess(db, 'student')).changed).toBe(true);
+  expect((await readStudentCatalog()).courses.map(c => c.id)).toEqual([grant.id]);
 });
 
 it('keeps the last verified copy through failure, partial results, malformed scopes and account mismatches', async () => {

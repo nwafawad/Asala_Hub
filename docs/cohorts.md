@@ -20,6 +20,8 @@ Administrators create accounts and manage placement while connected. Educators c
 
 Students can belong to multiple cohorts. Each distinct course counts once when at least one active membership in an active cohort links to that available course. A draft or archived cohort, a disabled course link, or a suspended, completed or withdrawn membership grants no access of its own. A suspended account loses all protected server access.
 
+If a member's account no longer has the student role, administrators can still review and apply cohort status and course changes. The member stays on the membership list but receives no grants and counts toward neither activation nor the unplaced total. Administrators can withdraw that membership. Adding, activating, suspending, completing or transferring a non-student returns HTTP 422. A role change after preview requires a fresh review.
+
 Keep one answer per student and assignment. In `enforce`, losing the last grant stops new work and live course reads. Existing private submission history and the owner's ability to finish grading follow the current deletion rules. An active account can recover an exact receipt for a previously accepted upload. Hold unaccepted work for review if access ended before delivery. A disconnected device can use the last confirmed copy until it learns about a change.
 
 ### Assigning several courses to one cohort
@@ -30,7 +32,9 @@ Use a connected administrator account in `prepare` or `enforce`. Creating a stud
 2. Choose **Add students** and select active students. To match existing accounts by email, upload a UTF-8 CSV with an `email` column, choose **Preview CSV**, check skipped rows and choose **Select matched students**. Choose **Review changes** and **Confirm changes**.
 3. Choose **Assign courses**. Search by title or educator and select all intended courses, including across pages. Choose **Review changes**. Check the cohort code, each course title, educator and short ID, even when the number of new grants is zero. Choose **Confirm changes**.
 4. For a draft, choose **Activate cohort** once at least one active student and one course are linked. Review the gains, losses and students left without courses, then confirm. In `prepare`, activation changes the proposed register while the catalog stays open.
-5. Check **Assigned courses** and have each educator verify the **Student Register** for their course. Later additions to an active cohort inherit its enabled courses. Linking another course includes every active member with an active account.
+5. Check **Assigned courses** and have each educator verify the **Student Register** for their course. Later additions to an active cohort inherit its enabled courses. Linking another course includes every active member with an active student account.
+
+To bring a withdrawn student back, use **Add students**. Search and CSV matching both mark eligible students as **Previously withdrawn**. Review and confirm to reactivate the same membership and preserve its audit history. Only active student accounts qualify. CSV reports active, suspended and completed memberships as `existing`. To change those memberships, select them in the member list.
 
 To move active members between two active cohorts, select the students in the source register, choose **Transfer** and select the destination. Review the effect before confirming. The server withdraws the source memberships and activates the destination memberships together. If another change invalidates the preview, reload and review again.
 
@@ -82,7 +86,9 @@ The player requests protected files on demand. A learner can cancel the transfer
 
 ## Upgrading a learner device
 
-Deploy the access endpoint before installing the upgraded client. Arrange one online sign-in or reconnect for every learner. The new catalog needs a verified access snapshot even on an open server. Keep the old account store intact until pending work and any legacy rows are reconciled.
+Deploy the access endpoint before installing the upgraded client. Keep the old account store intact until pending work and any legacy rows are reconciled. Until the first successful access check, a student can use courses and lessons cached for that account, write notes and queue answers, quizzes and completion offline.
+
+The tradeoff is that an upgraded device can still show a course the student has since lost. In `enforce`, the server refuses new work for that course at sync. The device keeps the work for review. A damaged or wrong-account snapshot blocks course access until a verified refresh succeeds.
 
 A disconnected device can use its last verified snapshot until it reconnects. Withdrawing a student cannot recall copies on a disconnected device. After reconnect, verify **My Courses** and **My work** separately. A failed access refresh preserves the last good copy. In `enforce`, a verified empty snapshot removes cached course material while retaining the learner’s answers and files. In `off` and `prepare`, an empty list in the snapshot means the catalog is open. See [the recovery procedure](06-sync-engine.md#refreshing-course-access).
 

@@ -12,6 +12,7 @@ from app.core.exceptions import DomainException
 from app.models import Cohort, CohortCourse, CohortMember, CohortReceipt, Course, User, UserRole
 from app.models.audit import AdminAuditEvent
 from app.schemas.cohorts import CohortChange, CohortCreate
+from app.scripts.cohort_readiness import readiness
 from app.services.cohorts import apply_change, create_cohort, preview
 from test_sync_postgres import pg  # noqa: F401
 
@@ -47,6 +48,86 @@ def confirm(session, admin, edit):
     impact = preview(session, admin, edit)
     apply_change(session, admin, edit, uuid4(), impact["review_token"])
     return impact
+
+
+def test_group_changes_ignore_nonstudent_grants(session, client, admin_token_headers):
+    admin, first, second, (math, databases, _) = setup_school(session)
+    core = draft(session, admin, "CORE")
+    confirm(session, admin, change(core, member_ids=[first, second], enable_courses=[math]))
+    session.get(User, first).role = UserRole.educator
+    session.commit()
+
+    for action, counts in [
+        (dict(status="active"), (1, 0, 0)),
+        (dict(enable_courses=[databases]), (1, 0, 1)),
+        (dict(disable_courses=[math]), (0, 1, 1)),
+    ]:
+        impact = confirm(session, admin, change(core, **action))
+        assert (impact["gained"], impact["lost"], impact["retained"]) == counts
+        assert impact["unplaced"] == 0
+        assert dict(id=str(first), name="Sample", gained=0, lost=0, retained=0, unplaced=False) in impact["students"]
+
+    members = client.get(f"/admin/cohorts/{core.id}/members", headers=admin_token_headers).json()
+    assert {member["id"] for member in members} == {str(first), str(second)}
+    roster = client.get(f"/courses/{databases}/roster", headers=admin_token_headers).json()
+    assert [row["student_id"] for row in roster["students"]] == [str(second)]
+    report = readiness(session)
+    assert (report["placed_students"], report["unplaced_students"]) == (1, 0)
+
+
+def test_nonstudent_cannot_supply_activation_or_receive_membership_changes(session):
+    admin, first, second, courses = setup_school(session)
+    core, lab = draft(session, admin, "CORE"), draft(session, admin, "LAB")
+    confirm(session, admin, change(core, member_ids=[first], enable_courses=courses, status="active"))
+    confirm(session, admin, change(lab, member_ids=[second], enable_courses=courses, status="active"))
+    session.get(User, first).role = UserRole.educator
+    session.commit()
+
+    invalid = [change(core, member_ids=[first], member_status=status)
+               for status in ("active", "suspended", "completed")]
+    invalid.extend([
+        change(core, status="active"),
+        change(core, member_ids=[first], transfer_to=lab.id),
+        change(lab, member_ids=[first]),
+        change(lab, member_ids=[first], member_status="withdrawn"),
+        change(core, member_ids=[uuid4()], member_status="withdrawn"),
+        change(core, member_ids=[uuid4()]),
+    ])
+    for edit in invalid:
+        with pytest.raises(DomainException) as exc:
+            preview(session, admin, edit)
+        assert exc.value.status_code == 422
+
+
+def test_withdraw_nonstudent_and_retry(session):
+    admin, first, _, courses = setup_school(session)
+    core = draft(session, admin, "CORE")
+    confirm(session, admin, change(core, member_ids=[first], enable_courses=courses, status="active"))
+    session.get(User, first).role = UserRole.educator
+    session.commit()
+    edit = change(core, member_ids=[first], member_status="withdrawn")
+    impact = preview(session, admin, edit)
+    assert impact["students"] == [dict(id=str(first), name="Sample", gained=0, lost=0, retained=0, unplaced=False)]
+    operation = uuid4()
+    result = apply_change(session, admin, edit, operation, impact["review_token"])
+    assert apply_change(session, admin, edit, operation, impact["review_token"]) == result
+    assert core.revision == edit.revision + 1
+    assert session.exec(select(CohortMember.status)).one() == "withdrawn"
+
+
+def test_role_change_invalidates_review_even_without_grants(session):
+    admin, first, _, courses = setup_school(session)
+    core = draft(session, admin, "CORE")
+    confirm(session, admin, change(core, member_ids=[first]))
+    edit = change(core, enable_courses=courses)
+    token = preview(session, admin, edit)["review_token"]
+    session.get(User, first).role = UserRole.educator
+    session.commit()
+    with pytest.raises(DomainException) as exc:
+        apply_change(session, admin, edit, uuid4(), token)
+    assert exc.value.status_code == 409
+    assert not session.exec(select(CohortCourse.id)).all()
+    assert confirm(session, admin, edit)["unplaced"] == 0
 
 
 def test_transfer_retains_shared_subject_and_commits_both_memberships(session):
