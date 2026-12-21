@@ -11,6 +11,7 @@ type Props = {
   onChange: (ids: string[]) => void;
   kind: 'students' | 'courses';
   existing: string[];
+  withdrawn?: ReadonlySet<string>;
   // Reports each checked course so a review can name it after paging or searching away.
   onPick?: (course: Course) => void;
 };
@@ -28,7 +29,7 @@ export function PlacementPicker(props: Props) {
   return <Directory key={props.cohortId + props.kind} {...props} />;
 }
 
-function Directory({ cohortId, selected, existing, onChange, onPick, kind }: Props) {
+function Directory({ cohortId, selected, existing, withdrawn, onChange, onPick, kind }: Props) {
   const { t } = useI18n();
   const labels = t.placement.picker;
   const students = kind === 'students';
@@ -93,6 +94,7 @@ function Directory({ cohortId, selected, existing, onChange, onPick, kind }: Pro
                     {'title' in row ? <><bdi>{row.educator_name}</bdi> · <bdi>{row.id.slice(0, 8)}</bdi></> : <bdi>{row.email}</bdi>}
                   </span>
                   {disabled && <span className="text-xs font-semibold text-primary">{labels.linked}</span>}
+                  {withdrawn?.has(row.id) && <span className="text-xs font-semibold">{labels.previouslyWithdrawn}</span>}
                 </span>
               </label>
             );
@@ -111,12 +113,12 @@ function Directory({ cohortId, selected, existing, onChange, onPick, kind }: Pro
           </button>
         </>}
       </div>
-      {students && <CsvMatch cohortId={cohortId} existing={existing} selected={selected} onChange={onChange} />}
+      {students && <CsvMatch cohortId={cohortId} existing={existing} withdrawn={withdrawn} selected={selected} onChange={onChange} />}
     </div>
   );
 }
 
-function CsvMatch({ cohortId, existing, selected, onChange }: Omit<Props, 'kind'>) {
+function CsvMatch({ cohortId, existing, withdrawn, selected, onChange }: Omit<Props, 'kind'>) {
   const { t } = useI18n();
   const labels = t.placement.picker;
   const [file, setFile] = useState<File>();
@@ -168,6 +170,7 @@ function CsvMatch({ cohortId, existing, selected, onChange }: Omit<Props, 'kind'
           </li>)}
           {report.matched.map(student => <li key={student.id} className="py-1">
             <bdi>{student.full_name}</bdi> · <bdi>{student.email}</bdi>
+            {withdrawn?.has(student.id) && <> · {labels.previouslyWithdrawn}</>}
           </li>)}
         </ul>
         <div className="flex flex-wrap gap-2">

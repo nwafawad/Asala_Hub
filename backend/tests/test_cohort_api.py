@@ -1,5 +1,6 @@
 """Cohort administration requires explicit review and admin access."""
 
+import json
 from uuid import UUID, uuid4
 
 import pytest
@@ -7,6 +8,7 @@ from sqlmodel import select
 
 from app.core.config import settings
 from app.models import AccountStatus, CohortMember, Course, User, UserRole
+from app.models.audit import AdminAuditEvent
 
 GROUP = {"code": " se1 ", "name": "Year One", "term": "2026"}
 ROOT = "/admin/cohorts"
@@ -110,9 +112,10 @@ def test_csv_matches_existing_students_only(client, session, admin_token_headers
     ).encode())
     assert response.status_code == 200
     assert response.json() == {
-        "matched": [{"id": str(test_student.id), "email": test_student.email, "full_name": test_student.full_name}],
+        "matched": [{"id": str(test_student.id), "email": test_student.email, "full_name": test_student.full_name},
+                    {"id": str(student.id), "email": student.email, "full_name": student.full_name}],
         "errors": [{"row": index, "reason": reason} for index, reason in enumerate(
-            ["duplicate", "missing", "ambiguous", "suspended", "role", "existing"], start=2)],
+            ["duplicate", "missing", "ambiguous", "suspended", "role"], start=2)],
     }
     assert session.exec(select(User.id, User.password_hash)).all() == before
     assert session.exec(select(CohortMember.status)).one() == "withdrawn"
@@ -120,3 +123,61 @@ def test_csv_matches_existing_students_only(client, session, admin_token_headers
                 b"email\n" + b"a@example.org\n" * 5001):
         assert upload(bad).status_code == 422
     assert upload(b"x" * (2 * 1024 * 1024 + 1)).status_code == 413
+
+
+@pytest.mark.parametrize("status", ["active", "suspended", "completed"])
+def test_csv_checks_accounts_before_membership(client, session, admin_token_headers, test_student, test_educator, status):
+    auth = admin_token_headers
+    group = client.post(ROOT, headers=auth, json=GROUP).json()
+    cohort_id = UUID(group["id"])
+    paused = User(full_name="Paused", email="paused@example.org", password_hash="disabled",
+                  role=UserRole.student, status=AccountStatus.suspended)
+    session.add(paused)
+    session.flush()
+    session.add_all([
+        CohortMember(cohort_id=cohort_id, student_id=test_student.id, status=status),
+        CohortMember(cohort_id=cohort_id, student_id=test_educator.id, status=status),
+        CohortMember(cohort_id=cohort_id, student_id=paused.id, status="withdrawn"),
+    ])
+    session.commit()
+    csv = f"email\n{test_student.email}\n{test_educator.email}\n{paused.email}\n"
+    response = client.post(f"{ROOT}/{cohort_id}/members/preview-import", headers=auth,
+                           files={"file": ("group.csv", csv, "text/csv")})
+    assert response.json() == {
+        "matched": [],
+        "errors": [{"row": 1, "reason": "existing"}, {"row": 2, "reason": "role"},
+                   {"row": 3, "reason": "suspended"}],
+    }
+
+
+def test_csv_reactivates_withdrawn_membership_in_place(client, session, admin_token_headers, test_student, test_educator):
+    auth = admin_token_headers
+    group = client.post(ROOT, headers=auth, json=GROUP).json()
+    course = Course(educator_id=test_educator.id, title="Math", description="")
+    session.add(course)
+    session.commit()
+    uid = str(test_student.id)
+
+    def review_and_apply(revision, **fields):
+        edit = dict(cohort_id=group["id"], revision=revision, **fields)
+        impact = client.post(CHANGES + "/preview", headers=auth, json=edit).json()
+        body = dict(change=edit, operation_id=str(uuid4()), review_token=impact["review_token"])
+        result = client.post(CHANGES + "/apply", headers=auth, json=body).json()
+        assert result["revision"] == revision + 1
+        assert result["gained"] == impact["gained"]
+        return result
+
+    review_and_apply(1, member_ids=[uid], enable_courses=[str(course.id)], status="active")
+    review_and_apply(2, member_ids=[uid], member_status="withdrawn")
+    membership_id = session.exec(select(CohortMember.id)).one()
+    report = client.post(f"{ROOT}/{group['id']}/members/preview-import", headers=auth,
+                         files={"file": ("group.csv", f"email\n{test_student.email}\n", "text/csv")}).json()
+    assert report["errors"] == []
+    ids = [row["id"] for row in report["matched"]]
+    assert ids == [uid]
+    assert session.exec(select(CohortMember.status)).one() == "withdrawn"
+    assert review_and_apply(3, member_ids=ids, member_status="active")["gained"] == 1
+    assert session.exec(select(CohortMember.id, CohortMember.status)).one() == (membership_id, "active")
+    events = [json.loads(data) for data in session.exec(select(AdminAuditEvent.metadata_json))]
+    assert {event["result"]["revision"]: event["before"]["members"][uid]
+            for event in events if "change" in event} == {2: None, 3: "active", 4: "withdrawn"}
