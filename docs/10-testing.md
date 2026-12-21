@@ -1,13 +1,13 @@
 # 10. Testing
 
-## Test results as of 16 December 2026
+## Test results
 
-The [single-server rehearsal](cohort-rehearsal.md) used synthetic accounts and a disposable database. The results below cover the seven cohort changes. For the earlier hardening release at `4410c9b`, see the [archived verification record](backend-hardening.md#verification-at-merge).
+The [single-server rehearsal](cohort-rehearsal.md) used synthetic accounts and a disposable database. The results below are from 16 December 2026, with the frontend suite updated on 21 December after the offline catalog fix. For the earlier hardening release at `4410c9b`, see the [archived verification record](backend-hardening.md#verification-at-merge).
 
 | Suite | Command | Result |
 | :--- | :--- | :--- |
 | Backend | `python -m pytest -q -rs` from `backend/` with the full environment below | 249 passed, including migrated PostgreSQL tests and a separate restore rehearsal. |
-| Frontend | `npm test` from `frontend/` | 179 passed in 24 files. |
+| Frontend | `npm test` from `frontend/` | 197 passed in 24 files. |
 | TypeScript | `npx tsc --noEmit --incremental false` | Passed. |
 | Lint | `npm run lint` | Passed with a known TypeScript coverage gap (P-17). |
 | Production build | `npm run build` | Passed. |
@@ -112,7 +112,8 @@ To check lint coverage, run `./node_modules/.bin/eslint --print-config src/compo
 - `frontend/tests/answerLineage.test.ts` checks receipt identity, grade status and the transaction behind a correction (6 tests).
 - `frontend/tests/course-builder.test.tsx`, `import-recovery.test.tsx` and `syncReconnect.test.tsx` exercise local save failure, recovery key reuse and reconnect after a lost reply.
 - `frontend/tests/admin-placement.test.tsx`, `placement-picker.test.tsx`, `placementReview.test.tsx` and `adminReport.test.tsx` cover placement, multi-page selection, previews and administrator counts.
-- `frontend/tests/courseAccess.test.ts`, `accessHydration.test.ts`, `studentCourses.test.tsx`, `myWork.test.tsx` and `enrollmentRecovery.test.tsx` cover verified access, stale downloads, withdrawal and recovery.
+- `frontend/tests/courseAccess.test.ts` (20 tests) checks upgraded caches, snapshot validation, failed refreshes and withdrawals. `frontend/tests/studentCourses.test.tsx` (15 tests) covers bilingual browsing, offline work before the first check, delivery with mocked receipts, and grants or denials during edits.
+- `frontend/tests/accessHydration.test.ts`, `myWork.test.tsx` and `enrollmentRecovery.test.tsx` cover stale downloads, retained work and reviewed retries.
 - `frontend/tests/hostedMedia.test.ts` and `lessonLabels.test.tsx` check protected recordings, playback and bilingual lesson controls.
 - `frontend/tests/courseRoster.test.tsx`, `assessmentReports.test.tsx` and `course-builder-ownership.test.tsx` cover register refresh, grade totals and editing permissions.
 
@@ -220,7 +221,7 @@ Run `python -m pytest -q tests/test_cohort*.py tests/test_enrollment.py tests/te
 
 ### Learner access and recovery
 
-Run from `frontend/` with `npm test -- --run tests/courseAccess.test.ts tests/accessHydration.test.ts tests/myWork.test.tsx tests/enrollmentRecovery.test.tsx tests/session.test.ts`. These tests use fake IndexedDB. They cover a populated v10 upgrade, independent device stores, blocked writes, stale responses, switching accounts, interrupted downloads, protected notes, retained files, a zero grade and reviewed recovery. The browser tests in the [pilot procedure](cohort-pilot.md) supplement these simulations.
+Run from `frontend/` with `npm test -- --run tests/courseAccess.test.ts tests/studentCourses.test.tsx tests/accessHydration.test.ts tests/myWork.test.tsx tests/enrollmentRecovery.test.tsx tests/session.test.ts`. These tests use fake IndexedDB. They cover a populated v10 upgrade, independent device stores, blocked writes, stale responses, switching accounts, interrupted downloads, protected notes, retained files, a zero grade and reviewed recovery. The browser tests in the [pilot procedure](cohort-pilot.md) supplement these simulations.
 
 For a manual check, open a lesson on one device and disconnect a second one. Withdraw the final grant, refresh the first device and reconnect the second. Check My work on both. A blocked file should remain on the originating device. Restore access and check the original assignment before retry. Repeat with a changed assessment or confirmed grade and verify the old upload stays blocked.
 

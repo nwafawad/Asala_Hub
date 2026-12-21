@@ -39,7 +39,7 @@ export async function reviewEnrollment(store: AsalaHubDatabase, item: Transactio
   const submission = log.entityType.toLowerCase() === 'submission';
   const moduleId = submission ? String(payload.assignment_id ?? '').replace(/^assign-/, '') : log.entityId;
   const module = await store.cachedModules.get(moduleId);
-  if (!module || !granted(store, await readCourseAccess(store), module.courseId)) return 'enrollment_required';
+  if (!module || !granted(store, await readCourseAccess(store, 'student'), module.courseId)) return 'enrollment_required';
   const generation = module.assessmentGeneration ?? 0;
   const review: EnrollmentReview = { log, moduleId, courseId: module.courseId, generation,
     title: module.title, titleAr: module.titleAr, files: [] };
@@ -74,7 +74,7 @@ export async function reviewEnrollment(store: AsalaHubDatabase, item: Transactio
 export async function verifyEnrollmentRetry(store: AsalaHubDatabase, review: EnrollmentReview) {
   assertActive(store);
   if (!navigator.onLine) return 'enrollment_check';
-  const access = await readCourseAccess(store);
+  const access = await readCourseAccess(store, 'student');
   if (!access || !granted(store, access, review.courseId)) return 'enrollment_required';
   const { log, moduleId, courseId, generation, version } = review;
   const course = '/courses/' + encodeURIComponent(courseId);

@@ -32,7 +32,7 @@ flowchart TD
 | The app is offline | Keep working on previously opened material. Leave the device data intact. |
 | The screen is locked | Unlock with your account password or configured PIN. A PIN unlocks this device only. If the app needs server credentials, use the password. |
 | **Sign in to sync** | Check the displayed email. Enter the account password, or choose **Keep working offline** and return later. The same option is available from **Sync Now** for queued work. |
-| **Connect to confirm your courses** | Sign in online and choose **Refresh courses**. After an upgrade, the app needs to confirm your course list once, even if you already saved lessons. |
+| **No courses saved on this device** | Sign in online and choose **Refresh courses** to download your courses. If you already saved lessons before the upgrade, you can keep working on them offline. |
 | **No courses assigned yet** | Ask your administrator to check your cohort and its courses, then choose **Refresh courses**. |
 | A connection error | Give the server time to respond. Queued uploads retry automatically with a usable session. If a password prompt timed out, retry it when the server is reachable. |
 | The password is rejected or the account differs | Check the account with your institution. Leave the original browser data in place, especially after a password reset. |

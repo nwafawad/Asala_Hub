@@ -24,13 +24,15 @@ function distinctIds(rows: { id: string }[]) {
 }
 
 // Course pages can be incomplete. Only a full, valid manifest may revoke access.
-async function verify(data: Manifest, owner: string, role: string) {
+async function verify(data: Manifest, owner: string, role?: string) {
+  // Shared readers (such as hydration) can see either role, never a mix.
+  const student = role ? role === 'student' : !!data?.courses?.[0]?.cohorts?.length;
   if (data?.actor_id !== owner || data.complete !== true ||
       !['off', 'prepare', 'enforce'].includes(data.mode) || !distinctIds(data.courses) ||
       (data.mode !== 'enforce' && data.courses.length) ||
       data.courses.some(course => typeof course.educator_name !== 'string' ||
         !distinctIds(course.cohorts) || course.cohorts.some(source => typeof source.name !== 'string') ||
-        (role === 'student') !== (course.cohorts.length > 0))) {
+        student !== (course.cohorts.length > 0))) {
     throw new Error('Incomplete course access');
   }
   // Match the compact UTF-8 JSON used by backend/app/routers/access.py.
@@ -38,18 +40,25 @@ async function verify(data: Manifest, owner: string, role: string) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
   const revision = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
   if (revision !== data.revision) throw new Error('Course access revision mismatch');
-  return { ...data, verifiedAt: new Date().toISOString() };
 }
 
-export async function readCourseAccess(store: AsalaHubDatabase): Promise<CourseAccess | undefined> {
+async function openSnapshot(sealed: string, owner: string, role?: string) {
+  const snapshot = await unseal<CourseAccess>(sealed);
+  await verify(snapshot, owner, role);
+  if (typeof snapshot.verifiedAt !== 'string' || !Number.isFinite(Date.parse(snapshot.verifiedAt))) {
+    throw new Error('Invalid course access time');
+  }
+  return snapshot;
+}
+
+export async function readCourseAccess(store: AsalaHubDatabase, role?: string): Promise<CourseAccess | undefined> {
   assertActive(store);
   const row = await store.privateCache.get(manifestKey);
   assertActive(store);
-  if (!row) return;
-  const read = unseal<CourseAccess>(row.sealed);
+  if (row === undefined) return;
+  const read = openSnapshot(row.sealed, store.ownerId!, role);
   const snapshot = Dexie.currentTransaction ? await Dexie.waitFor(read) : await read;
   assertActive(store);
-  if (snapshot.actor_id !== store.ownerId) throw new Error('Unexpected course access owner');
   return snapshot;
 }
 
@@ -107,10 +116,12 @@ async function refresh(store: AsalaHubDatabase, role: string) {
     signal: store.abort.signal, headers: { 'X-Asala-Actor': store.ownerId },
   });
   assertActive(store);
-  const snapshot = await verify(data, store.ownerId!, role);
-  const previous = before && await unseal<CourseAccess>(before.sealed);
+  await verify(data, store.ownerId!, role);
+  const snapshot = { ...data, verifiedAt: new Date().toISOString() };
+  // Only a verified server response can replace an unreadable local copy.
+  const changed = !before || await openSnapshot(before.sealed, store.ownerId!, role)
+    .then(previous => previous.revision !== snapshot.revision, () => true);
   assertActive(store);
-  const changed = previous?.revision !== snapshot.revision;
   const sealed = await seal(snapshot);
   assertActive(store);
   await store.transaction('rw', [store.privateCache, store.cachedCourses, store.cachedModules], async () => {
