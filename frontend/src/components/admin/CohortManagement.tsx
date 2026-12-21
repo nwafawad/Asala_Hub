@@ -154,7 +154,12 @@ function Placement({ group, groups, reload, imported, clear }: {
   const [picked, setPicked] = useState<Record<string, Course>>({});
   const active = members.filter(m => m.status === 'active' && m.account_status === 'active');
   const archived = group.status === 'archived';
-  const existing = new Set(members.map(m => m.id));
+  const existing = new Set<string>();
+  const withdrawn = new Set<string>();
+  for (const member of members) {
+    if (member.status === 'withdrawn') withdrawn.add(member.id);
+    else existing.add(member.id);
+  }
   const newIds = imported.map(s => s.id).filter(id => !existing.has(id));
   const toggle = (ids: string[], id: string) => ids.includes(id) ? ids.filter(i => i !== id) : [...ids, id];
   const list = members.filter(m => (m.full_name + ' ' + m.email).toLowerCase().includes(query.trim().toLowerCase()));
@@ -241,9 +246,10 @@ function Placement({ group, groups, reload, imported, clear }: {
         {picker && <div className="space-y-3">
           <PlacementPicker key={picker} kind={picker} cohortId={group.id} selected={selected}
             onChange={setSelected} existing={picker === 'students' ? [...existing] : courses.map(c => c.id)}
+            withdrawn={picker === 'students' ? withdrawn : undefined}
             onPick={course => setPicked(known => ({ ...known, [course.id]: course }))}/>
           <button className={primary} disabled={!selected.length} onClick={() => picker === 'students'
-            ? preview({ member_ids:selected },p.addStudents) : preview({ enable_courses:selected },p.assignCourses)}>
+            ? preview({ member_ids:selected, member_status:'active' },p.addStudents) : preview({ enable_courses:selected },p.assignCourses)}>
             {p.review} ({selected.length})
           </button>
         </div>}

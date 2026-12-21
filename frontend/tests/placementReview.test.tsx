@@ -112,3 +112,39 @@ it('identifies unlinked courses and the transfer destination by code in Arabic',
   expect(modal()).toContain('Y1-A · Year 1 · 2026 · ' + p.transfer + ' · Y1-B · Year 1 · 2027');
   expect(view.root.findAllByProps({ 'aria-label': p.assigned })).toHaveLength(0);
 });
+
+it.each(['search', 'CSV'])('reviews and reactivates only withdrawn members via %s', async source => {
+  const p = dictionary.en.placement;
+  const members = ['withdrawn', 'active', 'suspended', 'completed'].map(status => ({
+    id: status, full_name: status, email: status + '@example.org', status, account_status: 'active',
+  }));
+  const routes: Record<string, unknown> = {
+    '/admin/cohorts': groups,
+    '/admin/cohort-mode': { mode: 'prepare' },
+    '/admin/cohorts/c1/members': members,
+    '/admin/cohorts/c1/courses': [],
+    '/admin/users': members,
+  };
+  get.mockImplementation(async (url: string) => ({ data: routes[url] }));
+  await act(async () => { view = create(<CohortManagement />); });
+  await press(p.addStudents);
+  if (source === 'search') {
+    expect(pickerBoxes().map(box => box.props.disabled)).toEqual([false, true, true, true]);
+    expect(textOf(pickerBoxes()[0].parent!)).toContain(p.picker.previouslyWithdrawn);
+    await act(async () => { pickerBoxes()[0].props.onChange({ target: { checked: true } }); });
+  } else {
+    post.mockResolvedValueOnce({ data: { matched: members, errors: [] } });
+    const file = new File(['email\n' + members.map(m => m.email).join('\n')], 'group.csv');
+    await act(async () => { view.root.findByProps({ type: 'file' }).props.onChange({ target: { files: [file] } }); });
+    await press(p.picker.preview);
+    expect(button(p.picker.add).props.disabled).toBe(false);
+    expect(textOf(view.root.findByType(PlacementPicker).findByType('ul'))).toContain(p.picker.previouslyWithdrawn);
+    await press(p.picker.add);
+  }
+  await press(p.review);
+  const change = { cohort_id: 'c1', revision: 3, member_ids: ['withdrawn'], member_status: 'active' };
+  expect(post).toHaveBeenLastCalledWith('/admin/cohort-changes/preview', change);
+  await press(p.confirm);
+  expect(post).toHaveBeenLastCalledWith('/admin/cohort-changes/apply',
+    { change, operation_id: 'op-1', review_token: 'tok' });
+});

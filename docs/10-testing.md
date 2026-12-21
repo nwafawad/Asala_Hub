@@ -1,5 +1,9 @@
 # 10. Testing
 
+## Cohort membership checks on 21 December 2026
+
+All 257 backend tests passed, including the migrated PostgreSQL suites and the restore rehearsal. All 181 frontend tests in 24 files passed, along with TypeScript and lint. The lint coverage gap (P-17) remains.
+
 ## Test results as of 16 December 2026
 
 The [single-server rehearsal](cohort-rehearsal.md) used synthetic accounts and a disposable database. The results below cover the seven cohort changes. For the earlier hardening release at `4410c9b`, see the [archived verification record](backend-hardening.md#verification-at-merge).
@@ -94,12 +98,12 @@ To check lint coverage, run `./node_modules/.bin/eslint --print-config src/compo
 | `test_account_hardening.py` | 6 | Import replay after password changes, seeding collisions and poll authorization |
 | `test_cohort_inventory.py`, `test_cohort_rollout.py` | 3 | Aggregate inventory, default mode and configuration validation |
 | `test_cohort_migration.py`, `test_enrollment.py` | 12 | Existing records, constraints, overlapping and inactive grants |
-| `test_cohort_changes.py`, `test_cohort_api.py` | 10 | Admin permissions, CSV matching, transfer, stale review and concurrent retries |
+| `test_cohort_changes.py`, `test_cohort_api.py` | 18 | Admin permissions, role changes, withdrawal, CSV matching and reactivation, transfer, stale review and concurrent retries |
 | `test_first_password.py`, `test_cohort_access.py`, `test_cohort_media.py` | 13 | New credentials, direct reads, history, media and stream expiry |
 | `test_cohort_sync.py` | 4 | Withdrawal ordering, accepted receipts, older payloads and query budgets |
 | `test_course_roster.py`, `test_course_roster_postgres.py` | 6 | Course ownership, filtering, pagination and distinct counts |
 | `test_cohort_pilot.py`, `test_cohort_readiness.py`, `test_cohort_readiness_postgres.py` | 22 | Bulk placement, retained grades, approval comparisons and a consistent read during withdrawal |
-| **Backend total** | **249** | |
+| **Backend total** | **257** | |
 
 ## Client regressions
 
@@ -111,7 +115,7 @@ To check lint coverage, run `./node_modules/.bin/eslint --print-config src/compo
 - `frontend/tests/submissionPolling.test.ts` covers metadata and batch polling, late commits, stale grades, retries, merge receipts, encrypted history, grade display and account isolation (21 tests).
 - `frontend/tests/answerLineage.test.ts` checks receipt identity, grade status and the transaction behind a correction (6 tests).
 - `frontend/tests/course-builder.test.tsx`, `import-recovery.test.tsx` and `syncReconnect.test.tsx` exercise local save failure, recovery key reuse and reconnect after a lost reply.
-- `frontend/tests/admin-placement.test.tsx`, `placement-picker.test.tsx`, `placementReview.test.tsx` and `adminReport.test.tsx` cover placement, multi-page selection, previews and administrator counts.
+- `frontend/tests/admin-placement.test.tsx`, `placement-picker.test.tsx`, `placementReview.test.tsx` and `adminReport.test.tsx` cover placement, multi-page selection, reviewed reactivation through search and CSV, previews and administrator counts.
 - `frontend/tests/courseAccess.test.ts`, `accessHydration.test.ts`, `studentCourses.test.tsx`, `myWork.test.tsx` and `enrollmentRecovery.test.tsx` cover verified access, stale downloads, withdrawal and recovery.
 - `frontend/tests/hostedMedia.test.ts` and `lessonLabels.test.tsx` check protected recordings, playback and bilingual lesson controls.
 - `frontend/tests/courseRoster.test.tsx`, `assessmentReports.test.tsx` and `course-builder-ownership.test.tsx` cover register refresh, grade totals and editing permissions.
