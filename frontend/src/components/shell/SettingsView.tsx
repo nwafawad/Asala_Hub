@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useI18n } from '@/context/I18nContext';
 import { useOverlay } from '@/context/OverlayContext';
+import { finishWorkspaceScan, lockedCounts } from '@/lib/passwordRecovery';
 import { db } from '@/lib/db';
 import {
   KeyRound,
@@ -50,7 +51,7 @@ export const SettingsView: React.FC = () => {
         const used = Math.round(((estimate.usage || 0) / (1024 * 1024)) * 10) / 10;
         const quota = Math.round(((estimate.quota || 524288000) / (1024 * 1024)) * 10) / 10;
         const pct = Math.round((used / Math.max(quota, 1)) * 100);
-        const pendingCount = await db.transactionLogs.where('status').equals('pending').count();
+        const pendingCount = (await lockedCounts(db)).pending + await db.transactionLogs.where('status').equals('pending').count();
 
         setStorageMetrics({
           usedMb: used,
@@ -106,13 +107,16 @@ export const SettingsView: React.FC = () => {
   const [unsyncedCount, setUnsyncedCount] = useState<number>(0);
   const openClearConfirm = async () => {
     try {
+      await finishWorkspaceScan(db);
+      const held = await lockedCounts(db);
       const [pending, failed] = await Promise.all([
         db.transactionLogs.where('status').equals('pending').count(),
         db.transactionLogs.where('status').equals('failed').count(),
       ]);
-      setUnsyncedCount(pending + failed);
+      setUnsyncedCount(pending + failed + held.pending + held.review);
     } catch {
-      setUnsyncedCount(0);
+      showToast(t.auth.recoveryError, 'error');
+      return;
     }
     setIsConfirmDeleteOpen(true);
   };
@@ -120,6 +124,12 @@ export const SettingsView: React.FC = () => {
   const handleDeleteLocalData = async () => {
     try {
       const account = db;
+      await finishWorkspaceScan(account);
+      if (account !== db || (await lockedCounts(account)).locked) {
+        setIsConfirmDeleteOpen(false);
+        showToast(t.auth.lockedWork, 'warning');
+        return;
+      }
       await logout();
       await account.delete();
       showToast('Local Data Purged', 'info', 'All local records cleared.');

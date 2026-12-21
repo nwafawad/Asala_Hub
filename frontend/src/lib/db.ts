@@ -1,5 +1,10 @@
 import Dexie, { type Table } from 'dexie';
-import { generateUUID } from './uuid';
+
+// Start native promises outside Dexie's zone. An immediate rejection in an
+// already-started promise can otherwise detach later writes from the transaction.
+export function waitForCrypto<T>(run: () => Promise<T>) {
+  return Dexie.waitFor(Dexie.ignoreTransaction(run));
+}
 
 export interface TransactionLogItem {
   id?: number;
@@ -141,6 +146,7 @@ export interface CachedSubmission {
   /** Set while the text is an unmerged edit of a transaction the server has since merged. */
   derivedFrom?: string;
   encryptedConflict?: string;
+  hasLocalEdit?: boolean;
   conflictStatus?: 'none' | 'resolved_lww';
   draftHistory?: DraftSnapshot[];
   serverSeqNum?: number;
@@ -183,6 +189,8 @@ export interface IndexedDBUser {
   preferredLanguage: 'en' | 'ar';
   status?: 'active' | 'suspended';
   offlineVerifier?: string;
+  /** Account-local email salts needed for work created before an address change. */
+  previousEmails?: string[];
   requiresGuardianConsent?: boolean;
   guardianEmail?: string;
 }
@@ -212,6 +220,22 @@ export class AsalaHubDatabase extends Dexie {
   cachedCohorts!: Table<CachedCohort, string>;
   cohortEnrollments!: Table<CohortEnrollment, string>;
   privateCache!: Table<{ id: string; sealed: string }, string>;
+
+  verifier?: string;
+  private keys = new WeakSet<CryptoKey>();
+
+  bindKey(verifier: string | undefined, key: CryptoKey) {
+    this.verifier = verifier;
+    this.keys = new WeakSet([key]);
+  }
+
+  async currentVerifier() {
+    return !!this.ownerId && (await this.users.get(this.ownerId))?.offlineVerifier === this.verifier;
+  }
+
+  acceptsKey(key: CryptoKey | null) {
+    return !this.verifier || (!!key && this.keys.has(key));
+  }
 
   readonly abort = new AbortController();
 
@@ -314,6 +338,25 @@ export class AsalaHubDatabase extends Dexie {
       cohortEnrollments: 'id, cohortId, studentId, studentName, status',
       privateCache: 'id',
     });
+
+    // Include the verifier in every account write, including implicit Dexie
+    // transactions. A delayed tab must fail before it can replace newer data.
+    if (ownerId) this.use({
+      stack: 'dbcore',
+      create: core => ({
+        ...core,
+        transaction: (tables, mode, options) => {
+          if (mode !== 'readwrite') return core.transaction(tables, mode, options);
+          const trans = core.transaction([...new Set([...tables, 'users'])], mode, options);
+          const expected = this.verifier;
+          const request = (trans as IDBTransaction).objectStore('users').get(ownerId);
+          request.onsuccess = () => {
+            if (request.result?.offlineVerifier !== expected) trans.abort();
+          };
+          return trans;
+        },
+      }),
+    });
   }
 }
 
@@ -322,10 +365,11 @@ export class AsalaHubDatabase extends Dexie {
 export const identities = new AsalaHubDatabase();
 export let db = new AsalaHubDatabase(null);
 
-export function activateAccount(ownerId: string | null) {
+export function activateAccount(ownerId: string | null, verifier?: string, key?: CryptoKey) {
   db.abort.abort();
   db.close();
   db = new AsalaHubDatabase(ownerId);
+  if (key) db.bindKey(verifier, key);
 }
 
 export async function initializeDatabase() {

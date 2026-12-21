@@ -2,7 +2,8 @@
 
 import { BrandMark } from '@/components/BrandMark';
 import React, { useState } from 'react';
-import { setFirstPassword, useAuth } from '@/context/AuthContext';
+import { RecoverWork } from './RecoverWork';
+import { setFirstPassword, useAuth, type LoginRecovery } from '@/context/AuthContext';
 import { useI18n } from '@/context/I18nContext';
 import { useTheme } from 'next-themes';
 import { Lock, Mail, AlertCircle, CheckSquare, Square, LogIn, Languages, Sun, Moon } from 'lucide-react';
@@ -18,6 +19,15 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
 
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
+  const [recovery, setRecovery] = useState<LoginRecovery>();
+  React.useEffect(() => {
+    if (!recovery) return;
+    window.addEventListener('pagehide', recovery.cancel);
+    return () => {
+      window.removeEventListener('pagehide', recovery.cancel);
+      recovery.cancel();
+    };
+  }, [recovery]);
   const [firstLogin, setFirstLogin] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -65,8 +75,9 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
         onSuccess(result.role);
       } else if (result.error === 'PASSWORD_CHANGE_REQUIRED') {
         setFirstLogin(true);
-      } else if (result.error === 'PASSWORD_CHANGED') {
-        setError(t.syncStatus.passwordChanged);
+      } else if (result.recovery) {
+        resetForm();
+        setRecovery(result.recovery);
       } else if (result.error === 'ACCOUNT_SUSPENDED') {
         setError(t.auth.suspended);
       } else if (firstLogin) {
@@ -114,9 +125,9 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
         <div className="flex flex-col items-center text-center gap-2">
           <BrandMark className="h-16" />
           <h1 className="text-2xl font-bold font-heading text-foreground mt-2">
-            {firstLogin ? t.auth.firstTitle : t.auth.loginTitle}
+            {recovery ? t.auth.recoverWork : firstLogin ? t.auth.firstTitle : t.auth.loginTitle}
           </h1>
-          <p className="text-xs text-muted-foreground">{firstLogin ? t.auth.firstHint : t.auth.loginSubtitle}</p>
+          {!recovery && <p className="text-xs text-muted-foreground">{firstLogin ? t.auth.firstHint : t.auth.loginSubtitle}</p>}
         </div>
 
         {/* Inline Non-Blocking Credential Error Alert */}
@@ -128,7 +139,10 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
         )}
 
         {/* Form Inputs */}
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        {recovery ? <RecoverWork recovery={recovery} onSuccess={onSuccess} onClose={failed => {
+          setRecovery(undefined);
+          if (failed) setError(t.auth.recoveryError);
+        }} /> : <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="login-email" className="text-xs font-semibold text-foreground">
               {t.auth.emailLabel}
@@ -245,7 +259,7 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
               {t.auth.backToLogin}
             </button>
           )}
-        </form>
+        </form>}
       </div>
     </div>
   );

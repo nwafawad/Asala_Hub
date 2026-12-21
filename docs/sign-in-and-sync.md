@@ -36,7 +36,9 @@ flowchart TD
 | **No courses assigned yet** | Ask your administrator to check your cohort and its courses, then choose **Refresh courses**. |
 | A connection error | Give the server time to respond. Queued uploads retry automatically with a usable session. If a password prompt timed out, retry it when the server is reachable. |
 | The password is rejected or the account differs | Check the account with your institution. Leave the original browser data in place, especially after a password reset. |
-| **Your password changed** | The server accepted the new password, but the work on this device is protected by the previous one. Keep the browser data and ask your institution for help. |
+| **Recover saved work** | Enter the password you used to save the work. If you cannot remember it, select **Continue and recover later**. The work stays on this device. Select **Recover saved work** at the top of the app when you remember the password. Keep the browser data intact. |
+| **Sign in again** after another tab changed the account | Copy any open text before signing out of this tab. Saving and sync are paused here. Sign in again with your current password. |
+| Two answers to the same assignment | Open **My work** to review the older answer and download its files. The newer answer stays in the editor. The older copy will not upload over it. |
 | Course access ended | [Review the saved upload](#if-course-access-ended-before-delivery) after an administrator restores access. |
 | An edit conflicts with another version | Open the assignment and compare the saved work with the server copy. See [assignments and grading](03-frontend.md#assignments-and-grading). |
 

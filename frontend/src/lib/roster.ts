@@ -1,8 +1,8 @@
-import Dexie from 'dexie';
 import type { CourseReadDTO } from '@/types/api';
 import { api } from './api';
+import { holdIfUnchanged } from './passwordRecovery';
 import { readCourseAccess } from './courseAccess';
-import type { AsalaHubDatabase } from './db';
+import { waitForCrypto, type AsalaHubDatabase } from './db';
 import { assertActive, seal, unseal } from './offline';
 
 export type RosterStudent = {
@@ -32,8 +32,12 @@ async function cached<T>(store: AsalaHubDatabase, id: string) {
   const row = await store.privateCache.get(id);
   assertActive(store);
   if (!row) return;
-  const saved = await unseal<{ actor: string; data: T }>(row.sealed);
+  const saved = await unseal<{ actor: string; data: T }>(row.sealed).catch(async () => {
+    await holdIfUnchanged(store, { kind: 'cache', row });
+    return undefined;
+  });
   assertActive(store);
+  if (!saved) return;
   if (saved.actor !== store.ownerId) throw new Error('Unexpected register owner');
   return saved.data;
 }
@@ -67,13 +71,14 @@ type ReplaceOptions<T> = {
 // in another tab must not be overwritten by an older, slower response.
 async function replace<T>(store: AsalaHubDatabase, id: string, load: () => Promise<T>, options: ReplaceOptions<T>) {
   assertActive(store);
+  const verifier = store.verifier;
   const previous = await store.privateCache.get(id);
   assertActive(store);
   const commit = (entry?: { data: T; sealed: string }) =>
     store.transaction('rw', store.privateCache, async (): Promise<'written' | 'changed' | 'refused'> => {
       const current = await store.privateCache.get(id);
       assertActive(store);
-      if (current?.sealed !== previous?.sealed) return 'changed';
+      if (verifier !== store.verifier || current?.sealed !== previous?.sealed) return 'changed';
       if (entry && options.allow && !await options.allow()) {
         assertActive(store);
         await store.privateCache.delete(id);
@@ -131,7 +136,7 @@ async function stillOwned(store: AsalaHubDatabase, courseId: string, before?: { 
   assertActive(store);
   if (row?.sealed === before?.sealed) return true;
   if (!row) return false;
-  const saved = await Dexie.waitFor(unseal<{ actor: string; data: OwnedCourse[] }>(row.sealed)).catch(() => undefined);
+  const saved = await waitForCrypto(() => unseal<{ actor: string; data: OwnedCourse[] }>(row.sealed)).catch(() => undefined);
   assertActive(store);
   return !!saved && saved.actor === store.ownerId && Array.isArray(saved.data) && saved.data.some(course => course.id === courseId);
 }

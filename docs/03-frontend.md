@@ -78,7 +78,7 @@ The dashboard shows counts and recent audit events. Use the [API](07-api-referen
 
 `frontend/src/context/StorageContext.tsx` uses the browser's storage estimate with a 500 MB budget cap. It warns when rounded usage exceeds 80% or less than 50 MB remains. A queue of at least 150 pending transactions takes priority over the storage warning. `shell/AppShell.tsx` lets the user dismiss the current warning and disables **Sync now** offline.
 
-**Clearing local data can permanently lose unsent work.** `shell/SettingsView.tsx` counts pending and failed transactions for the active account. The count excludes local drafts and falls back to zero if the lookup fails. Check drafts and confirm delivery before clearing. Escape cancels the dialog. Confirming signs out and deletes the account database without uploading it first. Ordinary sign-out keeps local coursework.
+**Clearing local data can permanently lose unsent work.** `shell/SettingsView.tsx` counts pending and failed transactions, locked work and recovered review copies of unsent answers and notes. A snapshot and its matching upload count once. Ordinary local drafts are outside this count. Clearing is blocked if counting fails or unsent work remains locked. Check drafts and confirm delivery before clearing. Escape cancels the dialog. Confirming signs out and deletes the account database without uploading it first. Ordinary sign-out keeps local coursework.
 
 ## Public landing page
 
@@ -253,7 +253,9 @@ flowchart TD
 
 A saved session can contain an expired access token. [Refresh and retry](06-sync-engine.md#reconnecting-with-queued-work) happen on a protected request. An offline-only marker cannot authorize an upload.
 
-`frontend/src/components/shell/SyncIndicator.tsx` routes the header action to the sync sign-in dialog when needed. `frontend/src/components/auth/SyncSignIn.tsx` shows the current email and clears the password field on submit. Recovery uses the active store’s abort signal. It checks identity and confirms that the entered password derives the same key as the open workspace before replacing encrypted credentials. A server session that is not adopted, for example after a mismatch or a changed password, is revoked at once. The current page, drafts and pending transaction IDs stay in place.
+`frontend/src/components/shell/SyncIndicator.tsx` routes the header action to the sync sign-in dialog when needed. `frontend/src/components/auth/SyncSignIn.tsx` shows the current email and clears the password field on submit. Recovery uses the active store’s abort signal. It checks the server identity and uses the unlocked account key to recover work when the password has changed. A session that cannot be adopted is revoked. The current page, drafts and pending transaction IDs stay in place.
+
+After a reset, `frontend/src/components/auth/RecoverWork.tsx` accepts the previous password at sign-in or from the signed-in header. **Continue and recover later** keeps the work encrypted on this device. The header offers recovery while unsent work remains locked. A warning directs students to **My work** when a newer answer occupies the editor. Older notes are also available there. A delivered answer already restored from the server appears once with its current grade. See [reset recovery](09-security.md#recovering-work-after-a-reset).
 
 ## Window events used as an app bus
 

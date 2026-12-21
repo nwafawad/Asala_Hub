@@ -4,6 +4,8 @@ import React from 'react';
 import { useI18n } from '@/context/I18nContext';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from 'next-themes';
+import { RecoverWork } from '@/components/auth/RecoverWork';
+import { useSync } from '@/context/SyncContext';
 import { SyncIndicator } from './SyncIndicator';
 import { ReAuthModal } from '@/components/auth/ReAuthModal';
 import { StatusPill } from '@/components/ui/StatusPill';
@@ -22,6 +24,8 @@ export const Header: React.FC<HeaderProps> = ({ onMenuToggle, menuOpen }) => {
   const { t, toggleLanguage } = useI18n();
   const { user, isOfflineSession, logout } = useAuth();
   const { theme, setTheme } = useTheme();
+  const { hasLockedWork, stale } = useSync();
+  const [recovering, setRecovering] = React.useState(false);
   const isEducator = isEducatorUser(user);
 
   const handleToggleTheme = () => {
@@ -118,6 +122,18 @@ export const Header: React.FC<HeaderProps> = ({ onMenuToggle, menuOpen }) => {
           )}
         </div>
       </header>
+      {stale ? <aside role="alert" className="border-b border-border bg-card p-3 text-center text-sm">
+        {t.auth.staleTab}
+        <button className="ms-2 underline" onClick={logout}>{t.auth.signOut}</button>
+      </aside> : hasLockedWork && <aside className="border-b border-border bg-card p-3 text-center text-sm">
+        {recovering ? <div className="mx-auto max-w-md text-start">
+          <RecoverWork onClose={() => setRecovering(false)} />
+        </div> : <>
+          {t.auth.lockedWork}
+          <button type="button" onClick={() => setRecovering(true)}
+            className="ms-2 min-h-11 font-semibold text-primary underline">{t.auth.recoverWork}</button>
+        </>}
+      </aside>}
 
       <ReAuthModal />
     </>

@@ -240,7 +240,7 @@ Dexie version 11 in `frontend/src/lib/db.ts`. `AsalaHubDB` holds identities and 
 | `cachedSubmissions` | `id` | `assignmentId`, `studentName`, `syncStatus`, `serverSeqNum`, `[assignmentId+syncStatus]` | Encrypted snapshot, version and pending transaction ID. `draft` means local autosave only. |
 | `users` | `id` | `email`, `role`, `status` | Cached profile and encrypted offline verifier |
 | `userSession` | `id` (always `'current_session'`) | `token`, `rememberMe`, `expiresAt` | Encrypted access or offline token, optional encrypted refresh token, `tabSeal` for [same-tab recovery](09-security.md#offline-login), profile, PIN and expiry |
-| `privateCache` | `id` | None | Sealed account access, preserved notes and completion after withdrawal, owned course index and educator roster snapshots |
+| `privateCache` | `id` | None | Sealed account access, preserved notes and completion after withdrawal, owned course index and educator roster snapshots. Reserved `recovery:` keys hold locked or review-only records with original metadata and encrypted payloads. |
 | `cachedCohorts` | `id` | `name`, `courseId`, `educatorId` | Legacy educator groups, excluded from grants |
 | `cohortEnrollments` | `id` (`cohortId_studentId`) | `cohortId`, `studentId`, `studentName`, `status` | Legacy device flags and rows, excluded from grants |
 
@@ -257,7 +257,7 @@ flowchart TD
     Sync -->|Matching receipt| Store
 ```
 
-The shared identity database holds one current session. The account database owns the work. A successful reconnect updates the session record in place. A token refresh leaves transaction IDs, submission revisions and attachment hashes alone. Logging out clears the session while retaining the account database. Clearing site data removes both. See `frontend/src/lib/db.ts`, `frontend/src/lib/tabSession.ts` and [client protection](09-security.md#client-side-protection).
+The shared identity database holds one current session. The account database owns the work and keeps its authoritative encrypted verifier in its own `users` table. After an email change this row retains prior email addresses as PBKDF2 salt inputs. A submission can flag a local edit outside the encrypted snapshot so recovery can distinguish it from a delivered copy. No new index or database version is needed. [Recovery](09-security.md#recovering-work-after-a-reset) commits that verifier with the work before saving the shared session. A successful reconnect updates the session record in place. A token refresh leaves transaction IDs, submission revisions and attachment hashes alone. Logging out clears the session while retaining the account database. Clearing site data removes both. See `frontend/src/lib/db.ts`, `frontend/src/lib/tabSession.ts` and [client protection](09-security.md#client-side-protection).
 
 Dexie 11 adds `privateCache` alongside the version 10 stores. The sync v4 wire contract is unchanged. The client fetches [course access](07-api-reference.md#course-access) and [rosters](07-api-reference.md#course-roster) separately from the outbound queue.
 

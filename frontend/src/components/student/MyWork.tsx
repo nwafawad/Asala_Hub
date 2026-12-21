@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import { useI18n } from '@/context/I18nContext';
 import { useStorageUpdateListener } from '@/hooks/useStorageUpdateListener';
+import { pending, reviewCopies } from '@/lib/passwordRecovery';
 import { base64ToUint8Array } from '@/lib/crypto';
 import { db, type AttachmentFile, type CachedSubmission } from '@/lib/db';
 import { assertActive, canPrintReceipt, hasConfirmedGrade, openSubmission, unseal } from '@/lib/offline';
@@ -13,19 +14,40 @@ const filters = ['all', 'draft', 'pending', 'synced', 'failed'] as const;
 
 export async function readWorkHistory(store = db) {
   assertActive(store);
-  const [rows, queue] = await store.transaction('r', store.cachedSubmissions, store.transactionLogs, () =>
+  const [rows, queue, recovered] = await store.transaction('r', store.cachedSubmissions, store.transactionLogs,
+    store.privateCache, () =>
     Promise.all([
       store.cachedSubmissions.toArray(),
       store.transactionLogs.where('status').anyOf('failed', 'pending')
         .filter(log => log.ownerId === store.ownerId && log.entityType.toLowerCase() === 'submission').toArray(),
+      reviewCopies(store),
     ]));
   const records: CachedSubmission[] = [];
+  const notes: string[] = [];
   let incomplete = false;
   for (const row of rows) {
     try {
       records.push(await openSubmission(row));
     } catch {
       incomplete = true;
+    }
+  }
+  const reviewIds = new Set<string>();
+  for (const work of recovered) {
+    if (!pending(work)) continue;
+    if (work.kind === 'cache' && work.row.id.startsWith('module-state:')) {
+      try {
+        const state = await unseal<{ userNotes?: string }>(work.row.sealed);
+        if (state.userNotes) notes.push(state.userNotes);
+      } catch { incomplete = true; }
+    } else if (work.kind === 'submission') {
+      try {
+        const snapshot = await openSubmission(work.row);
+        records.push({ ...snapshot, id: 'recovered-' + work.id, syncStatus: 'draft' });
+      } catch { incomplete = true; }
+    } else if (work.kind === 'log' && work.row.ownerId === store.ownerId && work.row.action === 'CREATE_SUBMISSION') {
+      queue.push(work.row);
+      reviewIds.add(work.row.offlineId);
     }
   }
   // A newer draft can replace the current editor snapshot while an earlier
@@ -40,7 +62,7 @@ export async function readWorkHistory(store = db) {
       records.push({
         id: log.offlineId, assignmentId: data.assignment_id, assignmentTitle: title ?? '',
         studentName: '', content: data.content, submittedAt: log.timestamp,
-        pendingId: log.offlineId, syncStatus: log.status === 'pending' ? 'pending' : 'failed',
+        pendingId: log.offlineId, syncStatus: reviewIds.has(log.offlineId) ? 'draft' : log.status === 'pending' ? 'pending' : 'failed',
         attachments: data.attachments?.map(f => ({ name: f.name, size: f.size, type: f.type,
           arrayBuffer: base64ToUint8Array(f.data).buffer })),
       });
@@ -50,7 +72,7 @@ export async function readWorkHistory(store = db) {
   }
   assertActive(store);
   records.sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
-  return { records, incomplete };
+  return { records, notes, incomplete };
 }
 
 function saveFile(file: AttachmentFile) {
@@ -73,7 +95,7 @@ export function MyWork({ onReview }: { onReview: () => void }) {
   const load = useCallback(async () => {
     const store = db;
     const ticket = ++epoch.current;
-    const result = await readWorkHistory(store).catch(() => ({ records: [], incomplete: true }));
+    const result = await readWorkHistory(store).catch(() => ({ records: [], notes: [], incomplete: true }));
     if (store === db && ticket === epoch.current) setHistory(result);
   }, []);
   useEffect(() => {
@@ -92,6 +114,10 @@ export function MyWork({ onReview }: { onReview: () => void }) {
         {filters.map(key => <option key={key} value={key}>{copy[key]}</option>)}
       </select>
     </label>
+    {!!history?.notes.length && <details className="rounded-2xl border border-border bg-card p-4 text-sm">
+      <summary className="cursor-pointer">{copy.recoveredNotes}</summary>
+      {history.notes.map((note, i) => <p key={i} dir="auto" className="whitespace-pre-wrap py-2">{note}</p>)}
+    </details>}
     {history?.incomplete && <p role="alert">{copy.unavailable}</p>}
     {!history ? <p role="status">{copy.loading}</p> : visible?.length === 0 && !history.incomplete &&
       <p role="status">{history.records.length ? copy.missing : copy.empty}</p>}

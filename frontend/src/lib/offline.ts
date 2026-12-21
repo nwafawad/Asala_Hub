@@ -1,12 +1,13 @@
 import { db, type AsalaHubDatabase, type CachedSubmission, type TransactionLogItem, type AttachmentFile } from './db';
 import { base64ToUint8Array, uint8ToBase64, encryptText, decryptText, getInMemoryKey } from './crypto';
+import { holdIfUnchanged, holdUnreadable } from './passwordRecovery';
 import { generateUUID } from './uuid';
 import { notifyStorageUpdated } from './events';
 import { CURRENT_SCHEMA_VERSION, type SubmissionFileDTO } from '@/types/api';
 
 export const QUEUE_CHANGED = 'asala:queue-changed';
 export function assertActive(store: AsalaHubDatabase) {
-  if (!store.ownerId || store !== db || store.abort.signal.aborted) throw new Error('Inactive account');
+  if (!store.ownerId || store !== db || store.abort.signal.aborted || !store.acceptsKey(getInMemoryKey())) throw new Error('Inactive account');
 }
 
 export async function seal(value: unknown): Promise<string> {
@@ -16,7 +17,7 @@ export async function seal(value: unknown): Promise<string> {
     v instanceof ArrayBuffer ? { __asalaBytes: uint8ToBase64(new Uint8Array(v)) } : v);
   const encrypted = await encryptText(plain, key);
   // The legacy helper falls back to its input. Never persist that fallback.
-  if (!encrypted.startsWith('enc:')) throw new Error('Encryption unavailable');
+  if (key !== getInMemoryKey() || !encrypted.startsWith('enc:')) throw new Error('Encryption unavailable');
   return encrypted;
 }
 
@@ -32,6 +33,9 @@ export async function protectSubmission(sub: CachedSubmission): Promise<CachedSu
     id: sub.id, assignmentId: sub.assignmentId, assessmentGeneration: sub.assessmentGeneration, studentName: '', assignmentTitle: '',
     submittedAt: sub.submittedAt, syncStatus: sub.syncStatus, pendingId: sub.pendingId,
     version: sub.version, serverSeqNum: sub.serverSeqNum, content: await seal(sub),
+    // Recovery must classify a synced snapshot before its key is available.
+    hasLocalEdit: !!sub.deviceConflictDrafts?.length ||
+      (sub.syncStatus === 'synced' && !!(sub.encryptedConflict || sub.derivedFrom)),
   };
 }
 
@@ -48,7 +52,7 @@ export async function openSubmission(row: CachedSubmission): Promise<CachedSubmi
   return { ...snapshot, syncStatus: row.syncStatus, pendingId: row.pendingId,
     version: awaitingMerge ? base : row.version, serverSeqNum: row.serverSeqNum,
     derivedFrom: awaitingMerge ? snapshot.pendingId : row.syncStatus === 'draft' ? snapshot.derivedFrom : undefined,
-    encryptedConflict: row.encryptedConflict };
+    encryptedConflict: row.encryptedConflict ?? snapshot.encryptedConflict };
 }
 
 export async function openSubmissionForEditing(store: AsalaHubDatabase, row: CachedSubmission) {
@@ -81,9 +85,13 @@ export function canPrintReceipt(sub: CachedSubmission): boolean {
 export async function readSubmissions(store = db) {
   assertActive(store);
   const rows = await store.cachedSubmissions.toArray();
-  const records = await Promise.all(rows.map(openSubmission));
+  const records = await Promise.allSettled(rows.map(openSubmission));
   assertActive(store);
-  return records;
+  for (const [index, result] of records.entries()) {
+    if (result.status === 'rejected') await holdIfUnchanged(store, { kind: 'submission', row: rows[index] });
+  }
+  assertActive(store);
+  return records.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
 }
 
 export async function submissionId(owner: string, assignment: string) {
@@ -110,10 +118,12 @@ export async function encodeFiles(files: AttachmentFile[]): Promise<SubmissionFi
 export async function enqueue(store: AsalaHubDatabase, item: TransactionLogItem,
   save?: () => Promise<unknown>, checkAccess?: () => Promise<void>) {
   assertActive(store);
+  const verifier = store.verifier;
   const payload = { sealed: await seal(item.payload) };
   assertActive(store);
   await store.transaction('rw', [store.transactionLogs, store.cachedSubmissions, store.cachedCourses,
     store.cachedModules, store.cohortEnrollments, store.privateCache], async () => {
+    if (store.verifier !== verifier) throw new Error('Account changed');
     await checkAccess?.();
     await save?.();
     assertActive(store);
@@ -157,9 +167,12 @@ export async function queueSubmission(store: AsalaHubDatabase, sub: CachedSubmis
       ...(sub.assessmentGeneration ? { assessment_generation: sub.assessmentGeneration } : {}),
       ...(sub.derivedFrom ? { derived_from: sub.derivedFrom } : {}) },
   };
+  const verifier = store.verifier;
   const row = await protectSubmission({ ...sub, syncStatus: 'pending', pendingId: item.offlineId });
   await enqueue(store, item, async () => {
-    const previous = await store.cachedSubmissions.get(row.id);
+    if (store.verifier !== verifier) throw new Error('Account changed');
+    let previous = await store.cachedSubmissions.get(row.id);
+    if (previous && await holdUnreadable(store, { kind: 'submission', row: previous })) previous = undefined;
     if (previous?.syncStatus === 'pending') throw new Error('Awaiting delivery');
     if (grade && previous?.version !== sub.version) throw new Error('Submission changed');
     return store.cachedSubmissions.put(row);
@@ -168,9 +181,14 @@ export async function queueSubmission(store: AsalaHubDatabase, sub: CachedSubmis
 
 export async function saveDraft(store: AsalaHubDatabase, sub: CachedSubmission, stillEditing: () => boolean) {
   assertActive(store);
+  const verifier = store.verifier;
   const row = await protectSubmission({ ...sub, syncStatus: 'draft', pendingId: undefined });
   assertActive(store);
-  await store.transaction('rw', store.cachedSubmissions, async () => {
+  await store.transaction('rw', store.cachedSubmissions, store.privateCache, async () => {
+    if (store.verifier !== verifier) throw new Error('Account changed');
+    if (!stillEditing()) return;
+    const previous = await store.cachedSubmissions.get(row.id);
+    if (previous) await holdUnreadable(store, { kind: 'submission', row: previous });
     if (stillEditing()) await store.cachedSubmissions.put(row);
   });
 }

@@ -33,6 +33,7 @@ export const SyncQueueView: React.FC = () => {
   const {
     pendingLogs,
     pendingCount,
+    hasLockedWork,
     isOnline,
     syncState,
     syncNow,
@@ -278,7 +279,7 @@ export const SyncQueueView: React.FC = () => {
           <div className="py-12 px-4 rounded-xl border border-dashed border-border bg-muted/20 text-center flex flex-col items-center justify-center gap-2">
             <CheckCircle2 className="w-8 h-8 text-emerald-500/60" />
             <p className="text-xs font-semibold text-foreground">
-              {filterStatus === 'all'
+              {hasLockedWork ? t.auth.lockedWork : filterStatus === 'all'
                 ? t.syncStatus.emptyQueue || 'No transaction logs found in local storage.'
                 : `No transaction logs matching status "${filterStatus}".`}
             </p>
