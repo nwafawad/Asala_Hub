@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
+import { GuidedTour } from '@/components/tour/GuidedTour';
 import { ToastContainer } from '@/components/ui/Toast';
 import { startViewTransition } from '@/lib/view-transition';
 import { useStorage } from '@/context/StorageContext';
@@ -15,7 +16,7 @@ import { AlertTriangle, HardDrive, RefreshCw, WifiOff } from 'lucide-react';
 interface AppShellProps {
   currentTab?: string;
   onTabChange?: (tab: string) => void;
-  children: (activeTab: string, setActiveTab: (tab: string) => void) => React.ReactNode;
+  children: (activeTab: string, setActiveTab: (tab: string) => void, startTour: () => void) => React.ReactNode;
 }
 
 export const AppShell: React.FC<AppShellProps> = ({ currentTab, children, onTabChange }) => {
@@ -106,7 +107,8 @@ export const AppShell: React.FC<AppShellProps> = ({ currentTab, children, onTabC
       />
 
       <div className="flex-1 flex flex-col min-w-0">
-        <Header onMenuToggle={() => setMobileMenuOpen(prev => !prev)} menuOpen={mobileMenuOpen} />
+        <Header onMenuToggle={() => setMobileMenuOpen(prev => !prev)} menuOpen={mobileMenuOpen}
+          onHelp={() => handleSetActiveTab('help')} />
 
         {!isOnline && (
           <div role="status" className="bg-amber-500/15 text-amber-900 dark:text-amber-300 border-b border-amber-500/30 px-4 sm:px-6 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 text-xs font-semibold animate-in slide-in-from-top duration-300">
@@ -126,7 +128,9 @@ export const AppShell: React.FC<AppShellProps> = ({ currentTab, children, onTabC
         )}
 
         <main id="main-content" className="flex-1 p-4 sm:p-6 md:p-8 overflow-y-auto" tabIndex={-1}>
-          {children(activeTab, handleSetActiveTab)}
+          <GuidedTour key={user?.id} blocked={mobileMenuOpen || showBlockingModal}>
+            {startTour => children(activeTab, handleSetActiveTab, startTour)}
+          </GuidedTour>
         </main>
       </div>
       <ToastContainer />

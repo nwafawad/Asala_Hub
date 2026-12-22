@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
+import { HelpView } from '@/components/help/HelpView';
 import { AppShell } from '@/components/shell/AppShell';
 import { AppShellSkeleton, SkeletonCard } from '@/components/ui/Skeletons';
 import { MyWork } from '@/components/student/MyWork';
@@ -52,25 +53,23 @@ export function HomeContent() {
 
   useEffect(() => {
     if (typeof window !== 'undefined' && !searchParams.get('tab')) {
-      const savedTab = isEducator
-        ? localStorage.getItem('asala_educator_tab')
-        : localStorage.getItem('asala_student_tab');
-      if (savedTab) {
-        setOverrideTabState(savedTab);
-      }
+      try {
+        const savedTab = localStorage.getItem(isEducator ? 'asala_educator_tab' : 'asala_student_tab');
+        if (savedTab) setOverrideTabState(savedTab);
+      } catch { /* Use the role default if browser storage is disabled. */ }
     }
   }, [isEducator, searchParams]);
 
   const handleTabNavigate = (tab: string, setActiveTab?: (t: string) => void) => {
     if (setActiveTab) setActiveTab(tab);
     if (extendSession) extendSession();
-    if (isEducator) {
-      localStorage.setItem('asala_educator_tab', tab);
-    } else {
-      localStorage.setItem('asala_student_tab', tab);
-    }
+    try {
+      localStorage.setItem(isEducator ? 'asala_educator_tab' : 'asala_student_tab', tab);
+    } catch { /* The current tab still works without saved preferences. */ }
     setOverrideTabState(tab);
-    router.replace(`/?tab=${tab}`, { scroll: false });
+    // Help is already in the shell. Avoid a Next server request on entry.
+    if (tab === 'help') window.history.replaceState(null, '', '/?tab=help');
+    else router.replace(`/?tab=${tab}`, { scroll: false });
   };
 
   // Restoring & Zero-FOUC Guard
@@ -105,7 +104,7 @@ export function HomeContent() {
       currentTab={currentTab}
       onTabChange={tab => handleTabNavigate(tab)}
     >
-      {(activeTab, setActiveTab) => {
+      {(activeTab, setActiveTab, startTour) => {
         const effectiveTab = currentTab || activeTab;
 
         switch (effectiveTab) {
@@ -143,6 +142,9 @@ export function HomeContent() {
             return <ProgressTracker />;
           case 'syncQueue':
             return <SyncQueueView />;
+          case 'help':
+            return <HelpView role={isEducator ? 'educator' : 'student'}
+              onNavigate={setActiveTab} onStartTour={startTour} />;
           case 'settings':
             return <SettingsView />;
           case 'dashboard':

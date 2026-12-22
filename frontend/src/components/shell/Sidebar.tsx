@@ -5,6 +5,7 @@ import React from 'react';
 import { useI18n } from '@/context/I18nContext';
 import { useAuth } from '@/context/AuthContext';
 import {
+  CircleHelp,
   LayoutDashboard,
   BookOpen,
   FileCheck,
@@ -35,10 +36,12 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ activeTab, setActiv
   const isRtl = direction === 'rtl';
 
   const navItems = React.useMemo(() => {
+    const help = { id: 'help', label: t.help.title, icon: CircleHelp };
     if (user?.role === 'admin') {
       return [
         { id: 'adminConsole', label: 'Admin Console', icon: Settings },
         { id: 'settings', label: t.nav.settings, icon: Settings },
+        help,
       ];
     }
 
@@ -67,6 +70,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ activeTab, setActiv
         },
         { id: 'syncQueue', label: t.nav.syncQueue, icon: RefreshCw },
         { id: 'settings', label: t.nav.settings, icon: Settings },
+        help,
       ];
     }
 
@@ -78,6 +82,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ activeTab, setActiv
       { id: 'progress', label: t.nav.progress, icon: Activity },
       { id: 'syncQueue', label: t.nav.syncQueue, icon: RefreshCw },
       { id: 'settings', label: t.nav.settings, icon: Settings },
+      help,
     ];
   }, [t, user?.role]);
 
@@ -89,12 +94,12 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ activeTab, setActiv
   return (
     <aside
       className={cn(
-        'fixed inset-y-0 start-0 z-50 w-64 border-e border-border bg-card flex flex-col justify-between shrink-0 transition-transform duration-300 ease-in-out overflow-y-auto shadow-2xl md:shadow-none md:static md:sticky md:top-0 md:h-screen md:translate-x-0 md:z-40',
+        'fixed inset-y-0 start-0 z-50 w-64 border-e border-border bg-card flex flex-col justify-between shrink-0 transition-transform duration-300 ease-in-out motion-reduce:transition-none overflow-y-auto shadow-2xl md:shadow-none md:static md:sticky md:top-0 md:h-screen md:translate-x-0 md:z-40',
         isOpen
           ? 'translate-x-0'
           : isRtl
-          ? 'translate-x-full md:translate-x-0'
-          : '-translate-x-full md:translate-x-0'
+          ? 'invisible translate-x-full md:visible md:translate-x-0'
+          : 'invisible -translate-x-full md:visible md:translate-x-0'
       )}
     >
       <div className="p-6">
@@ -112,7 +117,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ activeTab, setActiv
             <button
               onClick={onClose}
               className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted md:hidden cursor-pointer"
-              aria-label="Close navigation drawer"
+              aria-label={t.ui.closeMenu}
             >
               <X className="w-5 h-5" />
             </button>
@@ -126,9 +131,12 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ activeTab, setActiv
             return (
               <button
                 key={item.id}
+                data-tour={item.id}
                 onClick={() => handleTabClick(item.id)}
+                aria-current={isActive ? 'page' : undefined}
                 className={cn(
                   'flex min-h-11 md:min-h-0 items-center gap-3 px-3 py-2.5 rounded-xl text-xs transition-all cursor-pointer whitespace-nowrap overflow-hidden',
+                  item.id === 'help' && 'text-sm motion-reduce:transition-none dark:text-foreground',
                   isActive
                     ? 'bg-primary/10 text-primary font-semibold'
                     : 'text-muted-foreground font-medium hover:bg-muted hover:text-foreground'

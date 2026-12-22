@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import { api } from '@/lib/api';
 import type { PlacementStudent } from './PlaceStudentsButton';
 import { useSearchParams, useRouter } from 'next/navigation';
+import { HelpView } from '@/components/help/HelpView';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { AdminDashboardView } from '@/components/admin/AdminDashboardView';
 import { UserManagementView } from '@/components/admin/UserManagementView';
@@ -62,12 +63,14 @@ export function AdminContent() {
 function AdminWorkspace({ adminId }: { adminId: string }) {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [savedTab, setSavedTab] = useState<string | null>(null);
+  const [savedTab, setSavedTab] = useState(() => {
+    try { return localStorage.getItem('asala_admin_tab'); }
+    catch { return null; }
+  });
   const [cohortsEnabled, setCohortsEnabled] = useState(false);
   const [imported, setImported] = useState<PlacementStudent[]>();
 
   useEffect(() => {
-    setSavedTab(localStorage.getItem('asala_admin_tab'));
     let request: AbortController | undefined;
     const checkMode = () => {
       request?.abort();
@@ -90,7 +93,7 @@ function AdminWorkspace({ adminId }: { adminId: string }) {
   }, [adminId]);
 
   const requested = searchParams.get('tab') || savedTab;
-  const currentTab = requested === 'userManagement' || (requested === 'cohorts' && cohortsEnabled)
+  const currentTab = requested === 'userManagement' || requested === 'help' || (requested === 'cohorts' && cohortsEnabled)
     ? requested : 'adminDashboard';
 
   useEffect(() => {
@@ -99,16 +102,21 @@ function AdminWorkspace({ adminId }: { adminId: string }) {
 
   const navigate = (tab: string) => {
     startViewTransition(() => {
-      localStorage.setItem('asala_admin_tab', tab);
+      try { localStorage.setItem('asala_admin_tab', tab); }
+      catch { /* Keep navigating even if browser storage is disabled. */ }
       setSavedTab(tab);
-      router.replace(`/admin?tab=${tab}`, { scroll: false });
+      if (tab === 'help') window.history.replaceState(null, '', '/admin?tab=help');
+      else router.replace(`/admin?tab=${tab}`, { scroll: false });
     });
   };
 
   return (
     <AdminShell currentTab={currentTab} onTabChange={navigate} cohortsEnabled={cohortsEnabled}>
-      {activeTab => {
+      {(activeTab, setActiveTab, startTour) => {
         switch (activeTab) {
+          case 'help':
+            return <HelpView role="admin" cohortsEnabled={cohortsEnabled}
+              onNavigate={setActiveTab} onStartTour={startTour} />;
           case 'cohorts':
             return <CohortManagement imported={imported} onImportedClear={() => setImported(undefined)} />;
           case 'userManagement':

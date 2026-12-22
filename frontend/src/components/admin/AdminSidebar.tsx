@@ -5,6 +5,7 @@ import React from 'react';
 import { useI18n } from '@/context/I18nContext';
 import { useAuth } from '@/context/AuthContext';
 import {
+  CircleHelp,
   LayoutDashboard,
   GraduationCap,
   Users,
@@ -31,6 +32,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = React.memo(({ activeTab
       { id: 'adminDashboard', label: t.admin.navDashboard, icon: LayoutDashboard },
       { id: 'userManagement', label: t.admin.navUsers, icon: Users },
       ...(cohortsEnabled ? [{ id: 'cohorts', label: t.placement.tab, icon: GraduationCap }] : []),
+      { id: 'help', label: t.help.title, icon: CircleHelp },
     ],
     [t, cohortsEnabled]
   );
@@ -39,12 +41,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = React.memo(({ activeTab
     <aside
       id="admin-navigation"
       className={cn(
-        'fixed inset-y-0 start-0 z-50 w-64 border-e border-border bg-card flex flex-col justify-between shrink-0 transition-transform duration-300 ease-in-out overflow-y-auto shadow-2xl md:shadow-none md:sticky md:top-0 md:h-screen md:translate-x-0 md:z-40',
+        'fixed inset-y-0 start-0 z-50 w-64 border-e border-border bg-card flex flex-col justify-between shrink-0 transition-transform duration-300 ease-in-out motion-reduce:transition-none overflow-y-auto shadow-2xl md:shadow-none md:sticky md:top-0 md:h-screen md:translate-x-0 md:z-40',
         isOpen
           ? 'translate-x-0'
           : isRtl
-          ? 'translate-x-full md:translate-x-0'
-          : '-translate-x-full md:translate-x-0'
+          ? 'invisible translate-x-full md:visible md:translate-x-0'
+          : 'invisible -translate-x-full md:visible md:translate-x-0'
       )}
     >
       <div className="p-6">
@@ -64,7 +66,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = React.memo(({ activeTab
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted md:hidden cursor-pointer"
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted md:hidden cursor-pointer"
               aria-label={t.ui.closeMenu}
             >
               <X className="w-5 h-5" />
@@ -79,11 +81,13 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = React.memo(({ activeTab
             return (
               <button
                 key={item.id}
+                data-tour={item.id}
                 onClick={() => setActiveTab(item.id)}
                 aria-current={isActive ? 'page' : undefined}
                 style={isActive ? { viewTransitionName: 'admin-active-tab' } : undefined}
                 className={cn(
-                  'flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs transition-all cursor-pointer whitespace-nowrap overflow-hidden',
+                  'flex min-h-11 md:min-h-0 items-center gap-3 px-3 py-2.5 rounded-xl text-xs transition-all cursor-pointer whitespace-nowrap overflow-hidden',
+                  item.id === 'help' && 'text-sm motion-reduce:transition-none dark:text-foreground',
                   isActive
                     ? 'bg-primary/15 text-primary font-semibold border border-primary/20'
                     : 'text-muted-foreground font-medium hover:bg-muted hover:text-foreground'

@@ -67,7 +67,7 @@ Running `npx tsc` rewrites `frontend/tsconfig.tsbuildinfo`, which is tracked; do
 5. **Schema changes** need an Alembic migration (server) and a new Dexie `version(n)` block that repeats every store (client). Never edit an existing migration or Dexie version block.
 6. **Every endpoint gets a guard** (`require_role`, `require_admin`, `get_valid_course_for_educator`) and a test.
 7. **Raise `DomainException` subclasses**, not `HTTPException`, in backend code.
-8. **i18n:** every user-visible string goes in `frontend/src/lib/dictionary.ts` for both `en` and `ar`. Use logical CSS (`ms-`, `me-`, `ps-`, `start-`) so RTL works.
+8. **i18n:** put user-visible strings in `frontend/src/lib/dictionary.ts` for both `en` and `ar`. Keep long Help and tour instructions in the typed bilingual modules `frontend/src/lib/helpContent.ts` and `frontend/src/lib/tourContent.ts`. Import these only from signed-in code so the public page stays small. Use logical CSS (`ms-`, `me-`, `ps-`, `start-`) so RTL works.
 9. **Security:** never log tokens or passwords; never weaken RBAC to make a UI work; sanitise educator HTML with `lib/sanitize.ts`; encrypt any new sensitive IndexedDB field with `lib/crypto.ts`.
 10. **Timestamps** on the server are naive UTC via `get_naive_utc_now()`; keep it consistent.
 11. **Docs:** update the relevant file in `docs/` in the same change. Cite repo-relative paths.

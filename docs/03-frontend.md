@@ -36,14 +36,25 @@ Sign-in uses a fragment on `/`. There are no separate `/login`, `/register` or `
 | `progress` | `student/ProgressTracker` (4.0 GPA scale) | |
 | `syncQueue` | `student/SyncQueueView` | same |
 | `settings` | `shell/SettingsView` (language, theme, PIN, storage metrics) | same |
+| `help` | `help/HelpView` with student guidance and tour replay | Same component with educator guidance |
 | `curriculum` | Redirects to Courses | Default. `educator/CourseBuilder` → `ModuleStudio` / `AssignmentStudio` |
 | `gradeBook` | | `educator/GradeBook` → `SubmissionGrader` |
 | `roster` | | `educator/CohortRoster` |
 | `analytics` | | `educator/PerformanceDashboard` |
 
-On initial entry, `HomeContent.tsx` uses `?tab=` if supplied, otherwise it restores `asala_student_tab` or `asala_educator_tab` from `localStorage` before falling back to the role default. Selecting a tab sets a local override and uses `router.replace`. Browser Back does not replay every tab change. The selected assignment lives only in component state. Educator views use `next/dynamic`.
+On initial entry, `HomeContent.tsx` uses `?tab=` if supplied, otherwise it restores `asala_student_tab` or `asala_educator_tab` from `localStorage` before falling back to the role default. Selecting a tab sets a local override and uses `router.replace`, except for [Help](#help-and-guided-tours). Browser Back does not replay every tab change. The selected assignment lives only in component state. Educator views use `next/dynamic`.
 
 > **Role detection (S-5).** Online login uses the server profile returned by `/auth/login` or, on older servers, `/auth/me`. Offline login uses the verified local profile. `frontend/src/lib/utils.ts` and `frontend/src/components/auth/LoginForm.tsx` route users by role.
+
+### Help and guided tours
+
+Choose **Help** in the sidebar or use the question mark in the header. Below 375 CSS px, open the profile menu and choose **Help**. These entries leave Alt+1 through Alt+6 unchanged for students and educators. Administrators can also open `/admin?tab=help`. The admin console uses its existing cohort mode check for both Help and the tour.
+
+`frontend/src/components/HomeContent.tsx` and `frontend/src/components/admin/AdminContent.tsx` import `frontend/src/components/help/HelpView.tsx` directly and pass the role, tab navigation and tour replay callback. Both shells import `frontend/src/components/tour/GuidedTour.tsx` directly. Opening Help uses `history.replaceState` to update the current URL without requesting a new page.
+
+Help and tour replay work offline in the loaded shell. Keep the admin console open before disconnecting. The existing `frontend/public/sw.js` sends requests for `/admin` to the network, so a fresh navigation or reload of that route requires a connection. Following a Help link to a feature still requires whatever connection that feature needs.
+
+The tour starts after sign-in or session restoration. It waits during screen locks, storage warnings, recovery notices and other dialogs. Steps highlight visible controls without opening drawers or changing tabs. **Finish**, **Skip** and Escape mark the tour seen for this account in this browser under `asala:tour:v1:<user-id>`. Sign-out preserves that key. If storage is blocked, an in-memory flag lasts for the current page session. **Take the tour** in Help starts again from the first step.
 
 ### Mobile controls
 
@@ -66,7 +77,7 @@ In `frontend/src/components/educator/CourseBuilder.tsx`, the three creation butt
 
 `frontend/src/components/admin/AdminContent.tsx` shows the dashboard (`adminDashboard`, Alt+1) and user management (`userManagement`, Alt+2) at `/admin`. [Cohorts](#admin-cohort-setup) (`cohorts`, Alt+3) appears only when `GET /admin/cohort-mode` confirms `prepare` or `enforce`. A failed check hides this tab until a successful check on reconnect or reload.
 
-The console checks `?tab=` and otherwise restores `asala_admin_tab`, defaulting to the dashboard. `AdminShell.tsx` provides a skip link. Below the `md` breakpoint the sidebar becomes a drawer that closes on selection, Escape, backdrop click or the close button.
+The console checks `?tab=` and otherwise restores `asala_admin_tab`, defaulting to the dashboard. [Help](#help-and-guided-tours) (`help`) is available in all cohort modes and has no numbered shortcut. `AdminShell.tsx` provides a skip link. Below the `md` breakpoint the sidebar becomes a drawer that closes on selection, Escape, backdrop click or the close button.
 
 Account operations require the API. `frontend/src/hooks/useAdminApi.ts` propagates request failures. The dashboard, user list and user detail drawer show `ui/LoadErrorBanner.tsx` with a Retry action. Failed dashboard counts display dashes. Local directory updates follow server confirmation.
 
@@ -172,6 +183,11 @@ flowchart LR
         LoadErrorBanner
     end
     HomeEntry --> GuestEntry --> LoginForm
+    HomeEntry --> HomeContent --> AppShell
+    AdminContent --> AdminShell
+    HomeContent & AdminContent --> HelpView
+    AppShell & AdminShell --> GuidedTour
+    HelpView -->|Replay| GuidedTour
     AdminDashboardView & UserManagementView & UserDetailDrawer --> LoadErrorBanner
 ```
 
@@ -284,7 +300,7 @@ After a reset, `frontend/src/components/auth/RecoverWork.tsx` accepts the previo
 
 ## Internationalisation and RTL
 
-- Add user-visible text to both the `en` and `ar` objects in `src/lib/dictionary.ts`. Some existing screens still contain hard-coded English (P-8).
+- Add user-visible text to both the `en` and `ar` objects in `src/lib/dictionary.ts`. Keep only short Help and tour labels there. Longer bilingual instructions belong in `frontend/src/lib/helpContent.ts` and `frontend/src/lib/tourContent.ts`, imported only in the signed-in app. Some existing screens still contain hard-coded English (P-8).
 - `I18nContext` sets `document.documentElement.dir`; layout code should use logical Tailwind utilities (`ms-*`, `me-*`, `ps-*`, `start-*`) rather than `left/right` so RTL flips for free.
 - Fonts: Geist (UI), Lora (serif headings), Noto Sans Arabic (`--font-arabic`), loaded via `next/font/google` in `layout.tsx`.
 - Module content supports Arabic titles, assignment instructions and quiz text (`titleAr`, `instructionsAr`, `promptAr`, `textAr`).

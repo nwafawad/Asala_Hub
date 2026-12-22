@@ -2,6 +2,31 @@ export type Language = 'en' | 'ar';
 
 export const dictionary = {
   en: {
+    help: {
+      title: 'Help',
+      searchLabel: 'Search help topics',
+      searchPlaceholder: 'Search in English or Arabic…',
+      clearSearch: 'Clear search',
+      resultsCount: 'Matching topics: {count}',
+      noResultsTitle: 'No matching help topics',
+      noResultsBody: 'Try a shorter word or clear the search to see all topics.',
+      howItWorks: 'How Asala Hub works',
+      beforeOffline: 'Before you go offline',
+      troubleshooting: 'Troubleshooting',
+      glossary: 'Key terms',
+      openSection: 'Open {label}',
+      offlineNote: 'This guide works offline.',
+      expandAll: 'Expand all',
+      collapseAll: 'Collapse all',
+    },
+    tour: {
+      start: 'Take the tour',
+      step: 'Step {current} of {total}',
+      next: 'Next',
+      back: 'Back',
+      skip: 'Skip',
+      finish: 'Finish',
+    },
     register: {
       title: 'Student register',
       description: 'Each enrolled student appears once per course. Contact an administrator to change enrollment.',
@@ -709,6 +734,31 @@ export const dictionary = {
     },
   },
   ar: {
+    help: {
+      title: 'المساعدة',
+      searchLabel: 'البحث في مواضيع المساعدة',
+      searchPlaceholder: 'ابحث بالعربية أو الإنجليزية…',
+      clearSearch: 'مسح البحث',
+      resultsCount: 'المواضيع المطابقة: {count}',
+      noResultsTitle: 'لا توجد مواضيع مطابقة',
+      noResultsBody: 'جرّب كلمة أقصر أو امسح البحث لعرض جميع المواضيع.',
+      howItWorks: 'كيف تعمل منصة أصالة',
+      beforeOffline: 'قبل انقطاع الاتصال',
+      troubleshooting: 'حل المشكلات الشائعة',
+      glossary: 'مصطلحات أساسية',
+      openSection: 'فتح {label}',
+      offlineNote: 'يعمل هذا الدليل دون اتصال بالإنترنت.',
+      expandAll: 'توسيع الكل',
+      collapseAll: 'طيّ الكل',
+    },
+    tour: {
+      start: 'ابدأ الجولة',
+      step: 'الخطوة {current} من {total}',
+      next: 'التالي',
+      back: 'السابق',
+      skip: 'تخطّي',
+      finish: 'إنهاء',
+    },
     register: {
       title: 'سجل الطلاب',
       description: 'يظهر كل طالب مسجّل مرة واحدة لكل مقرر. تواصل مع المسؤول لتعديل التسجيل.',
