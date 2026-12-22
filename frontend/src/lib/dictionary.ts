@@ -182,7 +182,7 @@ export const dictionary = {
       roles: [
         ['Students', 'Take your lessons offline', 'Open a course while connected to study it later on this device.'],
         ['Educators', 'Keep teaching offline', 'Prepare lessons, create quizzes and grade saved submissions. Your changes sync when you reconnect.'],
-        ['Institutions', 'Support your campus', 'Manage accounts, review sync conflicts and monitor service health from the admin console.'],
+        ['Institutions', 'Support your campus', 'Create accounts one by one or import a class list, then manage access and review recent activity from the admin console.'],
       ],
       start: 'Play walkthrough', stop: 'Pause walkthrough', continue: 'Resume walkthrough', replay: 'Replay walkthrough',
       stepStatus: ['Lesson saved', 'Queued offline', 'Submitted'],
@@ -889,7 +889,7 @@ export const dictionary = {
       roles: [
         ['الطلاب', 'دروسك معك دون اتصال', 'افتح المقرر أثناء الاتصال لتدرسه لاحقًا على هذا الجهاز.'],
         ['المعلمون', 'واصل التدريس دون اتصال', 'حضّر الدروس وأنشئ الاختبارات وصحّح الواجبات المحفوظة. تتم مزامنة التغييرات عند عودة الاتصال.'],
-        ['المؤسسات', 'ادعم مؤسستك التعليمية', 'أدر الحسابات وراجع تعارضات المزامنة وتابع حالة الخدمة من لوحة الإدارة.'],
+        ['المؤسسات', 'ادعم مؤسستك التعليمية', 'أنشئ الحسابات واحدًا تلو الآخر أو استورد قائمة الطلاب، ثم أدر صلاحية الوصول وراجع آخر الأنشطة من لوحة الإدارة.'],
       ],
       start: 'تشغيل الشرح', stop: 'إيقاف الشرح مؤقتًا', continue: 'استئناف الشرح', replay: 'إعادة الشرح',
       stepStatus: ['تم حفظ الدرس', 'بانتظار المزامنة', 'تم التسليم'],
