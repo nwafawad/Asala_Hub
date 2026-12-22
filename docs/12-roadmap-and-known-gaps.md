@@ -65,6 +65,8 @@ Reconnect recovery now reuses same-account credentials or offers in-place server
 
 P-18 was fixed in `ba8efbb`. [Same-tab recovery](03-frontend.md#authentication-on-the-client) restores an unexpired session with the matching tab key and preserves screen locks. See `frontend/tests/reload.test.tsx`.
 
+Returning visitors no longer stay on an old release. Pages load from the network first, and the offline shell changes only after its scripts are cached. See [the service worker](03-frontend.md#service-worker-and-offline-shell) and `frontend/tests/session.test.ts`. An updated worker carries the saved app over, so going offline during the change still opens it.
+
 | ID | Issue | Fix |
 | :--- | :--- | :--- |
 | P-1 | Only 4 URLs pre-cached. first offline load after install depends on what was visited | Generate a precache manifest at build time (Serwist / Workbox `injectManifest`), keep custom fetch logic |
