@@ -22,6 +22,7 @@ vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({
 }) }));
 vi.mock('@/context/I18nContext', () => ({ useI18n: () => ({ t: dictionary.en, direction: 'ltr' }) }));
 vi.mock('@/context/OverlayContext', () => ({ useOverlay: () => ({ showToast: vi.fn() }) }));
+vi.mock('@/context/SyncContext', () => ({ useSync: () => ({ hasLockedWork: false, stale: false }) }));
 vi.mock('@/components/admin/AdminDashboardView', () => ({ AdminDashboardView: () => null }));
 vi.mock('@/components/BrandMark', () => ({ BrandMark: () => null }));
 vi.mock('@/components/shell/Header', () => ({ Header: () => null }));
@@ -43,7 +44,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('window', new EventTarget());
-  vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() });
+  vi.stubGlobal('localStorage', { getItem: (key: string) => key.startsWith('asala:tour:') ? '1' : null, setItem: vi.fn() });
   replace.mockImplementation((url: string) => location.set('tab', new URL(url, 'https://example.org').searchParams.get('tab')!));
 });
 afterEach(async () => {
@@ -58,7 +59,8 @@ it.each(['off', 'unavailable'])('keeps the cohort tab closed for %s, even with a
   await act(async () => { view = create(<AdminContent />); });
   expect(get).toHaveBeenCalledWith('/admin/cohort-mode', expect.anything());
   expect(selected).not.toHaveBeenCalled();
-  expect(view.root.findByType('nav').findAllByType('button')).toHaveLength(2);
+  expect(view.root.findByType('nav').findAllByType('button').map(button => button.props['data-tour']))
+    .toEqual(['adminDashboard', 'userManagement', 'about', 'help']);
 });
 
 it.each(['prepare', 'enforce'])('passes only student identity fields and forgets them on exit in %s', async mode => {

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Header } from '@/components/shell/Header';
 import { AdminSidebar } from './AdminSidebar';
+import { GuidedTour } from '@/components/tour/GuidedTour';
 import { ToastContainer } from '@/components/ui/Toast';
 import { startViewTransition } from '@/lib/view-transition';
 import { useI18n } from '@/context/I18nContext';
@@ -11,7 +12,7 @@ interface AdminShellProps {
   currentTab?: string;
   cohortsEnabled: boolean;
   onTabChange?: (tab: string) => void;
-  children: (activeTab: string, setActiveTab: (tab: string) => void) => React.ReactNode;
+  children: (activeTab: string, setActiveTab: (tab: string) => void, startTour: () => void) => React.ReactNode;
 }
 
 export const AdminShell: React.FC<AdminShellProps> = ({ currentTab, children, onTabChange, cohortsEnabled }) => {
@@ -92,10 +93,13 @@ export const AdminShell: React.FC<AdminShellProps> = ({ currentTab, children, on
       />
 
       <div className="flex-1 flex flex-col min-w-0">
-        <Header onMenuToggle={() => setMobileMenuOpen(prev => !prev)} menuOpen={mobileMenuOpen} />
+        <Header onMenuToggle={() => setMobileMenuOpen(prev => !prev)} menuOpen={mobileMenuOpen}
+          onHelp={() => handleSetActiveTab('help')} />
 
         <main id="admin-main-content" className="flex-1 p-4 sm:p-6 md:p-8 overflow-y-auto" tabIndex={-1}>
-          {children(effectiveActiveTab, handleSetActiveTab)}
+          <GuidedTour cohortsEnabled={cohortsEnabled} blocked={mobileMenuOpen}>
+            {startTour => children(effectiveActiveTab, handleSetActiveTab, startTour)}
+          </GuidedTour>
         </main>
       </div>
 
