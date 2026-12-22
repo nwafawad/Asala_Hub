@@ -2,7 +2,7 @@
 
 This is the working backlog for anyone (human or agent) picking up Asala Hub. Items are grouped by theme with stable IDs that other docs reference. When you fix one, delete it here and update [11-requirements-traceability.md](11-requirements-traceability.md).
 
-Reviewed on 16 December 2026. The [backend hardening record](backend-hardening.md) lists the fixes merged in PRs #14–31. The [test inventory](10-testing.md) separates automated coverage from manual and deployment checks.
+Reviewed on 16 December 2026. The [backend hardening record](backend-hardening.md) lists the fixes merged in PRs #14–31. The [test inventory](10-testing.md) separates automated coverage from manual and deployment checks. Outstanding manual checks are in the [verification checklist](verification-checklist.md).
 
 ## Where the project is
 

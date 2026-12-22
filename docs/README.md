@@ -40,6 +40,7 @@ This folder is the single source of truth for **what Asala Hub is, how it is bui
 | Run, deploy, or set up a campus server | [08-deployment.md](08-deployment.md) |
 | Review authentication, encryption and RBAC | [09-security.md](09-security.md) |
 | Run or write tests | [10-testing.md](10-testing.md) and [sync resilience](sync-resilience.md) |
+| Check a release by hand on real devices | [Verification checklist](verification-checklist.md) |
 | Map SRS requirements to code and status | [11-requirements-traceability.md](11-requirements-traceability.md) |
 | Know what is broken, missing or next | [12-roadmap-and-known-gaps.md](12-roadmap-and-known-gaps.md) |
 | Restore from backup or recover a node | [disaster-recovery.md](disaster-recovery.md) |
