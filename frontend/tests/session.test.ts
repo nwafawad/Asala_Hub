@@ -74,7 +74,7 @@ it('discards a late token rotation when the shared device has changed accounts',
 
 it('serves the cached shell offline without storing landing art with course assets', async () => {
   const worker = startWorker({ '/': page('offline shell') });
-  for (const file of ['desktop.avif','mobile.webp','desktop-motion.webp','writing.webp']) {
+  for (const file of ['desktop.avif','mobile.webp','writing.webp']) {
     expect(worker.get('/landing/' + file)).toBeUndefined();
   }
   expect(worker.fetch).not.toHaveBeenCalled();

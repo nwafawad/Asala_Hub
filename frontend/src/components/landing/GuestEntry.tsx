@@ -1,21 +1,24 @@
 'use client';
 
-import React, { useEffect, useState, useRef, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useState, useRef, useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, Bookmark, CirclePause, CirclePlay, Globe,
-  CloudCheck, Download, GraduationCap, Menu, Minus, Plus, School, WifiOff, X,
+  CloudCheck, Download, GraduationCap, Menu, Plus, School, WifiOff, X,
 } from 'lucide-react';
 import { useI18n } from '@/context/I18nContext';
 import { BrandMark } from '../BrandMark';
 import { Hero } from './Hero';
+import { Scenery } from './Scenery';
 import { useInView, useLandingMotion, type LandingMotion } from './useMotion';
 import s from './landing.module.css';
 
-function Artwork({ name, width, height }: { name: string; width: number; height: number }) {
+type ArtworkProps = { name: string; width: number; height: number; children?: (image: HTMLImageElement) => React.ReactNode };
+
+function Artwork({ name, width, height, children }: ArtworkProps) {
   const frame = useRef<HTMLSpanElement>(null);
   const [load, setLoad] = useState(false);
-  const src = '/landing/' + name + '.webp';
+  const [image, setImage] = useState<HTMLImageElement>();
   useEffect(() => {
     const element = frame.current;
     if (!element || !window.IntersectionObserver) { setLoad(true); return; }
@@ -29,10 +32,11 @@ function Artwork({ name, width, height }: { name: string; width: number; height:
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const style = { aspectRatio: width + '/' + height, '--illustration': 'url(' + src + ')' };
-  return <span ref={frame} aria-hidden="true" className={s.artwork} style={style}>
-    {load && <Image alt="" src={src} unoptimized
-      width={width} height={height} fetchPriority="low" onError={() => setLoad(false)} />}
+  return <span ref={frame} aria-hidden="true" className={s.artwork} style={{ aspectRatio: width + '/' + height }}>
+    {load && <Image alt="" src={'/landing/' + name + '.webp'} unoptimized
+      width={width} height={height} fetchPriority="low"
+      onLoad={event => setImage(event.currentTarget)} onError={() => setLoad(false)} />}
+    {load && image && children?.(image)}
   </span>;
 }
 
@@ -63,18 +67,42 @@ function Header() {
   </header>;
 }
 
-function Audiences() {
+function Audiences({ motion: { eligible } }: { motion: LandingMotion }) {
   const { t: { landing: copy } } = useI18n();
   const [role, setRole] = useState(0);
+  const [changed, setChanged] = useState(false);
+  const marker = useRef<HTMLSpanElement>(null);
+  const from = useRef<DOMRect>(undefined);
   const Icon = [Bookmark, GraduationCap, School][role];
+  // The underline belongs to the pressed button. Slide it over from where it was.
+  useLayoutEffect(() => {
+    const line = marker.current, before = from.current;
+    from.current = undefined;
+    if (!line || !before) return;
+    const after = line.getBoundingClientRect();
+    line.animate([
+      { transform: `translateX(${before.left - after.left}px) scaleX(${before.width / after.width})` },
+      { transform: 'none' },
+    ], { duration: 240, easing: 'cubic-bezier(.645,.045,.355,1)' });
+  }, [role]);
+
+  function choose(next: number) {
+    if (next === role) return;
+    if (eligible) from.current = marker.current?.getBoundingClientRect?.();
+    setChanged(eligible);
+    setRole(next);
+  }
+
   return <section className={s.audiences} aria-label={copy.audiences}>
     <div className={s.tabs} data-reveal="rise">
       {copy.roles.map(([name], index) =>
-        <button key={index} aria-pressed={index === role} onClick={() => setRole(index)}>{name}</button>)}
+        <button key={index} aria-pressed={index === role} data-label={name} onClick={() => choose(index)}>
+          {name}{index === role && <span ref={marker} />}
+        </button>)}
     </div>
-    <div className={s.detail} data-reveal="rise" aria-live="polite" aria-atomic="true">
-      <Icon aria-hidden="true" strokeWidth={1.6} />
-      <div><h2>{copy.roles[role][1]}</h2><p>{copy.roles[role][2]}</p></div>
+    <div className={s.detail} data-reveal="rise" data-changed={changed || undefined} aria-live="polite" aria-atomic="true">
+      <Icon key={'icon-' + role} aria-hidden="true" strokeWidth={1.6} />
+      <div key={role}><h2>{copy.roles[role][1]}</h2><p>{copy.roles[role][2]}</p></div>
     </div>
   </section>;
 }
@@ -88,6 +116,8 @@ function Walkthrough({ playRequest, motion }: { playRequest: number; motion: Lan
   // Set after the first step change, so scrolling back to the section does not replay it.
   const [changed, setChanged] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [still, setStill] = useState(false);
+  const ended = useCallback(() => setStill(true), []);
   const last = copy.steps.length - 1;
   const playing = eligible && !paused && step !== last;
   const StatusIcon = [Download, WifiOff, CloudCheck][step];
@@ -99,7 +129,7 @@ function Walkthrough({ playRequest, motion }: { playRequest: number; motion: Lan
   }, [playRequest]);
 
   return <section id="how" ref={section} tabIndex={-1} className={s.walkthrough}
-    data-motion={eligible} data-visible={visible} data-playing={playing && visible}>
+    data-motion={eligible} data-step={step} data-playing={playing && visible}>
     <div className={s.lesson}>
       <p className={s.eyebrow} data-reveal="rise">{copy.how}</p>
       <div aria-live={playing ? 'off' : 'polite'} aria-atomic="true" className={s.step} data-reveal="rise">
@@ -129,7 +159,9 @@ function Walkthrough({ playRequest, motion }: { playRequest: number; motion: Lan
       </button>}
     </div>
     <div className={s.scene} data-reveal="art">
-      <Artwork name="writing" width={750} height={472} />
+      <Artwork name="writing" width={750} height={472}>
+        {image => eligible && !still && <Scenery name="writing" image={image} running={playing && visible} onEnd={ended} />}
+      </Artwork>
       <div key={step + '-' + playRequest} className={s.status} aria-hidden="true" data-step={step}
         data-changed={changed || undefined}>
         <StatusIcon size={21} />{copy.stepStatus[step]}
@@ -138,7 +170,29 @@ function Walkthrough({ playRequest, motion }: { playRequest: number; motion: Lan
   </section>;
 }
 
-function Details() {
+function Mission({ motion: { eligible, active } }: { motion: LandingMotion }) {
+  const { t: { landing: copy } } = useI18n();
+  const scene = useRef<HTMLDivElement>(null);
+  const visible = useInView(scene, .4) && active;
+  const [still, setStill] = useState(false);
+  const ended = useCallback(() => setStill(true), []);
+  return <section className={s.mission} id="mission" tabIndex={-1}>
+    <div ref={scene} className={s.scene} data-reveal="art">
+      <Artwork name="mission" width={500} height={430}>
+        {/* This scene has no pause button, so it must stop within five seconds (WCAG 2.2.2). */}
+        {image => eligible && !still &&
+          <Scenery name="mission" image={image} running={visible} seconds={4.4} onEnd={ended} />}
+      </Artwork>
+    </div>
+    <div data-reveal="rise">
+      <p className={s.eyebrow}>{copy.mission}</p>
+      <h2>{copy.missionTitle}</h2>
+      <p>{copy.story}</p>
+    </div>
+  </section>;
+}
+
+function Details({ motion }: { motion: LandingMotion }) {
   const { t: { landing: copy } } = useI18n();
   return <>
     <section className={s.features}>
@@ -150,14 +204,7 @@ function Details() {
         </article>)}
       </div>
     </section>
-    <section className={s.mission} id="mission" tabIndex={-1}>
-      <div className={s.scene} data-reveal="art"><Artwork name="mission" width={500} height={430} /></div>
-      <div data-reveal="rise">
-        <p className={s.eyebrow}>{copy.mission}</p>
-        <h2>{copy.missionTitle}</h2>
-        <p>{copy.story}</p>
-      </div>
-    </section>
+    <Mission motion={motion} />
     <section className={s.goals}>
       <h2 data-reveal="rise">{copy.pilot}</h2>
       <ul>{copy.goals.map(([figure, label], i) =>
@@ -167,7 +214,7 @@ function Details() {
       <div data-reveal="rise"><h2>{copy.questions}</h2><Artwork name="faq" width={285} height={185} /></div>
       <div>{copy.answers.map(([question, answer], i) =>
         <details key={i} open={i === 0} data-reveal="rise">
-          <summary>{question}<Plus aria-hidden="true" /><Minus aria-hidden="true" /></summary>
+          <summary>{question}<Plus aria-hidden="true" /></summary>
           <p>{answer}</p>
         </details>)}</div>
     </section>
@@ -194,9 +241,9 @@ function Landing() {
     <Header />
     <main>
       <Hero motion={motion} onWatch={() => setPlayRequest(n => n + 1)} />
-      <Audiences />
+      <Audiences motion={motion} />
       <Walkthrough motion={motion} playRequest={playRequest} />
-      <Details />
+      <Details motion={motion} />
     </main>
   </div>;
 }

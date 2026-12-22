@@ -1,9 +1,10 @@
 import React, { act } from 'react';
 import { create, type ReactTestRenderer } from 'react-test-renderer';
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { dictionary } from '@/lib/dictionary';
 import { GuestEntry } from '@/components/landing/GuestEntry';
+import { scenes } from '@/components/landing/scenes';
 import { allowAutoplay } from '@/components/landing/useMotion';
 import { HomeContent } from '@/components/HomeContent';
 import { HomeEntry } from '@/components/HomeEntry';
@@ -14,6 +15,21 @@ const { auth, router, shellReady, loginChunk } = vi.hoisted(() => {
   const loaded = new Promise<void>(resolve => { arrive = resolve; });
   return { auth: vi.fn(), router: { replace: vi.fn() }, shellReady: vi.fn(), loginChunk: { loaded, arrive } };
 });
+// The renderer needs WebGL. Record what the page asks of it instead.
+type Art = { name: string; image: object; seconds?: number; end: () => void; playing: boolean; destroyed: boolean };
+const { arts, renderer } = vi.hoisted(() => ({ arts: [] as Art[], renderer: { supported: true } }));
+vi.mock('@/components/landing/livingArt', () => ({
+  animateArt: (_: unknown, image: object, name: string, options: { seconds?: number; onEnd: () => void }) => {
+    if (!renderer.supported) return null;
+    const art: Art = { name, image, seconds: options.seconds, end: options.onEnd, playing: false, destroyed: false };
+    arts.push(art);
+    return {
+      play: () => { art.playing = true; },
+      pause: () => { art.playing = false; },
+      destroy: () => { art.playing = false; art.destroyed = true; },
+    };
+  },
+}));
 vi.mock('@/lib/appShell', () => ({ confirmShellReady: shellReady }));
 vi.mock('@/components/auth/LoginForm', async () => {
   await loginChunk.loaded;
@@ -39,8 +55,6 @@ const entrances = [entrance(900), entrance(1600), entrance(120)];
 const entered = (node: typeof entrances[number]) =>
   node.setAttribute.mock.calls.filter(([name]) => name === 'data-entered').length;
 let connection: EventTarget & { saveData: boolean };
-let requests: string[];
-let fail: boolean;
 const stored = new Map<string, string>();
 const visible = (isIntersecting: boolean, intersectionRatio = isIntersecting ? 1 : 0, target?: object) =>
   observers.forEach(fn => fn(isIntersecting, intersectionRatio, target));
@@ -48,13 +62,23 @@ const mount = async (jsx = <GuestEntry><form /></GuestEntry>) => {
   const page = { querySelectorAll: () => entrances.filter(node => !entered(node)) };
   await act(async () => { tree = create(jsx, { createNodeMock: element => element.type === 'div' ? page : {} }); });
 };
+const settle = () => act(async () => { await vi.dynamicImportSettled(); });
 const load = async (variant = 'desktop') => {
   await act(async () => {
     tree.root.findByType('picture').findByType('img').props.onLoad({ currentTarget: { currentSrc: '/landing/' + variant + '.avif' } });
   });
+  await settle();
 };
+const loadIllustration = async (name: string) => {
+  const image = { name };
+  await act(async () => {
+    tree.root.findAllByType('img').find(img => img.props.src === '/landing/' + name + '.webp')!.props.onLoad({ currentTarget: image });
+  });
+  await settle();
+};
+const scenery = (name: string) => arts.filter(art => art.name === name);
 const button = (text: string) => tree.root.findAllByType('button').find(b => b.children.includes(text));
-const click = async (text: string) => act(async () => { button(text)!.props.onClick(); });
+const click = async (text: string) => { await act(async () => { button(text)!.props.onClick(); }); await settle(); };
 const walkthrough = () => tree.root.findByProps({ id: 'how' });
 const progress = () => walkthrough().findAllByType('span').find(span => span.props.onAnimationEnd);
 const finishStep = async () => act(async () => progress()!.props.onAnimationEnd());
@@ -62,8 +86,8 @@ const finishStep = async () => act(async () => progress()!.props.onAnimationEnd(
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  requests = [];
-  fail = false;
+  arts.length = 0;
+  renderer.supported = true;
   observers = [];
   entrances.forEach(node => { node.setAttribute.mockClear(); node.removeAttribute.mockClear(); });
   stored.clear();
@@ -71,10 +95,6 @@ beforeEach(() => {
   media = Object.assign(new EventTarget(), { matches: false });
   vi.stubGlobal('window', Object.assign(new EventTarget(), {
     location: { hash: '' }, innerHeight: 800, scrollTo: vi.fn(), matchMedia: () => media, setTimeout, clearTimeout,
-    Image: class {
-      set src(url: string) { requests.push(url); }
-      decode() { return fail ? Promise.reject(new Error('offline')) : Promise.resolve(); }
-    },
     IntersectionObserver: class {
       targets = new Set<object>();
       constructor(fn: (entries: { isIntersecting: boolean; intersectionRatio: number; target: object }[]) => void) {
@@ -111,7 +131,7 @@ it('skips landing assets during restoration, signed-in sessions and admin redire
     expect(tree.root.findAllByType('picture')).toHaveLength(0);
   }
   expect(router.replace).toHaveBeenCalledWith('/admin');
-  expect(requests).toEqual([]);
+  expect(arts).toEqual([]);
 });
 
 it('renders the landing page for a guest without waiting for session restoration', async () => {
@@ -158,36 +178,36 @@ it('opens the existing login directly even when offline and responds to history 
   expect(tree.root.findAllByType('picture')).toHaveLength(1);
   await act(async () => visible(true));
   await load();
-  expect(requests).toEqual([]);
+  expect(arts).toEqual([]);
 });
 
-it('loads one matching atlas after the poster is visible, pausing without re-fetching', async () => {
+it('animates the poster itself, pausing off-screen, in hidden tabs and on request', async () => {
   await mount();
-  expect(requests).toEqual([]);
   await load('mobile');
-  expect(requests).toEqual([]);
+  expect(arts).toEqual([]);
   await act(async () => visible(true));
-  const playing = () => tree.root.findAllByType('div').find(n => n.props['data-playing'] !== undefined)?.props['data-playing'];
-  expect(playing()).toBe(true);
+  await settle();
+  expect(arts.map(art => art.name)).toEqual(['mobile']);
+  const [art] = arts;
+  expect(art.seconds).toBeUndefined();
+  expect(art.playing).toBe(true);
   await act(async () => visible(false));
-  expect(playing()).toBe(false);
+  expect(art.playing).toBe(false);
   await act(async () => visible(true));
-  await act(async () => {
-    Object.assign(document, { visibilityState: 'hidden' });
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
-  expect(playing()).toBe(false);
-  await act(async () => {
-    Object.assign(document, { visibilityState: 'visible' });
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
-  expect(playing()).toBe(true);
+  expect(art.playing).toBe(true);
+  for (const visibilityState of ['hidden', 'visible']) {
+    await act(async () => {
+      Object.assign(document, { visibilityState });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(art.playing).toBe(visibilityState === 'visible');
+  }
   await click('Pause motion');
-  expect(playing()).toBe(false);
+  expect(art.playing).toBe(false);
   expect(stored.get('asala_pause_scenery')).toBe('1');
   await click('Resume motion');
-  expect(playing()).toBe(true);
-  expect(requests).toEqual(['/landing/mobile-motion.webp']);
+  expect(art.playing).toBe(true);
+  expect(arts).toHaveLength(1);
 });
 
 it('keeps reduced motion and Save-Data static, with manual walkthrough controls', async () => {
@@ -195,7 +215,8 @@ it('keeps reduced motion and Save-Data static, with manual walkthrough controls'
   await mount();
   await act(async () => visible(true));
   await load();
-  expect(requests).toEqual([]);
+  await loadIllustration('writing');
+  await loadIllustration('mission');
   connection.saveData = true;
   media.matches = false;
   await act(async () => { media.dispatchEvent(new Event('change')); });
@@ -204,10 +225,40 @@ it('keeps reduced motion and Save-Data static, with manual walkthrough controls'
   expect(button('Play walkthrough')).toBeUndefined();
   await act(async () => visible(true));
   expect(entrances[0].setAttribute).not.toHaveBeenCalled();
-  expect(requests).toEqual([]);
+  expect(tree.root.findAllByType('canvas')).toHaveLength(0);
+  expect(arts).toEqual([]);
   connection.saveData = false;
   await act(async () => { connection.dispatchEvent(new Event('change')); });
-  expect(requests).toEqual(['/landing/desktop-motion.webp']);
+  await settle();
+  expect(scenery('desktop')).toHaveLength(1);
+});
+
+it('moves the lesson scene with the walkthrough and the mission scene for under five seconds', async () => {
+  await mount();
+  await act(async () => visible(true));
+  await loadIllustration('writing');
+  await loadIllustration('mission');
+  const [lesson] = scenery('writing');
+  expect(lesson.playing).toBe(true);
+  expect(lesson.seconds).toBeUndefined();
+  await click('Pause walkthrough');
+  expect(lesson.playing).toBe(false);
+  await click('Play walkthrough');
+  expect(lesson.playing).toBe(true);
+  await finishStep();
+  await finishStep();
+  expect(lesson.playing).toBe(false);
+
+  const [mission] = scenery('mission');
+  expect(mission.seconds).toBeLessThan(5);
+  const canvases = tree.root.findAllByType('canvas').length;
+  await act(async () => mission.end());
+  expect(tree.root.findAllByType('canvas')).toHaveLength(canvases - 1);
+  expect(mission.destroyed).toBe(true);
+  await act(async () => visible(false));
+  await act(async () => visible(true));
+  await settle();
+  expect(scenery('mission')).toHaveLength(1);
 });
 
 it('animates each landing item on its first entry and leaves already viewed items alone', async () => {
@@ -268,19 +319,30 @@ it('retains readable sections and manual controls without scroll observation', a
   expect(tree.root.findAllByType('article')).toHaveLength(3);
   expect(tree.root.findAllByType('details')).toHaveLength(4);
   expect(entrances[0].setAttribute).not.toHaveBeenCalled();
-  expect(requests).toEqual([]);
+  expect(arts).toEqual([]);
 });
 
-it('hides unusable animation controls on a failed download and keeps the sign-in action', async () => {
-  fail = true;
+it('keeps the poster and hides the motion controls when the scenery cannot run', async () => {
+  renderer.supported = false;
   await mount();
   await act(async () => visible(true));
   await load();
-  expect(requests).toHaveLength(1);
   expect(button('Pause motion')).toBeUndefined();
+  expect(tree.root.findAllByType('canvas')).toHaveLength(0);
   expect(tree.root.findAllByType('picture')).toHaveLength(1);
   await act(async () => tree.root.findByType('picture').findByType('img').props.onError());
   expect(tree.root.findAllByProps({ href: '#sign-in' }).length).toBeGreaterThan(0);
+});
+
+it('falls back to the poster when the device turns out to be too slow', async () => {
+  await mount();
+  await act(async () => visible(true));
+  await load();
+  expect(button('Pause motion')).toBeDefined();
+  await act(async () => arts[0].end());
+  expect(button('Pause motion')).toBeUndefined();
+  expect(button('Play motion')).toBeUndefined();
+  expect(tree.root.findAllByType('canvas')).toHaveLength(0);
 });
 
 it('starts the walkthrough in view, pauses off-screen and stops on the receipt until replay', async () => {
@@ -330,15 +392,15 @@ it('keeps a manually selected step until the visitor requests the demo again', a
   expect(walkthrough().props['data-playing']).toBe(true);
 });
 
-it('allows local walkthrough motion and explicit scenery playback on a slow link', async () => {
-  Object.assign(connection, { effectiveType: '3g', downlink: .5 });
+it('leaves the scenery to the visitor on a low-end device', async () => {
+  Object.assign(navigator, { hardwareConcurrency: 2 });
   await mount();
   await act(async () => visible(true));
   await load();
-  expect(requests).toEqual([]);
+  expect(arts).toEqual([]);
   expect(walkthrough().props['data-playing']).toBe(true);
   await click('Play motion');
-  expect(requests).toEqual(['/landing/desktop-motion.webp']);
+  expect(scenery('desktop')).toHaveLength(1);
   expect(button('Pause motion')).toBeDefined();
   await act(async () => {
     connection.saveData = true;
@@ -349,25 +411,16 @@ it('allows local walkthrough motion and explicit scenery playback on a slow link
   expect(progress()).toBeUndefined();
 });
 
-it('uses reported throughput for a borderline 3G estimate and switches artwork on native picture loads', async () => {
-  Object.assign(connection, { effectiveType: '3g', downlink: 1.4 });
+it('switches scenes when the picture source changes at the breakpoint', async () => {
   await mount();
   await act(async () => visible(true));
   await load();
-  const foliage = () => tree.root.findAllByType('span')
-    .map(node => node.props.style?.backgroundImage)
-    .filter(src => src && !src.includes('-motion.webp'));
-  expect(foliage()).toEqual(Array(7).fill('url("/landing/desktop.avif")'));
   await act(async () => tree.root.findByType('picture').findByType('img').props.onLoadCapture({
     currentTarget: { currentSrc: '/landing/mobile.webp' },
   }));
-  expect(foliage()).toEqual(Array(7).fill('url("/landing/mobile.webp")'));
-  expect(requests).toEqual(['/landing/desktop-motion.webp', '/landing/mobile-motion.webp']);
+  await settle();
+  expect(arts.map(art => [art.name, art.playing, art.destroyed])).toEqual([['desktop', false, true], ['mobile', true, false]]);
   expect(button('Pause motion')).toBeDefined();
-  await click('Pause motion');
-  expect(tree.root.findByProps({ 'data-playing': false, 'aria-hidden': 'true' })).toBeDefined();
-  await act(async () => { media.matches = true; media.dispatchEvent(new Event('change')); });
-  expect(foliage()).toEqual([]);
 });
 
 it('honors a saved pause preference until explicitly resumed', async () => {
@@ -375,28 +428,34 @@ it('honors a saved pause preference until explicitly resumed', async () => {
   await mount();
   await act(async () => visible(true));
   await load();
-  expect(requests).toEqual([]);
+  expect(arts).toEqual([]);
   await click('Resume motion');
-  expect(requests).toEqual(['/landing/desktop-motion.webp']);
+  expect(scenery('desktop')).toHaveLength(1);
   expect(button('Pause motion')).toBeDefined();
 });
 
-it('avoids automatic scenery downloads on slow links and low-end devices', () => {
-  for (const effectiveType of ['slow-2g', '2g', '3g']) {
-    expect(allowAutoplay({ connection: Object.assign(connection, { effectiveType }) })).toBe(false);
-  }
+it('starts the scenery by itself only on capable devices, whatever the connection', () => {
+  expect(allowAutoplay({ connection: Object.assign(connection, { effectiveType: '2g', downlink: 0.1 }) })).toBe(true);
   expect(allowAutoplay({ hardwareConcurrency: 2 })).toBe(false);
   expect(allowAutoplay({ deviceMemory: 1 })).toBe(false);
-  expect(allowAutoplay({ connection: Object.assign(connection, { effectiveType: '4g', downlink: 0.5 }) })).toBe(false);
 });
 
-it('keeps each responsive hero within budget, including WebP fallback', () => {
-  for (const [variant, budget] of [['desktop', 400000], ['mobile', 250000]] as const) {
-    const file = 'public/landing/' + variant;
-    const motion = statSync(file + '-motion.webp').size;
-    expect(motion).toBeLessThanOrEqual(100000);
-    for (const ext of ['avif', 'webp']) expect(statSync(file + '.' + ext).size + motion).toBeLessThanOrEqual(budget);
+it('announces the chosen audience and marks only its tab', async () => {
+  await mount();
+  await click('Educators');
+  const tabs = tree.root.findAllByType('button').filter(b => b.props['aria-pressed'] !== undefined);
+  expect(tabs.map(tab => tab.props['aria-pressed'])).toEqual([false, true, false]);
+  expect(tabs.map(tab => tab.findAllByType('span').length)).toEqual([0, 1, 0]);
+});
+
+it('keeps each hero picture within budget and gives every scene an existing picture', () => {
+  for (const [variant, budget] of [['desktop', 300000], ['mobile', 150000]] as const)
+    for (const ext of ['avif', 'webp']) expect(statSync('public/landing/' + variant + '.' + ext).size).toBeLessThanOrEqual(budget);
+  for (const [name, { width, height, parts, still }] of Object.entries(scenes)) {
+    expect(existsSync('public/landing/' + name + '.webp')).toBe(true);
+    // The shader has room for two still areas. Others would be ignored silently.
+    expect(still.length).toBeLessThanOrEqual(2);
+    for (const { area: [x, y] } of parts) expect(x >= 0 && x <= width && y >= 0 && y <= height).toBe(true);
   }
-  const worker = readFileSync('public/sw.js', 'utf8');
-  expect(worker).not.toContain('/landing/');
+  expect(readFileSync('public/sw.js', 'utf8')).not.toContain('/landing/');
 });
