@@ -119,6 +119,8 @@ To check lint coverage, run `./node_modules/.bin/eslint --print-config src/compo
 
 ## Frontend smoke checks
 
+Track what still needs checking on real devices in the [verification checklist](verification-checklist.md).
+
 Use disposable accounts and local test data. These are manual checks for the [frontend flows](03-frontend.md), separate from the automated test counts above.
 
 | Area | Steps and expected result |
