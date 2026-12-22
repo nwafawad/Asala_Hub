@@ -342,6 +342,8 @@
   .footer { flex-wrap: wrap; justify-content: center; gap: .8em 2em; padding: 1.5rem 1rem; }
   .footer :is(p,.brand) { width: 100%; text-align: center; justify-content: center; }
 }
+/* English wraps to three lines in the web font but two in its fallback. Hold the third line. */
+@media (max-width:480px) { .copy p:lang(en) { min-height: 4.35em; } }
 .hero[data-plain=true] { min-height: 0; }
 .hero[data-plain=true] .copy { padding-block: 7vw; }
 /* Items below the fold wait in the first keyframe's pose, then the observer adds data-entered

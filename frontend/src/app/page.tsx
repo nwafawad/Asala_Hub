@@ -1,14 +1,13 @@
-'use client';
-
 import React from 'react';
-import dynamic from 'next/dynamic';
-import { AppShellSkeleton } from '@/components/ui/Skeletons';
+import { HomeEntry } from '@/components/HomeEntry';
+import { TAB_KEY } from '@/lib/tabSession';
 
-const HomeContent = dynamic(() => import('@/components/HomeContent').then(m => m.HomeContent), {
-  ssr: false,
-  loading: () => <AppShellSkeleton />,
-});
+// Runs before the landing markup paints. A signed-in reload or a direct sign-in link gets the skeleton.
+const boot = `try{if(location.hash==='#sign-in'||sessionStorage.getItem('${TAB_KEY}'))document.documentElement.setAttribute('data-boot','')}catch(e){}`;
 
 export default function Home() {
-  return <HomeContent />;
+  return <>
+    <script dangerouslySetInnerHTML={{ __html: boot }} />
+    <HomeEntry />
+  </>;
 }

@@ -191,7 +191,18 @@ Local production builds, 14 December 2026. Decimal KB. Poster and atlas rows cou
 | Mobile, 390 × 844 | 92 | 100 | 0.8 s | 3.1 s |
 | 400 kbps, 400 ms latency, 4× CPU slowdown and reduced motion | 57 | 100 | 9.6 s | 11.8 s |
 
-The constrained cold load is still slow. Deferring the Arabic font on English pages and delaying lower illustrations reduced its largest paint from 17.2 to 11.8 seconds. Session restoration and application JavaScript still precede the guest screen. These measurements do not establish WCAG conformance, physical low-end device performance or live deployment speeds.
+The constrained cold load is still slow. Deferring the Arabic font on English pages and delaying lower illustrations reduced its largest paint from 17.2 to 11.8 seconds. These scores predate server rendering of the landing page. These measurements do not establish WCAG conformance, physical low-end device performance or live deployment speeds.
+
+Local throttled measurements, 22 December 2026. Production build, 375 × 812, 50,000 bytes per second, 400 ms latency, no CPU slowdown. JavaScript counts transferred bytes.
+
+| Guest cold load | Before | After |
+| --- | ---: | ---: |
+| Heading visible | 10.4 s | 2.8 s |
+| Hero poster loaded | 12.5 s | 10.2 s in English, 13.1 s in Arabic |
+| JavaScript before the load event | 335 KB | 254 KB |
+| JavaScript after the idle fetch | 335 KB | 340 KB |
+
+Web fonts now arrive after the first paint. Layout shift in this run was 0.015 in English and 0.004 in Arabic. The Arabic poster shares the connection with the Arabic font, so it arrives later.
 
 ## Pilot smoke test
 

@@ -20,7 +20,7 @@ Environment: only `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). It is
 
 | Route | File | Notes |
 | :--- | :--- | :--- |
-| `/` | `src/app/page.tsx` → `components/HomeContent.tsx` (dynamic, `ssr: false`) | Shows the public page for guests and `LoginForm` at `/#sign-in`, otherwise `AppShell` with the tab view for the user's role. Admins are redirected to `/admin` |
+| `/` | `src/app/page.tsx` → `components/HomeEntry.tsx`, then `components/HomeContent.tsx` (loaded on demand) for signed-in users | Shows the public page for guests and `LoginForm` at `/#sign-in`, otherwise `AppShell` with the tab view for the user's role. Admins are redirected to `/admin` |
 | `/admin` | `src/app/admin/page.tsx` → `components/admin/AdminContent.tsx` | Admin console inside `AdminShell` |
 
 Sign-in uses a fragment on `/`. There are no separate `/login`, `/register` or `/dashboard` pages. Administrators create accounts in the console or through the API.
@@ -82,11 +82,17 @@ The dashboard shows counts and recent audit events. Use the [API](07-api-referen
 
 ## Public landing page
 
-After session restoration, `frontend/src/components/HomeContent.tsx` mounts `landing/GuestEntry.tsx` only for signed-out visitors without a cached user. Session restoration, the re-auth flow and admin redirects take precedence. The `#sign-in` fragment opens the existing login form without another document request. Direct login and dashboard entry skip the landing illustrations. The small shared mark in `frontend/src/components/BrandMark.tsx` is also used in the app. The footer links to the project and the author's GitHub profile. Pilot figures describe objectives.
+The server renders the landing page for everyone, so it is readable before JavaScript runs and without it. Signing in still needs JavaScript. `frontend/src/components/HomeEntry.tsx` shows `landing/GuestEntry.tsx` to guests. It does not wait for session restoration.
+
+A session can only be restored after a reload if the tab holds its key in `sessionStorage`. A short script in `frontend/src/app/page.tsx` checks for that key and for `#sign-in` before the page paints. It shows the app skeleton instead of the landing page until React takes over. The hero image loads lazily, so the hidden page does not request it. A key that no longer opens a session ends on the landing page.
+
+The signed-in app and the sign-in form are separate script chunks. After the page has loaded, the browser fetches both when idle. It then calls `confirmShellReady()` from `frontend/src/lib/appShell.ts`.
+
+The re-auth flow and admin redirects are unchanged. The `#sign-in` fragment opens the login form without another document request. The small shared mark in `frontend/src/components/BrandMark.tsx` is also used in the app. The footer links to the project and the author's GitHub profile. Pilot figures describe objectives.
 
 ### Artwork and motion
 
-- The visitor can use the navigation, sign-in and audience controls independently of the artwork. `Hero.tsx` uses a native picture with Next Image and pre-encoded sources under `frontend/public/landing/`. The browser selects one poster at a time. Through 759 CSS pixels it uses a portrait crop, otherwise a landscape crop. Each has AVIF and WebP versions. The Next optimizer is bypassed to preserve art direction and avoid a second encode. Both posters already include the complete stationary scene, figures, boats and vegetation.
+- The visitor can use the navigation, sign-in and audience controls independently of the artwork. `Hero.tsx` uses a native picture with a lazy Next Image and pre-encoded sources under `frontend/public/landing/`. The browser selects one poster at a time. Through 759 CSS pixels it uses a portrait crop, otherwise a landscape crop. Each has AVIF and WebP versions. The Next optimizer is bypassed to preserve art direction and avoid a second encode. Both posters already include the complete stationary scene, figures, boats and vegetation.
 - On eligible visible devices, one transparent 512 × 512 WebP atlas per layout supplies the moving portions and clean patches under the boats and leaves. The coordinates in `Hero.tsx` map each region to the poster. Keep the posters, atlas and coordinate table aligned when replacing art. No animated scene appears until the entire atlas decodes. Failed layers leave the poster intact. If the poster itself fails, the heading and actions stay available.
 - `landing.module.css` uses asynchronous transforms and opacity. The river runs on a 10.5 s cycle, reflected light 5.6 s, leaves 7.8 s, palm tips 13 s and boats 23 s and 29 s. The figures, buildings and mountains never animate. The Arabic layout reverses controls while the art keeps its coordinates. The pause control stores only the preference `asala_pause_scenery` on the device.
 - Seven additional foliage regions sample the selected poster's `currentSrc`. Fixed radial masks restrict rotation to the canopy, hanging leaves, fronds, two riverside palms and two foreground plants. Their independent 6.6 to 12.4 second cycles share the same pause control as the other six layers. Update both `foliage` coordinate lists in `Hero.tsx` if the poster crops change. Browsers without CSS masks skip these regions. The walkthrough and mission branches sway once for 4.4 seconds and the final sign-in leaves for 3.8 seconds as they enter view. These effects reuse the existing illustrations.
@@ -103,7 +109,7 @@ After session restoration, `frontend/src/components/HomeContent.tsx` mounts `lan
 
 ```mermaid
 flowchart TB
-    HTML["&lt;html lang dir&gt; (from asala_lang cookie)"] --> TP[ThemeProvider<br/>next-themes, light default]
+    HTML["&lt;html lang dir&gt; (from asala_lang cookie or Accept-Language)"] --> TP[ThemeProvider<br/>next-themes, light default]
     TP --> I18N[I18nProvider<br/>context/I18nContext.tsx]
     I18N --> OV[OverlayProvider<br/>toasts, modals, drawers]
     OV --> AUTH[AuthProvider<br/>context/AuthContext.tsx]
@@ -113,9 +119,11 @@ flowchart TB
     SY --> PAGE[page content]
 ```
 
+The server picks the language with `preferredLanguage` in `frontend/src/lib/language.ts`. The `asala_lang` cookie wins. Without it, the browser's `Accept-Language` header decides between Arabic and English. English is the fallback. A detected language is not saved. A choice saved in `localStorage` wins after the page loads and restores the cookie.
+
 | Context | Responsibility | Key exports |
 | :--- | :--- | :--- |
-| `I18nContext` | Language (`en`/`ar`), `dir` on `<html>`, `t` dictionary; persists to `localStorage` and `asala_lang` cookie | `useI18n()` → `language`, `direction`, `t`, `setLanguage`, `toggleLanguage` |
+| `I18nContext` | Language (`en`/`ar`), `dir` on `<html>`, `t` dictionary; saves only an explicit switch to `localStorage` and the `asala_lang` cookie | `useI18n()` → `language`, `direction`, `t`, `setLanguage`, `toggleLanguage` |
 | `OverlayContext` | Global toast and overlay stack | `useOverlay()` → `showToast(...)` |
 | `AuthContext` | Account activation, online and verified offline login, encrypted session, PIN quick re-auth and idle timeout | `useAuth()` |
 | `StorageContext` | Storage estimate, budget and pending queue thresholds described in [Storage warnings and local data](#storage-warnings-and-local-data) | `useStorage()` |
@@ -151,7 +159,7 @@ flowchart LR
         UserManagementView --> UserDetailDrawer & CreateUserModal & BulkUserImportModal & PasswordResetModal & SuspendConfirmModal
     end
     subgraph landing["components/landing"]
-        GuestEntry
+        HomeEntry & GuestEntry
     end
     subgraph auth["components/auth"]
         LoginForm
@@ -161,7 +169,7 @@ flowchart LR
         Modal & SystemModal & Toast & StatusPill & StatCard & Skeletons & InfoTooltip
         LoadErrorBanner
     end
-    GuestEntry --> LoginForm
+    HomeEntry --> GuestEntry --> LoginForm
     AdminDashboardView & UserManagementView & UserDetailDrawer --> LoadErrorBanner
 ```
 
@@ -207,13 +215,18 @@ flowchart LR
 
 | Event | Behaviour |
 | :--- | :--- |
-| `install` | Precache `/`, `/icon-32.png`, `/asala.webp` and `/manifest.json` individually in `asala-lms-v10`. |
+| `install` | Precache `/`, `/icon-32.png`, `/asala.webp` and `/manifest.json` individually in `asala-lms-v11`. An existing shell and its chunks are carried over and `/` is not fetched again. |
 | `activate` | Remove obsolete `asala-lms-*` caches, including old private responses, and claim clients. |
 | API GET or Authorization header | Network only with `no-store`. IndexedDB provides the account-specific offline copy. |
-| Public shell and same-origin static chunks | Cache first. Home tab navigations can reopen the public root shell offline. |
+| Document navigation | Network first. The cached copy answers after 3 seconds, on a network failure or on a server error. Every home tab shares the `/` entry. |
+| Next.js RSC request for `/` | Network first, then the cached exact request. Never stored as the `/` document. |
+| Static chunks, icon, logo and manifest | Cache first. |
+| `message` `ASALA_SHELL_READY` | Save the listed assets and those the new home page names, then make that page the offline shell. |
 | `sync` with tag `asala-bg-sync` | Notify open windows to recheck due work. |
 
-`ServiceWorkerRegister` registers the worker once in production. Offline enqueue requests Background Sync when supported. Startup and reconnect events also schedule work. Bump `CACHE_NAME` when changing precached assets.
+`ServiceWorkerRegister` registers the worker once in production. Offline enqueue requests Background Sync when supported. Startup and reconnect events also schedule work.
+
+A new release reaches a returning visitor without editing `sw.js`. A fresh home page is first stored as `/?asala-pending`. The page calls `confirmShellReady()` in `lib/appShell.ts` with its webpack runtime path and loaded assets. The worker replaces `/` only when the pending page uses that runtime and all its scripts and stylesheets are cached. Until then, offline visits open the previous release. After the switch it removes chunks that only the previous release used. Bump `CACHE_NAME` when precached assets change.
 
 Public audio can use `lib/audioCache.ts` and `asala-audio-v1`. An authenticated recording uses a short-lived object URL. Activation purges earlier copies under `/uploads/` from the audio cache.
 
