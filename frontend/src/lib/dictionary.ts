@@ -2,6 +2,12 @@ export type Language = 'en' | 'ar';
 
 export const dictionary = {
   en: {
+    about: {
+      title: 'How Asala Hub works',
+      worksOffline: 'Works offline',
+      onlineOnly: 'Online only',
+      stepLabel: 'Step {n}',
+    },
     help: {
       title: 'Help',
       searchLabel: 'Search help topics',
@@ -734,6 +740,12 @@ export const dictionary = {
     },
   },
   ar: {
+    about: {
+      title: 'كيف تعمل منصة أصالة',
+      worksOffline: 'يعمل دون اتصال',
+      onlineOnly: 'يتطلب اتصالاً',
+      stepLabel: 'الخطوة {n}',
+    },
     help: {
       title: 'المساعدة',
       searchLabel: 'البحث في مواضيع المساعدة',
@@ -1187,7 +1199,7 @@ export const dictionary = {
       title: 'المقررات الحالية وحزم التصفح بدون إنترنت',
       subtitle: 'استعراض المواد والدروس محلياً من ذاكرة IndexedDB.',
       storageUsage: 'استهلاك ذاكرة التخزين المحلية IndexedDB',
-      evictCache: 'تفريع الذاكرة',
+      evictCache: 'تفريغ الذاكرة',
       downloadOffline: 'تحميل للتصفح بدون إنترنت',
       cachedOffline: 'حزمة مخزنة محلياً',
       onlineOnly: 'متاح بالاتصال فقط',

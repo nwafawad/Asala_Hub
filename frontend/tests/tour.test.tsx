@@ -3,6 +3,7 @@ import { create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { HomeContent } from '@/components/HomeContent';
 import { AdminContent } from '@/components/admin/AdminContent';
+import { PlatformOverview } from '@/components/admin/PlatformOverview';
 import { HelpView, type HelpRole } from '@/components/help/HelpView';
 import { Header } from '@/components/shell/Header';
 import { dictionary, type Language } from '@/lib/dictionary';
@@ -116,6 +117,38 @@ it.each(roles)('restores Help for %s, exposes both entry points and passes navig
   const destination = role === 'admin' ? 'userManagement' : role === 'student' ? 'courses' : 'curriculum';
   await act(async () => help().props.onNavigate(destination));
   expect(saved.get(`asala_${role}_tab`)).toBe(destination);
+});
+
+it.each(['off', 'unavailable', 'prepare', 'enforce'])('opens the admin overview from the menu, saved tab and URL in %s', async mode => {
+  account.role = 'admin';
+  saved.set(`asala:tour:v1:${account.id}`, '1');
+  if (mode === 'unavailable') get.mockRejectedValue(new Error('offline'));
+  else get.mockResolvedValue({ data: { mode } });
+  const menu = () => view.root.findByType('nav').findByProps({ 'data-tour': 'about' });
+  const expectOverview = () => {
+    expect(menu().props['aria-current']).toBe('page');
+    expect(view.root.findByType(PlatformOverview).props.cohortsEnabled)
+      .toBe(mode === 'prepare' || mode === 'enforce');
+  };
+
+  await mount();
+  expect(menu().findByType('span').children).toContain(dictionary.en.about.title);
+  await act(async () => menu().props.onClick());
+  expect(replaceState).toHaveBeenCalledWith(null, '', '/admin?tab=about');
+  expect(router.replace).not.toHaveBeenCalled();
+  expect(saved.get('asala_admin_tab')).toBe('about');
+  expectOverview();
+
+  await act(async () => view.unmount());
+  tabs.delete('tab');
+  await mount();
+  expectOverview();
+
+  await act(async () => view.unmount());
+  saved.set('asala_admin_tab', 'help');
+  tabs.set('tab', 'about');
+  await mount();
+  expectOverview();
 });
 
 it('opens once, survives sign-out after Skip, replays from Help and separates accounts', async () => {

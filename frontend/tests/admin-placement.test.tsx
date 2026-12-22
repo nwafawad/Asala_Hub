@@ -60,7 +60,7 @@ it.each(['off', 'unavailable'])('keeps the cohort tab closed for %s, even with a
   expect(get).toHaveBeenCalledWith('/admin/cohort-mode', expect.anything());
   expect(selected).not.toHaveBeenCalled();
   expect(view.root.findByType('nav').findAllByType('button').map(button => button.props['data-tour']))
-    .toEqual(['adminDashboard', 'userManagement', 'help']);
+    .toEqual(['adminDashboard', 'userManagement', 'about', 'help']);
 });
 
 it.each(['prepare', 'enforce'])('passes only student identity fields and forgets them on exit in %s', async mode => {

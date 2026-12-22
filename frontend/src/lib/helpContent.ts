@@ -258,8 +258,8 @@ const STUDENT_HELP: RoleHelpBlueprint<'student'> = {
     {
       id: 'checklist-download',
       text: {
-        en: 'Select Download for Offline on your courses or Download Module on each lesson you need until it shows Ready Offline.',
-        ar: 'اختر «تحميل للتصفح بدون إنترنت» للمقرر أو «تحميل الوحدة» لكل درس تحتاجه حتى تظهر عبارة «جاهز للتصفح».',
+        en: 'Refreshing also saves the lesson text. Check that each lesson you need shows Ready Offline. If one does not, select Download Module.',
+        ar: 'يحفظ التحديث نصوص الدروس أيضًا. تأكّد من ظهور عبارة «جاهز للتصفح» على كل درس تحتاجه، وإن لم تظهر فاضغط «تحميل الوحدة».',
       },
     },
     {
@@ -339,8 +339,8 @@ const STUDENT_HELP: RoleHelpBlueprint<'student'> = {
             ar: 'ما هي منصة أصالة واللوحة الرئيسية',
           },
           summary: {
-            en: 'An offline-first learning app that keeps your courses and work encrypted on this device.',
-            ar: 'منصة تعليمية تعمل دون اتصال وتحفظ مقرراتك وأعمالك مشفّرة على هذا الجهاز.',
+            en: 'An offline-first learning app that keeps your courses and work on this device.',
+            ar: 'منصة تعليمية تعمل دون اتصال وتحفظ مقرراتك وأعمالك على هذا الجهاز.',
           },
           paragraphs: [
             {
@@ -370,8 +370,8 @@ const STUDENT_HELP: RoleHelpBlueprint<'student'> = {
               ar: 'افتح «المقررات ووحدات التعلم» لعرض «مقرراتي». يمكنك البحث باسم المقرر أو المعلم أو الدفعة، والتصفية حسب «كل المقررات» أو «تم التنزيل» أو «قيد الدراسة» أو «مكتملة»، والترتيب حسب الرمز أو العنوان أو الإنجاز أو الحجم.',
             },
             {
-              en: 'Use Refresh courses while online to update your course list. Select Download for Offline on a course or Download Module on a lesson to keep it on this device. Use Evict Cache to free space without deleting submitted assignments.',
-              ar: 'اضغط «تحديث المقررات» أثناء الاتصال لتحديث قائمتك. اختر «تحميل للتصفح بدون إنترنت» للمقرر أو «تحميل الوحدة» للدرس لحفظه على جهازك. يمكنك تفريغ التخزين المؤقت لتوفير المساحة دون حذف التكليفات المسلّمة.',
+              en: 'Use Refresh courses while online to update your course list and save the lesson text on this device. If a lesson does not show Ready Offline, select Download Module. Evict Cache only closes lessons until you download them again. It does not free up space yet, and it never deletes submitted assignments.',
+              ar: 'اضغط «تحديث المقررات» أثناء الاتصال لتحديث قائمتك وحفظ نصوص الدروس على هذا الجهاز. إذا لم تظهر عبارة «جاهز للتصفح» على أحد الدروس، فاضغط «تحميل الوحدة». أما زر «تفريغ الذاكرة» فيغلق الدروس إلى أن تحمّلها من جديد، ولا يوفّر مساحة حاليًا، ولا يحذف التكليفات المسلّمة أبدًا.',
             },
           ],
           bullets: [
@@ -388,8 +388,8 @@ const STUDENT_HELP: RoleHelpBlueprint<'student'> = {
               ar: 'محاضرة مرئية (صوت): مشغل صوتي يدعم تغيير سرعة التشغيل من 0.75x إلى 2x. اضغط «حفظ الصوت للاستماع دون اتصال» عند توفره؛ أما التسجيلات المستضافة على الخادم فتتطلب اتصالاً.',
             },
             {
-              en: 'PDF Document: view inside the lesson or select Download PDF to save a copy.',
-              ar: 'مستند PDF: يمكنك قراءته داخل الدرس أو الضغط على «تحميل ملف PDF» لحفظ نسخة منه.',
+              en: 'PDF Document: read the text your educator wrote in the lesson. The PDF file itself is not sent to student devices yet, so ask your educator for a copy if you need it.',
+              ar: 'مستند PDF: اقرأ النص الذي كتبه المعلّم في الدرس. لا يصل ملف PDF نفسه إلى أجهزة الطلاب حاليًا، فاطلب نسخة منه من معلّمك إذا احتجت إليها.',
             },
             {
               en: 'Quiz: answer questions offline and select Submit quiz answers to see your score and pass status right away, or use Retry quiz. Quiz attempts are stored locally and logged when you sync.',
@@ -554,8 +554,8 @@ const STUDENT_HELP: RoleHelpBlueprint<'student'> = {
               ar: 'انتهت صلاحية الوصول قبل التسليم: اطلب من المسؤول استعادة الوصول، ثم سجّل الدخول متصلاً واختر «تحديث المقررات»، وبعدها افتح «طابور المزامنة» واضغط «مراجعة العمل المحفوظ» وتحقّق من إجابتك وملفاتك ثم اختر «إضافة إلى طابور المزامنة».',
             },
             {
-              en: 'Two versions (conflict): if you edited the same assignment on another device, open it in Assignments & Workspace. Compare This device and Server version, choose Keep local text or Use server text, check attachments, and submit again.',
-              ar: 'تعارض النسختين: إذا عدّلت التكليف نفسه من جهاز آخر، فافتحه في «التكليفات ومساحة العمل»، وقارن بين «هذا الجهاز» و«نسخة الخادم»، ثم اختر «احتفظ بالنص المحلي» أو «استخدم نص الخادم» وراجع المرفقات وأعد التسليم.',
+              en: 'Two versions (conflict): if you edited the same assignment on another device, open it in Assignments & Workspace. Compare This device and Server version, choose Keep local text or Use server text, check attachments, and submit again. Then tell your administrator, who makes the final choice on the server.',
+              ar: 'تعارض النسختين: إذا عدّلت التكليف نفسه من جهاز آخر، فافتحه في «التكليفات ومساحة العمل»، وقارن بين «هذا الجهاز» و«نسخة الخادم»، ثم اختر «احتفظ بالنص المحلي» أو «استخدم نص الخادم» وراجع المرفقات وأعد التسليم. ثم أبلغ المسؤول، فهو من يحسم الاختيار على الخادم.',
             },
           ],
           tabId: 'syncQueue',
@@ -608,8 +608,8 @@ const STUDENT_HELP: RoleHelpBlueprint<'student'> = {
           },
           paragraphs: [
             {
-              en: 'Signing out from the profile menu at the top ends your session, but keeps your saved courses, drafts, notes, and queued work encrypted on this device.',
-              ar: 'يُنهي «تسجيل الخروج» من قائمة الملف الشخصي أعلى الشاشة جلستك فقط، لكنه يحتفظ بمقرراتك المحفوظة ومسوداتك وملاحظاتك وأعمالك المنتظرة مشفّرة على هذا الجهاز.',
+              en: 'Signing out from the profile menu at the top ends your session, but keeps your saved courses, drafts, notes, and queued work on this device. Drafts and queued work are encrypted. Saved lessons and the notes in them are not, so take care on a shared device.',
+              ar: 'يُنهي «تسجيل الخروج» من قائمة الملف الشخصي أعلى الشاشة جلستك فقط، لكنه يحتفظ بمقرراتك المحفوظة ومسوداتك وملاحظاتك وأعمالك المنتظرة على هذا الجهاز. تكون المسودات والأعمال المنتظرة مشفّرة، أما الدروس المحفوظة والملاحظات المدوّنة فيها فليست مشفّرة، فانتبه عند استخدام جهاز مشترك.',
             },
           ],
           bullets: [
@@ -716,8 +716,8 @@ const STUDENT_HELP: RoleHelpBlueprint<'student'> = {
       },
       answer: [
         {
-          en: 'This happens when the same assignment was edited on two devices. Open the assignment in Assignments & Workspace, compare This device and Server version, choose Keep local text or Use server text, review attachments, and submit again.',
-          ar: 'يحدث ذلك عند تعديل التكليف نفسه من جهازين مختلفين. افتح التكليف في «التكليفات ومساحة العمل»، وقارن بين «هذا الجهاز» و«نسخة الخادم»، واختر «احتفظ بالنص المحلي» أو «استخدم نص الخادم»، ثم راجع المرفقات وأعد التسليم.',
+          en: 'This happens when the same assignment was edited on two devices. Open the assignment in Assignments & Workspace, compare This device and Server version, choose Keep local text or Use server text, review attachments, and submit again. Then tell your administrator. The server keeps both versions until they choose one.',
+          ar: 'يحدث ذلك عند تعديل التكليف نفسه من جهازين مختلفين. افتح التكليف في «التكليفات ومساحة العمل»، وقارن بين «هذا الجهاز» و«نسخة الخادم»، واختر «احتفظ بالنص المحلي» أو «استخدم نص الخادم»، ثم راجع المرفقات وأعد التسليم. بعد ذلك أبلغ المسؤول، إذ يحتفظ الخادم بالنسختين إلى أن يختار إحداهما.',
         },
       ],
       tabId: 'assignments',
@@ -744,8 +744,8 @@ const STUDENT_HELP: RoleHelpBlueprint<'student'> = {
       },
       answer: [
         {
-          en: 'The app warns when browser storage nears its 500 MB budget or when 150 items are waiting in the queue. Connect and select Sync now, clear synced logs, or evict cached modules you no longer need offline.',
-          ar: 'ينبّهك التطبيق عندما تقترب مساحة التخزين من الحد المخصص (500 ميغابايت) أو عند وصول الطابور إلى 150 عنصراً منتظراً. اتصل واضغط «مزامنة الآن»، وامسح السجلات المتزامنة، أو أزل الوحدات المخزّنة التي لم تعد تحتاجها.',
+          en: 'The app warns when browser storage nears its 500 MB budget or when 150 items are waiting in the queue. Connect and select Sync now, then clear synced logs.',
+          ar: 'ينبّهك التطبيق عندما تقترب مساحة التخزين من الحد المخصص (500 ميغابايت) أو عند وصول الطابور إلى 150 عنصراً منتظراً. اتصل بالشبكة واضغط «مزامنة الآن»، ثم امسح السجلات المتزامنة.',
         },
       ],
       tabId: 'syncQueue',
@@ -900,6 +900,10 @@ const EDUCATOR_HELP: RoleHelpBlueprint<'educator'> = {
             {
               en: 'Add Learning Module: opens Module Studio with Editor, Live Preview, and English / العربية tabs. Supports Reading (Markdown), Audio Lecture (record voice notes directly or upload MP3/WAV), Video Lesson (YouTube link plus offline fallback transcript), Interactive Quiz, Assignment, and PDF Document.',
               ar: 'إضافة وحدة دراسية: تفتح محرر الوحدات مع معاينة مباشرة وتبديل بين الإنجليزية والعربية. تدعم: القراءة، والمحاضرة الصوتية (تسجيل صوتي مباشر أو رفع ملف)، والدرس المرئي (رابط يوتيوب مع نص بديل للعمل دون اتصال)، والاختبار التفاعلي، والتكليف، ومستند PDF.',
+            },
+            {
+              en: 'Audio and PDF files stay on your device: recordings and PDF files you add in Module Studio are not sent to students yet. Write the main points in the lesson text, or use a YouTube link for a video, so every student can follow.',
+              ar: 'ملفات الصوت وPDF تبقى على جهازك: لا تصل إلى الطلاب حاليًا التسجيلات وملفات PDF التي تضيفها في محرر الوحدات. اكتب النقاط الأساسية في نص الدرس، أو استخدم رابط يوتيوب للفيديو، حتى يتمكن كل طالب من المتابعة.',
             },
             {
               en: 'Add Assignment: opens Assignment Studio for graded tasks—Online Text Submission, File Upload (PDF/Doc/Zip), or Graded Quiz Assessment—with due date, max points, bilingual instructions, and Student Preview.',

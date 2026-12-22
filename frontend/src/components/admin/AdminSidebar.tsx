@@ -6,6 +6,7 @@ import { useI18n } from '@/context/I18nContext';
 import { useAuth } from '@/context/AuthContext';
 import {
   CircleHelp,
+  Info,
   LayoutDashboard,
   GraduationCap,
   Users,
@@ -32,6 +33,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = React.memo(({ activeTab
       { id: 'adminDashboard', label: t.admin.navDashboard, icon: LayoutDashboard },
       { id: 'userManagement', label: t.admin.navUsers, icon: Users },
       ...(cohortsEnabled ? [{ id: 'cohorts', label: t.placement.tab, icon: GraduationCap }] : []),
+      { id: 'about', label: t.about.title, icon: Info },
       { id: 'help', label: t.help.title, icon: CircleHelp },
     ],
     [t, cohortsEnabled]
@@ -87,7 +89,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = React.memo(({ activeTab
                 style={isActive ? { viewTransitionName: 'admin-active-tab' } : undefined}
                 className={cn(
                   'flex min-h-11 md:min-h-0 items-center gap-3 px-3 py-2.5 rounded-xl text-xs transition-all cursor-pointer whitespace-nowrap overflow-hidden',
-                  item.id === 'help' && 'text-sm motion-reduce:transition-none dark:text-foreground',
+                  (item.id === 'help' || item.id === 'about') && 'text-sm motion-reduce:transition-none dark:text-foreground',
                   isActive
                     ? 'bg-primary/15 text-primary font-semibold border border-primary/20'
                     : 'text-muted-foreground font-medium hover:bg-muted hover:text-foreground'

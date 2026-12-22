@@ -52,7 +52,9 @@ Choose **Help** in the sidebar or use the question mark in the header. Below 375
 
 `frontend/src/components/HomeContent.tsx` and `frontend/src/components/admin/AdminContent.tsx` import `frontend/src/components/help/HelpView.tsx` directly and pass the role, tab navigation and tour replay callback. Both shells import `frontend/src/components/tour/GuidedTour.tsx` directly. Opening Help uses `history.replaceState` to update the current URL without requesting a new page.
 
-Help and tour replay work offline in the loaded shell. Keep the admin console open before disconnecting. The existing `frontend/public/sw.js` sends requests for `/admin` to the network, so a fresh navigation or reload of that route requires a connection. Following a Help link to a feature still requires whatever connection that feature needs.
+For a general explanation, administrators can open **How Asala Hub works** from the sidebar. Its **Help** button opens the step-by-step instructions. Both tabs use `history.replaceState` in the admin console.
+
+Help, tour replay and the admin overview work offline in the loaded shell. Keep the console open before disconnecting. `frontend/public/sw.js` sends `/admin` to the network, so a fresh visit or reload needs a connection. Dashboard refreshes and account or cohort operations still require a server session.
 
 The tour starts after sign-in or session restoration. It waits during screen locks, storage warnings, recovery notices and other dialogs. Steps highlight visible controls without opening drawers or changing tabs. **Finish**, **Skip** and Escape mark the tour seen for this account in this browser under `asala:tour:v1:<user-id>`. Sign-out preserves that key. If storage is blocked, an in-memory flag lasts for the current page session. **Take the tour** in Help starts again from the first step.
 
@@ -77,7 +79,9 @@ In `frontend/src/components/educator/CourseBuilder.tsx`, the three creation butt
 
 `frontend/src/components/admin/AdminContent.tsx` shows the dashboard (`adminDashboard`, Alt+1) and user management (`userManagement`, Alt+2) at `/admin`. [Cohorts](#admin-cohort-setup) (`cohorts`, Alt+3) appears only when `GET /admin/cohort-mode` confirms `prepare` or `enforce`. A failed check hides this tab until a successful check on reconnect or reload.
 
-The console checks `?tab=` and otherwise restores `asala_admin_tab`, defaulting to the dashboard. [Help](#help-and-guided-tours) (`help`) is available in all cohort modes and has no numbered shortcut. `AdminShell.tsx` provides a skip link. Below the `md` breakpoint the sidebar becomes a drawer that closes on selection, Escape, backdrop click or the close button.
+The console checks `?tab=` and otherwise restores `asala_admin_tab`, defaulting to the dashboard. **How Asala Hub works** (`/admin?tab=about`) and [Help](#help-and-guided-tours) (`help`) are available in all modes without numbered shortcuts. `AdminShell.tsx` provides a skip link. Below the `md` breakpoint the sidebar becomes a drawer that closes on selection, Escape, backdrop click or the close button.
+
+`frontend/src/components/admin/AdminContent.tsx` imports `frontend/src/components/admin/PlatformOverview.tsx` directly. The overview receives only `cohortsEnabled`. When true it explains both preparation and enforcement and links to **Cohorts**. When false it hides cohort guidance and describes open access conditionally because the mode check may still be pending or unavailable.
 
 Account operations require the API. `frontend/src/hooks/useAdminApi.ts` propagates request failures. The dashboard, user list and user detail drawer show `ui/LoadErrorBanner.tsx` with a Retry action. Failed dashboard counts display dashes. Local directory updates follow server confirmation.
 
@@ -300,7 +304,7 @@ After a reset, `frontend/src/components/auth/RecoverWork.tsx` accepts the previo
 
 ## Internationalisation and RTL
 
-- Add user-visible text to both the `en` and `ar` objects in `src/lib/dictionary.ts`. Keep only short Help and tour labels there. Longer bilingual instructions belong in `frontend/src/lib/helpContent.ts` and `frontend/src/lib/tourContent.ts`, imported only in the signed-in app. Some existing screens still contain hard-coded English (P-8).
+- Add user-visible text to both the `en` and `ar` objects in `frontend/src/lib/dictionary.ts`. Keep short Help, tour and overview labels there. Import longer bilingual text only from signed-in code. Use `frontend/src/lib/helpContent.ts` for Help, `frontend/src/lib/tourContent.ts` for tours and `frontend/src/lib/platformContent.ts` for the admin overview. Some existing screens still contain hard-coded English (P-8).
 - `I18nContext` sets `document.documentElement.dir`; layout code should use logical Tailwind utilities (`ms-*`, `me-*`, `ps-*`, `start-*`) rather than `left/right` so RTL flips for free.
 - Fonts: Geist (UI), Lora (serif headings), Noto Sans Arabic (`--font-arabic`), loaded via `next/font/google` in `layout.tsx`.
 - Module content supports Arabic titles, assignment instructions and quiz text (`titleAr`, `instructionsAr`, `promptAr`, `textAr`).

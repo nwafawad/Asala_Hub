@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import type { PlacementStudent } from './PlaceStudentsButton';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { HelpView } from '@/components/help/HelpView';
+import { PlatformOverview } from '@/components/admin/PlatformOverview';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { AdminDashboardView } from '@/components/admin/AdminDashboardView';
 import { UserManagementView } from '@/components/admin/UserManagementView';
@@ -93,7 +94,7 @@ function AdminWorkspace({ adminId }: { adminId: string }) {
   }, [adminId]);
 
   const requested = searchParams.get('tab') || savedTab;
-  const currentTab = requested === 'userManagement' || requested === 'help' || (requested === 'cohorts' && cohortsEnabled)
+  const currentTab = requested === 'userManagement' || requested === 'about' || requested === 'help' || (requested === 'cohorts' && cohortsEnabled)
     ? requested : 'adminDashboard';
 
   useEffect(() => {
@@ -105,7 +106,8 @@ function AdminWorkspace({ adminId }: { adminId: string }) {
       try { localStorage.setItem('asala_admin_tab', tab); }
       catch { /* Keep navigating even if browser storage is disabled. */ }
       setSavedTab(tab);
-      if (tab === 'help') window.history.replaceState(null, '', '/admin?tab=help');
+      // These pages are already in the shell. Avoid a Next server request on entry.
+      if (tab === 'help' || tab === 'about') window.history.replaceState(null, '', `/admin?tab=${tab}`);
       else router.replace(`/admin?tab=${tab}`, { scroll: false });
     });
   };
@@ -114,6 +116,8 @@ function AdminWorkspace({ adminId }: { adminId: string }) {
     <AdminShell currentTab={currentTab} onTabChange={navigate} cohortsEnabled={cohortsEnabled}>
       {(activeTab, setActiveTab, startTour) => {
         switch (activeTab) {
+          case 'about':
+            return <PlatformOverview cohortsEnabled={cohortsEnabled} onNavigate={setActiveTab} />;
           case 'help':
             return <HelpView role="admin" cohortsEnabled={cohortsEnabled}
               onNavigate={setActiveTab} onStartTour={startTour} />;
