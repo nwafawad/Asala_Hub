@@ -1,15 +1,14 @@
 import { useEffect, useState, type RefObject } from 'react';
 
-type Connection = EventTarget & { saveData?: boolean; effectiveType?: string; downlink?: number };
-type Device = { connection?: Connection; deviceMemory?: number; hardwareConcurrency?: number };
+type Device = {
+  connection?: EventTarget & { saveData?: boolean };
+  deviceMemory?: number;
+  hardwareConcurrency?: number;
+};
 
+// The scenery adds about 35 KB, so only the processor and memory matter. Save-Data turns it off.
 export function allowAutoplay(device: Device) {
-  const link = device.connection;
-  // The browser's 3G label can reflect latency even when throughput is good.
-  // At 1 Mbps the larger of the two motion files takes ~0.31 s to transfer.
-  const enoughBandwidth = link?.downlink != null ? link.downlink >= 1 : link?.effectiveType !== '3g';
-  return enoughBandwidth && !['slow-2g', '2g'].includes(link?.effectiveType ?? '')
-    && (device.deviceMemory ?? Infinity) > 2 && (device.hardwareConcurrency ?? Infinity) > 2;
+  return (device.deviceMemory ?? Infinity) > 2 && (device.hardwareConcurrency ?? Infinity) > 2;
 }
 
 // Share one set of browser preferences across the guest page.

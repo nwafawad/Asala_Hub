@@ -103,7 +103,7 @@ To check lint coverage, run `./node_modules/.bin/eslint --print-config src/compo
 
 ## Client regressions
 
-- `frontend/tests/landing.test.tsx` covers guest navigation, motion preferences, playback, loading and asset budgets (16 tests).
+- `frontend/tests/landing.test.tsx` covers guest navigation, motion preferences, playback, loading and asset budgets (23 tests).
 - `frontend/tests/sync.test.tsx` contains 47 tests that mount real React providers and the assignment workspace with a mock transport. They verify encrypted drafts, rollback after a failed insert, account switching, incorrect offline passwords, recovery with saved, expired or missing sessions, changed passwords and revocation of unused server sessions, automatic delivery, manual retries below newer successes, a 151-item queue, health failures, receipt validation, file hashes, conflicts, v8 upgrades, receipt preservation, refresh protection, unreadable pages, late writes and stale tabs during network checks. They also count attachment decrypts across refreshes, check read-only counts and force rollback after an immediately rejected native crypto promise. Access tests cover verified replacement at the same revision and continued delivery while catalog hydration is blocked.
 - `frontend/tests/session.test.ts` has 11 tests covering reconnect refresh outcomes, role routing, logout, the worker cache policy and late refresh during account switching.
 - `frontend/tests/reload.test.tsx` covers same-tab recovery with rotated tokens, lock preservation, missing tab keys, compatibility with previously encrypted work, single-request profile verification, adoption of a session rotated by another tab, suspension detection, bilingual first-password and recovery prompts, cancellation, wrong previous passwords, deferred recovery, competing tabs, mixed keys, interrupted commits, successive resets, reconnect, notes, roster access, delivery with attachments, role and email changes, late ciphertext, unexpected owners, cache-only resets, graded answers, review warnings, earlier recovery record formats, quota fallback, active-key restores, damaged uploads, interrupted crypto and concurrent edits during a stalled scan (64 tests). Access regressions check that unreadable snapshots survive scans, hold helpers, skipped resets and partial recovery, and that only valid snapshots reopen courses.
@@ -162,27 +162,29 @@ These are manual checks for a target deployment. The [automated reconnect tests]
 
 Run `npm test` in `frontend/`. The landing suite mounts the actual guest entry with simulated browser signals. It checks route guards, offline sign-in navigation, motion preference changes, visibility, asset errors, playback completion and file budgets. The session suite checks repeat shell loads and excludes decorative art from worker storage.
 
-Use a production build with a fresh profile. Check English and Arabic at narrow and desktop widths. Exercise the menu, roles, FAQ, walkthrough and sign-in. Verify restored student, educator and admin sessions request no files under `/landing/`. Revisit after the worker controls the page with networking disabled. Repeat with motion disabled, data saving, low CPU and a blocked motion file. Confirm that a queued submission is distinct from a delivered one.
+Use a production build with a fresh profile. Check English and Arabic at narrow and desktop widths. Exercise the menu, roles, FAQ, walkthrough and sign-in. Verify restored student, educator and admin sessions request no files under `/landing/`. Revisit after the worker controls the page with networking disabled. Repeat with motion disabled, data saving, low CPU and WebGL disabled. Confirm that a queued submission is distinct from a delivered one.
 
-For motion testing, wait for the matching atlas to load. Sample the frame cadence and resource timeline with a stationary viewport, then scroll away, hide the tab, return and test manual pause. The expected steady-state artwork transfer is zero. Compare cold mobile and desktop Lighthouse reports, including the actual transfer sizes and a throttled run. See [the loading policy](03-frontend.md#artwork-and-motion).
+For motion testing, wait for **Pause motion** to appear. Sample the frame cadence and resource timeline with a stationary viewport, then scroll away, hide the tab, return and test manual pause. The expected steady-state artwork transfer is zero. Compare cold mobile and desktop Lighthouse reports, including the actual transfer sizes and a throttled run. See [the loading policy](03-frontend.md#artwork-and-motion).
 
-- Check the 759/760 px breakpoint in both directions. The boats and foliage should follow the new poster, the walkthrough illustration should leave room for Arabic labels and neither language should scroll horizontally. Check that **Pause motion** stops all 13 hero layers. The branches in the walkthrough and mission and the leaves around the final sign-in link should sway once on entry.
+- Check the 759/760 px breakpoint in both directions. The scenery should follow the new poster, the walkthrough illustration should leave room for Arabic labels and neither language should scroll horizontally. Check that **Pause motion** stops the whole scene, that no plant or boat leaves a second outline behind, and that faces stay still. Watch one boat for a full crossing. It should appear from behind the far bank, pass behind the student and never cover the figures or the plants in front. The walkthrough illustration should move only while the walkthrough plays. The mission illustration should settle within five seconds.
 - Scroll to the footer and back. Check that feature cards, pilot goals and FAQ rows animate on first entry only. Test a direct `#faq` link and keyboard focus during an entrance. Confirm that all sections remain readable with reduced motion or without Intersection Observer. The landing tests cover one-time entry, hidden tabs, sign-in cleanup and the static fallback.
-- With a 3G estimate of 1.4 Mbps the scenery should play on a capable device. At 0.5 Mbps the poster stays static until **Play motion**. Save-Data and reduced motion suppress the optional download and playback controls.
+- Slide between the audience tabs, open and close FAQ answers and the phone menu. Text below should not jump. With reduced motion everything switches at once.
+- On a device reporting two CPU threads the poster stays static until **Play motion**. Save-Data and reduced motion suppress the scenery and its controls.
 - Scroll to **How it works** without pressing the hero link. Check that the progress bar starts once 35% of the section is visible, freezes off-screen and resumes from the same position. Verify both six-second transitions, manual selection, pause, replay and the final receipt. The component tests simulate animation completion. Check real timing and right-to-left progress in the browser.
 
 ### Landing page performance budgets
 
-Local production builds, 14 December 2026. Decimal KB. Poster and atlas rows count the selected files on disk, excluding HTTP headers. The Lighthouse 13.8.0 scores and initial transfers below are the earlier static-artwork baseline. Browser checks after the motion changes sampled frame callbacks and repeat artwork requests separately.
+Local production builds, 14 December 2026. Decimal KB. Poster rows count the selected files on disk, excluding HTTP headers. The Lighthouse 13.8.0 scores and initial transfers below are the earlier static-artwork baseline. Browser checks after the motion changes sampled frame callbacks and repeat artwork requests separately.
 
 | Check | Target | Result |
 | --- | --- | --- |
-| Mobile poster plus motion | ≤250 KB | 134.6 KB with AVIF, 144.7 KB with WebP |
-| Desktop poster plus motion | ≤400 KB | 151.2 KB with AVIF, 170.2 KB with WebP |
-| Optional motion | ≤100 KB | 31.5 KB mobile, 39.0 KB desktop |
+| Mobile poster | ≤150 KB | 103.2 KB with AVIF, 113.2 KB with WebP |
+| Desktop poster | ≤300 KB | 112.2 KB with AVIF, 131.2 KB with WebP |
+| Scenery script, loaded on demand | ≤10 KB | 5.1 KB compressed, 22 December 2026 |
+| Boat sheet, loaded on demand | ≤40 KB | 29.4 KB desktop, 31.0 KB mobile |
 | Initial page transfer | ≤1 MB | 499 KB mobile and 568 KB desktop |
 | Steady-state animation downloads | 0 KB | No new art requests in a seven-second stationary sample on each layout |
-| Frame rate | 30–60 fps | With all 13 effects running, the browser reported 60 Hz on desktop and 59 Hz in the mobile layout. The samples used simulated device hints. Frame callbacks approximate smoothness and do not measure a physical phone's GPU. |
+| Frame rate | 30 fps | 30 fps at 375 px and 27 fps at 1440 px, 22 December 2026, with software rendering in headless Chromium. This does not measure a physical phone's GPU. |
 | Restored dashboard illustration requests | 0 KB | Component tests confirmed the guest tree never mounts. Confirm with a signed-in browser network trace during the pilot. |
 
 | Lighthouse profile | Performance | Accessibility | First contentful paint | Largest contentful paint |

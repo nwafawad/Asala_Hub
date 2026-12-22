@@ -63,7 +63,13 @@
   background: #fffaf2;
   border: 1.6px solid var(--ink);
   border-radius: .5em;
-  transition: background-color .18s, color .18s;
+  transition: background-color .18s, color .18s, transform .12s ease-out;
+}
+:is(.primary, .secondary, .pause):active { transform: scale(.98); }
+@media (hover: hover) and (pointer: fine) {
+  .primary svg { transition: translate .18s ease-out; }
+  .primary:hover svg { translate: 3px; }
+  .primary:lang(ar):hover svg { translate: -3px; }
 }
 .primary { color: white; background: #105539; border-color: #105539; min-width: 10em; }
 .primary:hover { background: #083927; }
@@ -76,84 +82,8 @@
 
 /* Artwork uses physical coordinates. Text and controls follow document direction. */
 .hero { display: grid; align-items: center; position: relative; min-height: 52.21vw; background: #fdf6eb; isolation: isolate; }
-.art, .art img, .motion { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.art { z-index: -2; }
-.motion { z-index: -1; overflow: hidden; direction: ltr; }
-.motion span { position: absolute; background-repeat: no-repeat; }
-.motion span span { inset: 0; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
-.motion[data-playing=false] span span { animation-play-state: paused; }
-.near { animation-name: drift; animation-duration: 23s; animation-delay: -2s; }
-.motion .far { animation-name: drift; animation-duration: 29s; animation-delay: -12s; animation-direction: reverse; }
-.leaf { transform-origin: 30% 0; animation-name: rustle; animation-duration: 7.8s; animation-delay: -1s; }
-.motion .palm {
-  transform-origin: 100% 0;
-  animation-name: rustle;
-  animation-duration: 13s;
-  animation-delay: -6s;
-  animation-timing-function: cubic-bezier(.38,0,.5,1);
-}
-/* Keep the masks fixed so only the crown or leaf tips move inside each patch. */
-.foliage {
-  mask-image: radial-gradient(ellipse var(--mask, 50% 50% at center), #000 62%, transparent);
-}
-@supports not (mask-image: radial-gradient(black, transparent)) {
-  .foliage { display: none; }
-}
-.foliage > span {
-  transform-origin: var(--hinge);
-  animation-name: sway;
-  animation-duration: var(--period);
-  animation-delay: var(--phase);
-}
-.canopy {
-  --mask: 51% 100% at 50% 0%;
-  --hinge: 5% 23%; --swing: -1.7deg; --period: 9.2s; --phase: -1s;
-}
-.sprig { --hinge: 28% 4%; --swing: 4deg; --period: 6.6s; --phase: -2s; }
-.frond { --hinge: 96% 3%; --swing: 3.6deg; --period: 11.3s; --phase: -3.2s; }
-.riverPalm { --hinge: 50% 98%; --swing: 5deg; --period: 10.8s; --phase: -4s; }
-.bankPalm { --hinge: 58% 98%; --swing: 4.5deg; --period: 12.4s; --phase: -5s; }
-.leftPlant {
-  --mask: 96% 89% at 0% 91%;
-  --hinge: 12% 100%; --swing: 2.6deg; --period: 7.3s; --phase: -1.4s;
-}
-.rightPlant {
-  --mask: 96% 89% at 100% 91%;
-  --hinge: 88% 100%; --swing: 2.1deg; --period: 8.5s; --phase: -2.4s;
-}
-@keyframes sway {
-  0%, 100% { transform: rotate(0); }
-  28% { transform: rotate(var(--swing)); }
-  57% { transform: rotate(calc(var(--swing) * -.58)); }
-  77% { transform: rotate(calc(var(--swing) * .34)); }
-}
-.water { animation-name: ripple; animation-duration: 10.5s; animation-delay: -2s; }
-.light { animation-name: glint; animation-duration: 5.6s; animation-delay: -1s; }
-@keyframes drift {
-  0%, 100% { transform: translate(-9%,0); }
-  12% { transform: translate(-6%,-1.8%); }
-  26% { transform: translate(1%,.8%); }
-  38% { transform: translate(7%,-1.6%); }
-  50% { transform: translate(9%,.6%); }
-  63% { transform: translate(6%,-1.5%); }
-  74% { transform: translate(0,1%); }
-  88% { transform: translate(-6%,-1.4%); }
-}
-@keyframes rustle {
-  0%, 100% { transform: rotate(0); }
-  34% { transform: rotate(3deg); }
-  74% { transform: rotate(-2.5deg); }
-}
-@keyframes ripple {
-  0%, 100% { opacity: 0; transform: translateX(-9%); }
-  40% { opacity: .95; transform: translateX(1%); }
-  84% { opacity: 0; transform: translateX(10%); }
-}
-@keyframes glint {
-  0%, 100% { opacity: .06; transform: translateY(-4%); }
-  38% { opacity: 1; transform: translateY(6%); }
-  71% { opacity: .35; transform: translateY(2%); }
-}
+.art, .art img, .scenery { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.art { z-index: -1; }
 .copy { padding-bottom: 15vw; text-align: center; margin-inline: auto; width: 53%; }
 .copy h1 { font-size: clamp(2.25rem, 4.3vw, 3.75rem); line-height: 1.1; letter-spacing: -.045em; }
 .copy h1:lang(ar) { font-size: clamp(2.125rem, 4.1vw, 3.625rem); line-height: 1.24; }
@@ -172,14 +102,19 @@
 .audiences, .features, .faq { padding-inline: var(--gutter); }
 .tabs { display: flex; border-bottom: 1px solid #bcbab3; }
 .tabs button {
-  border-block: .3rem solid transparent;
-  padding: .8em 1.4em;
+  position: relative;
+  padding: calc(.8em + .3rem) 1.4em;
   font-family: var(--display);
   font-size: clamp(1.0625rem, 1.55vw, 1.3125rem);
 }
-.tabs button[aria-pressed=true] { font-weight: 700; color: var(--ink); border-bottom-color: #14553e; }
+.tabs button[aria-pressed=true] { font-weight: 700; color: var(--ink); }
+/* Reserve the bold width, so choosing a tab doesn't push its neighbours. */
+.tabs button::after { content: attr(data-label); content: attr(data-label) / ''; display: block; height: 0; overflow: hidden; font-weight: 700; visibility: hidden; }
+.tabs span { position: absolute; inset: auto 0 0; height: .3rem; background: #14553e; transform-origin: left; }
 .tabs button:hover { color: #147052; }
 .detail { display: flex; gap: 2.5vw; align-items: center; padding: min(3vw, 2.5rem) 1vw; }
+.detail[data-changed] > * { animation: change .22s ease-out; }
+@keyframes change { from { opacity: 0; transform: translateY(6px); } }
 .detail svg { width: 2.4rem; height: 2.4rem; color: var(--ink); flex: none; }
 .detail > div { border-inline-start: 1px solid #bcbab3; padding-inline-start: 2.5vw; }
 .detail h2 { font-size: clamp(1.375rem,2.15vw,1.875rem); margin-bottom: .16em; }
@@ -189,9 +124,22 @@
 .eyebrow:lang(en) { letter-spacing: .23em; }
 .step { min-height: 10em; }
 .step h2, .mission h2 { margin-bottom: .36em; }
-.walkthrough .scene { position: relative; }
+.walkthrough .scene { position: relative; isolation: isolate; }
+/* The light goes down while the student is offline, and comes back with the connection.
+   It fades out with the painting, whose left edge blends into the page. */
+.walkthrough .scene::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, transparent 3%, #4a5a78 38%);
+  mix-blend-mode: multiply;
+  opacity: 0;
+  transition: opacity .6s ease-in-out;
+}
+.walkthrough[data-step="1"] .scene::after { opacity: .42; }
 .status {
   position: absolute;
+  z-index: 1;
   bottom: 7%;
   inset-inline-end: 6%;
   display: flex;
@@ -255,7 +203,8 @@
 .artwork img { width: 100%; }
 .scene, .scene .artwork { min-width: 0; height: 100%; width: 100%; }
 .scene .artwork { position: relative; overflow: hidden; }
-.scene img { width: 100%; height: 100%; object-fit: cover; }
+.scene img { width: 100%; height: 100%; }
+.scene :is(img, .scenery) { object-fit: cover; }
 .walkthrough:lang(ar), .mission:lang(ar) { direction: ltr; }
 .walkthrough:lang(ar) .lesson, .mission:lang(ar) > :last-child { direction: rtl; }
 .features, .goals { padding-block: var(--padding); text-align: center; }
@@ -276,7 +225,18 @@
 .faq summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: .6em; padding-block: .9em; font-size: clamp(1.0625rem,1.5vw,1.25rem); }
 .faq summary::-webkit-details-marker { display: none; }
 .faq svg { flex-shrink: 0; }
-.faq details[open] svg:first-child, .faq details:not([open]) svg:last-child { display: none; }
+.faq summary path { transform-origin: center; transition: transform .22s ease-out; }
+.faq details[open] summary path:last-child { transform: scaleY(0); }
+@supports (interpolate-size: allow-keywords) {
+  .faq details { interpolate-size: allow-keywords; }
+  .faq details::details-content {
+    block-size: 0;
+    opacity: 0;
+    overflow: clip;
+    transition: block-size .22s ease-out, opacity .22s ease-out, content-visibility .22s allow-discrete;
+  }
+  .faq details[open]::details-content { block-size: auto; opacity: 1; }
+}
 .faq p { padding-bottom: 1.2em; max-width: 56ch; }
 .cta { position: relative; text-align: center; background: #e3ebe6; padding: var(--padding) 17%; isolation: isolate; }
 .cta .artwork { position: absolute; bottom: 0; z-index: -1; max-height: 100%; width: 23%; overflow: hidden; }
@@ -302,10 +262,12 @@
   .brand { font-size: clamp(1.2rem,5.25vw,1.5rem); }
   .menu { display: flex; justify-content: center; order: 3; min-width: 44px; color: var(--ink); }
   .language { font-size: .95rem; gap: .38em; }
-  .header nav { display: none; }
+  .header nav { display: none; opacity: 0; transform: translateY(-8px); transition: opacity .15s ease-out, transform .15s ease-out, display .15s allow-discrete; }
   .header nav[data-open=true] {
     display: flex; flex-direction: column; position: absolute; inset: 100% 0 auto; background: #fcf6ec;
     border-block: 1px solid #dbd2c6; padding: .8em 5%; box-shadow: 0 6px 10px #0001;
+    opacity: 1; transform: none; transition-duration: .2s;
+    @starting-style { opacity: 0; transform: translateY(-8px); }
   }
   .header nav a:first-child { margin-inline-start: 0; }
   .copy { width: 89%; padding-bottom: 36vw; }
@@ -322,7 +284,7 @@
   .pause { inset-inline-end: 3%; font-size: .8rem; min-height: 44px; padding-inline: .9em; }
   .tabs { justify-content: space-between; }
   .tabs button { font-size: clamp(.9rem,3.9vw,1.125rem); padding-inline: 1vw; }
-  .detail { gap: 4vw; padding: 6vw 0; min-height: 134px; align-items: flex-start; }
+  .detail { gap: 4vw; padding: 6vw 0; min-height: 10.25rem; align-items: flex-start; }
   .detail svg { width: 7vw; height: 7vw; }
   .detail > div { padding-inline-start: 4vw; }
   .detail h2 { font-size: 1.25rem; }
@@ -352,6 +314,13 @@
   from { opacity: var(--entry-opacity, .18); transform: var(--entry-transform, translateY(20px)); }
   to { opacity: 1; transform: none; }
 }
+/* One gust through the leaves beside the closing sign-in link. */
+@keyframes sway {
+  0%, 100% { transform: rotate(0); }
+  28% { transform: rotate(var(--swing)); }
+  57% { transform: rotate(calc(var(--swing) * -.58)); }
+  77% { transform: rotate(calc(var(--swing) * .34)); }
+}
 @media (prefers-reduced-motion: no-preference) {
   :global(html):has(.page) { scroll-behavior: smooth; }
   .page [data-waiting]:not(:focus-within) {
@@ -366,28 +335,11 @@
   .cta:has([data-entered]) .artwork img { animation: sway 3.8s ease-in-out; }
   .page [data-entered]:focus-within { animation-duration: 0s; animation-delay: 0s; }
 }
-/* A single breeze in the two supporting illustrations, limited to the hanging branches. */
-@media (prefers-reduced-motion: no-preference) {
-  .walkthrough .scene { --branch: 13% 15% at 72% 10%; --hinge: 69% 0%; --swing: 3deg; }
-  .mission .scene { --branch: 14% 18% at 35% 16%; --hinge: 28% 10%; --swing: -3.5deg; }
-  @supports (mask-image: radial-gradient(black, transparent)) {
-    .scene[data-entered] .artwork:has(img)::after {
-      content: '';
-      position: absolute;
-      inset: 0;
-      background: var(--illustration) center / cover;
-      mask-image: radial-gradient(ellipse var(--branch), #000 62%, transparent);
-      transform-origin: var(--hinge);
-      animation: sway 4.4s ease-in-out;
-    }
-  }
-}
 @media (prefers-reduced-motion: no-preference) and (min-width: 760px) {
   .page :is(article, li, details):nth-child(2), .mission > :last-child { animation-delay: 80ms; }
   .page :is(article, li, details):nth-child(3) { animation-delay: 160ms; }
   .faq details:nth-child(4) { animation-delay: 240ms; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .motion { display: none; }
   .page *, .page *::before, .page *::after { animation: none !important; transition: none !important; }
 }
