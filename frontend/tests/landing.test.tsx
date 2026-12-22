@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { dictionary } from '@/lib/dictionary';
 import { GuestEntry } from '@/components/landing/GuestEntry';
-import { scenes } from '@/components/landing/scenes';
+import { scenes, type Scene } from '@/components/landing/scenes';
 import { allowAutoplay } from '@/components/landing/useMotion';
 import { HomeContent } from '@/components/HomeContent';
 import { HomeEntry } from '@/components/HomeEntry';
@@ -451,11 +451,28 @@ it('announces the chosen audience and marks only its tab', async () => {
 it('keeps each hero picture within budget and gives every scene an existing picture', () => {
   for (const [variant, budget] of [['desktop', 300000], ['mobile', 150000]] as const)
     for (const ext of ['avif', 'webp']) expect(statSync('public/landing/' + variant + '.' + ext).size).toBeLessThanOrEqual(budget);
-  for (const [name, { width, height, parts, still }] of Object.entries(scenes)) {
+  for (const [name, { width, height, parts, still }] of Object.entries<Scene>(scenes)) {
     expect(existsSync('public/landing/' + name + '.webp')).toBe(true);
     // The shader has room for two still areas. Others would be ignored silently.
     expect(still.length).toBeLessThanOrEqual(2);
     for (const { area: [x, y] } of parts) expect(x >= 0 && x <= width && y >= 0 && y <= height).toBe(true);
   }
   expect(readFileSync('public/sw.js', 'utf8')).not.toContain('/landing/');
+});
+
+it('gives both hero layouts a small boat sheet that starts out like the painting', () => {
+  for (const name of ['desktop', 'mobile'] as const) {
+    const { fleet, width, height }: Scene = scenes[name];
+    expect(statSync('public' + fleet!.sheet).size).toBeLessThanOrEqual(40000);
+    const [from, to] = fleet!.route;
+    for (const size of fleet!.start) expect(size > from && size < to).toBe(true);
+    // Boats enter and leave where something in front hides them, never at a visible edge.
+    const [left, top, w, h] = fleet!.front;
+    expect(left >= 0 && top >= 0 && left + w <= width && top + h <= height).toBe(true);
+    for (const size of fleet!.route) {
+      const x = fleet!.near[0] + (1 - size) * fleet!.away[0];
+      expect(x > left && x < left + w).toBe(true);
+    }
+    for (const { area: [, , aw, ah], at: [u, v] } of fleet!.covers) expect(u + aw <= 512 && v + ah <= 512 - h / 2).toBe(true);
+  }
 });

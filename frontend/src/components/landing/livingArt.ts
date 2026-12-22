@@ -1,12 +1,18 @@
-import { scenes, type Scene, type SceneName } from './scenes';
+import { scenes, type Fleet, type Scene, type SceneName } from './scenes';
 
 /*
  * Bends the illustration itself instead of moving cut-out copies over it, so there are no
- * ghost edges and nothing extra to download. The picture is drawn on a fine mesh. Each vertex
- * sums the parts it belongs to, and vertices outside every part never move.
+ * ghost edges. The picture is drawn on a fine mesh. Each vertex sums the parts it belongs to,
+ * and vertices outside every part never move. The river flows, and in the hero two boats sail
+ * across it from a small sheet that also holds the scenery behind them.
  */
 const CELL = 16;
 const FRAME_MS = 1000 / 30;
+// Where the hull meets the water in the boat sheet, the size of that picture, and how far the
+// current carries the surface before it starts again.
+const HULL = [114, 219];
+const SPRITE = [304, 352];
+const CURRENT = 34;
 const kinds = { sway: 0, grass: 1, boat: 2, water: 3 };
 
 const vertex = (count: number) => `
@@ -62,23 +68,74 @@ void main() {
 
 const fragment = `
 precision highp float;
-uniform sampler2D art;
+uniform sampler2D art, sheet, boats;
 uniform vec2 size;
-uniform float time, strength;
+uniform float time, strength, sailing;
+uniform vec4 cover[2], front, boat[2];
+uniform vec2 coverAt[2];
 varying vec2 at;
 varying float wet, mirror, ripple;
+
+float within(vec2 p, vec4 box) {
+  vec2 a = step(box.xy, p) * step(p, box.xy + box.zw);
+  return a.x * a.y;
+}
+// The painting, with the scenery filled in where its boats were.
+vec4 scenery(vec2 p) {
+  vec4 color = texture2D(art, p / size);
+  for (int i = 0; i < 2; i++) {
+    if (within(p, cover[i]) > 0.) color = mix(color, texture2D(sheet, (coverAt[i] + p - cover[i].xy) / 512.), sailing);
+  }
+  return color;
+}
+float blue(vec4 color) { return smoothstep(.02, .14, color.b - color.r); }
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.55); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f *= f * (3. - 2. * f);
+  return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + 1.), f.x), f.y);
+}
+// The sheet holds the boat at 1.5 times its painted size, with the waterline at HULL.
+vec4 sprite(vec2 p) {
+  vec2 q = p * 1.5 + vec2(${HULL.map(n => n.toFixed(1)).join()});
+  return texture2D(boats, clamp(q, vec2(1.), vec2(${SPRITE.map(n => n.toFixed(1)).join()})) / 512.) * within(q, vec4(1., 1., ${SPRITE.map(n => n.toFixed(1)).join()}));
+}
 void main() {
-  vec4 color = texture2D(art, at / size);
-  float blue = smoothstep(.02, .14, color.b - color.r);
-  float water = wet * max(blue, mirror) * strength;
+  vec4 color = scenery(at);
+  float surface = blue(color);
+  float open = wet * surface;
+  float water = wet * max(surface, mirror) * strength;
   if (water > .01) {
     float wave = sin(at.y * .85 - time * 1.7) + .6 * sin(at.y * .33 + at.x * .025 + time * 1.1);
-    vec4 moved = texture2D(art, (at + vec2(wave * ripple * water, 0.)) / size);
-    // Keep ripples from pulling the banks into the river.
-    float same = max(mirror, smoothstep(.0, .1, moved.b - moved.r));
-    color = mix(color, moved, same);
-    float spark = sin(at.x * .13 + time * .8 + 1.6 * sin(at.y * .31)) * sin(at.y * .9 - time * .6);
-    color.rgb += vec3(.13, .13, .1) * smoothstep(.72, 1., spark) * blue * wet * strength;
+    // The current: two copies of the surface slide downstream, and each fades out as it restarts.
+    float phase = time * .3 + .35 * sin(at.y * .23);
+    float reach = ${CURRENT.toFixed(1)} * ripple * (1. - mirror);
+    vec4 moved[2];
+    for (int i = 0; i < 2; i++) {
+      float slide = fract(phase + float(i) * .5) - .5;
+      vec4 found = scenery(at + vec2(slide * reach + wave * ripple, 0.) * water);
+      // Keep the current from pulling the banks into the river.
+      moved[i] = mix(color, found, max(mirror, blue(found)));
+    }
+    color = mix(moved[0], moved[1], abs(1. - 2. * fract(phase)));
+    // Light on the wave crests, carried along with it.
+    vec2 crest = vec2((at.x + time * ${(CURRENT * .3).toFixed(1)} * ripple) * .035 / ripple, at.y * .36 / ripple);
+    float light = smoothstep(.72, .88, noise(crest) + .12 * sin(time * 1.3 + at.x * .05));
+    color.rgb = mix(color.rgb, vec3(.86, .95, .94), .5 * light * open * strength);
+  }
+  for (int i = 0; i < 2; i++) {
+    vec4 b = boat[i];
+    vec2 p = (at - b.xy) / max(b.z, .01);
+    if (within(p, vec4(-80., -152., 212., 246.)) * sailing <= 0.) continue;
+    // Hull and sail lean together. Below the waterline the reflection wavers instead.
+    float under = smoothstep(3., 5., p.y);
+    float waver = sin(at.y * .8 - time * 2.1) + .7 * sin(at.y * .37 + time * 1.3);
+    vec4 above = sprite(p + vec2(p.y, -p.x) * b.w);
+    vec4 below = sprite(p + vec2(-p.y * b.w + waver * (.6 + p.y * .02), 0.));
+    vec2 shape = (at - front.xy) * .5 + vec2(0., 512. - front.w * .5);
+    float clear = within(at, front) > 0. ? smoothstep(.3, .7, texture2D(sheet, shape / 512.).a) : 1.;
+    float shown = mix(above.a * clear, below.a * surface, under);
+    color.rgb = mix(color.rgb, mix(above.rgb, below.rgb, under), shown * sailing);
   }
   gl_FragColor = color;
 }`;
@@ -91,9 +148,34 @@ type Options = {
   onEnd?: () => void;
 };
 
-export function animateArt(canvas: HTMLCanvasElement, image: HTMLImageElement, name: SceneName, { seconds, onEnd }: Options = {}): LivingArt | null {
+function load(src: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = reject;
+    image.src = src;
+  });
+}
+
+// Boats grow steadily in proportion, so they seem to speed up as they come closer.
+function sail({ near, away, size, route: [from, to], start, seconds }: Fleet, clock: number) {
+  const length = Math.log(to / from);
+  return start.map((first, i) => {
+    const way = (Math.log(first / from) / length + clock / seconds) % 1;
+    const s = from * Math.exp(way * length);
+    // Close to the viewer they hardly grow, or the sail would tower over the student.
+    const scale = s < 1 ? s : 1 + .12 * (1 - Math.exp((1 - s) / .12));
+    return [
+      near[0] + (1 - s) * away[0], near[1] + (1 - scale) * away[1] + scale * .9 * Math.sin(clock * 1.25 + i * 2),
+      size * scale, .022 * Math.sin(clock * .9 + i * 2),
+    ];
+  }).sort((a, b) => a[2] - b[2]).flat();
+}
+
+export async function animateArt(canvas: HTMLCanvasElement, image: HTMLImageElement, name: SceneName, { seconds, onEnd }: Options = {}): Promise<LivingArt | null> {
   const scene: Scene = scenes[name];
-  const { width, height, parts } = scene;
+  const { width, height, parts, fleet } = scene;
+  const sheet = fleet && await load(fleet.sheet);
   // The picture's own resolution. The browser then scales it exactly like the picture below.
   canvas.width = width;
   canvas.height = height;
@@ -113,8 +195,10 @@ export function animateArt(canvas: HTMLCanvasElement, image: HTMLImageElement, n
 
   // Leave out cells that never move. The picture underneath shows through there.
   const points: number[] = [];
-  const near = (x: number, y: number) => parts.some(({ area: [cx, cy, w, h] }) =>
-    x + CELL > cx - w && x < cx + w && y + CELL > cy - h && y < cy + h);
+  const boxes = parts.map(({ area: [cx, cy, w, h] }) => [cx - w, cy - h, cx + w, cy + h]);
+  if (fleet) boxes.push([fleet.front[0], fleet.front[1], fleet.front[0] + fleet.front[2], height]);
+  const near = (x: number, y: number) => boxes.some(([left, top, right, bottom]) =>
+    x + CELL > left && x < right && y + CELL > top && y < bottom);
   for (let y = 0; y < height; y += CELL) for (let x = 0; x < width; x += CELL) {
     if (!near(x, y)) continue;
     const r = Math.min(x + CELL, width), b = Math.min(y + CELL, height);
@@ -136,14 +220,29 @@ export function animateArt(canvas: HTMLCanvasElement, image: HTMLImageElement, n
         : part.kind === 'boat' ? [part.waterline, part.drift, 0, 0] : [part.ripple, 0, 0, 0]));
   gl.uniform4fv(uniform('still'), [0, 1].flatMap(i => scene.still[i] ?? [-999, -999, 1, 1]));
 
-  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-  for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-  try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image); }
-  catch { return null; }
+  if (fleet) {
+    gl.uniform4fv(uniform('cover'), fleet.covers.flatMap(({ area }) => area));
+    gl.uniform2fv(uniform('coverAt'), fleet.covers.flatMap(({ at }) => at));
+    gl.uniform4fv(uniform('front'), fleet.front);
+  }
 
-  const time = uniform('time'), strength = uniform('strength');
+  // The sheet twice: sharp for the scenery and shapes, reduced for boats in the distance.
+  for (const [unit, picture] of [image, sheet, sheet].entries()) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    if (!picture) continue;
+    for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE);
+    // The sheet stores shapes in its transparency, so its colours must stay as they are.
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !unit);
+    try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture); }
+    catch { return null; }
+    if (unit === 2) gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, unit === 2 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+  }
+  gl.uniform1i(uniform('boats'), 2);
+  gl.uniform1i(uniform('sheet'), 1);
+
+  const time = uniform('time'), strength = uniform('strength'), sailing = uniform('sailing'), boat = uniform('boat');
   let frame = 0, last = 0, clock = 0, slow = 0, speed = 0, playing = false;
   const ease = (x: number) => { const n = Math.min(Math.max(x, 0), 1); return n * n * (3 - 2 * n); };
   function draw(now: number) {
@@ -163,6 +262,10 @@ export function animateArt(canvas: HTMLCanvasElement, image: HTMLImageElement, n
     gl!.uniform1f(time, clock);
     // Ease in from the still picture, and back to it.
     gl!.uniform1f(strength, ease(clock / 1.6) * (seconds ? ease((seconds - clock) / 1.6) : 1));
+    if (fleet) {
+      gl!.uniform1f(sailing, ease(clock / .8));
+      gl!.uniform4fv(boat, sail(fleet, clock));
+    }
     gl!.drawArrays(gl!.TRIANGLES, 0, points.length / 2);
   }
   function stop() { cancelAnimationFrame(frame); frame = 0; }

@@ -6,7 +6,7 @@ type Device = {
   hardwareConcurrency?: number;
 };
 
-// The scenery downloads no artwork of its own, so only the processor and memory matter.
+// The scenery adds about 35 KB, so only the processor and memory matter. Save-Data turns it off.
 export function allowAutoplay(device: Device) {
   return (device.deviceMemory ?? Infinity) > 2 && (device.hardwareConcurrency ?? Infinity) > 2;
 }
