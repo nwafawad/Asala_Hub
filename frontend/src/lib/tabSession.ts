@@ -7,8 +7,14 @@ import { base64ToUint8Array, decryptText, sealChecked, importAesKey, uint8ToBase
  * IndexedDB session and the tab key in sessionStorage, so neither store can open the data
  * alone. sessionStorage ends with the tab, so a closed tab or browser still needs the password.
  */
-const TAB_KEY = 'asala_tab_key';
+export const TAB_KEY = 'asala_tab_key';
 const LOCKED = 'asala_locked';
+
+/** Without a tab key a fresh load cannot restore a session, so the visitor is a guest. */
+export function hasTabKey(): boolean {
+  try { return !!sessionStorage.getItem(TAB_KEY); }
+  catch { return false; }
+}
 
 export async function prepareTabSeal(material: Uint8Array<ArrayBuffer>) {
   const tabBytes = crypto.getRandomValues(new Uint8Array(32));

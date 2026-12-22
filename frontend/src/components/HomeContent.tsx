@@ -4,8 +4,6 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { AppShell } from '@/components/shell/AppShell';
-import { GuestEntry } from '@/components/landing/GuestEntry';
-import { LoginForm } from '@/components/auth/LoginForm';
 import { AppShellSkeleton, SkeletonCard } from '@/components/ui/Skeletons';
 import { MyWork } from '@/components/student/MyWork';
 import { CourseBrowser } from '@/components/student/CourseBrowser';
@@ -31,14 +29,12 @@ const PerformanceDashboard = dynamic(() => import('@/components/educator/Perform
 import { useI18n } from '@/context/I18nContext';
 import { useSync } from '@/context/SyncContext';
 import { useAuth } from '@/context/AuthContext';
-import { useOverlay } from '@/context/OverlayContext';
 import { isEducatorUser } from '@/lib/utils';
 
 export function HomeContent() {
   const { t } = useI18n();
-  const { isAuthenticated, user, isRestoring, extendSession } = useAuth();
+  const { user, isRestoring, extendSession } = useAuth();
   const { isOnline } = useSync();
-  const { showToast } = useOverlay();
   const searchParams = useSearchParams();
   const router = useRouter();
 
@@ -87,23 +83,8 @@ export function HomeContent() {
     return null;
   }
 
-  if (!isAuthenticated && !user) {
-    return (
-      <GuestEntry>
-        <LoginForm
-          onSuccess={role => {
-            showToast(t.auth.success, 'success', t.auth.welcome);
-            if (role === 'admin') {
-              router.replace('/admin', { scroll: false });
-            } else {
-              const targetTab = role === 'student' ? 'courses' : 'curriculum';
-              router.replace(`/?tab=${targetTab}`, { scroll: false });
-            }
-          }}
-        />
-      </GuestEntry>
-    );
-  }
+  // HomeEntry shows the public page to guests.
+  if (!user) return null;
 
   const rawTab = searchParams.get('tab');
   const defaultTab = isEducator ? 'curriculum' : 'courses';

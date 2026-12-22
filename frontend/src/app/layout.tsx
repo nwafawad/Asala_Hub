@@ -1,12 +1,13 @@
 import type { Metadata, Viewport } from 'next';
 import { Geist, Lora, Noto_Sans_Arabic } from 'next/font/google';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { ThemeProvider } from 'next-themes';
 import { I18nProvider } from '@/context/I18nContext';
 import { SyncProvider } from '@/context/SyncContext';
 import { OverlayProvider } from '@/context/OverlayContext';
 import { AuthProvider } from '@/context/AuthContext';
 import { StorageProvider } from '@/context/StorageContext';
+import { preferredLanguage } from '@/lib/language';
 import { ServiceWorkerRegister } from '@/components/shell/ServiceWorkerRegister';
 import './globals.css';
 
@@ -48,15 +49,17 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const cookieStore = await cookies();
-  const langCookie = cookieStore.get('asala_lang')?.value;
-  const lang = langCookie === 'ar' ? 'ar' : 'en';
+  const lang = preferredLanguage(
+    cookieStore.get('asala_lang')?.value,
+    (await headers()).get('accept-language'),
+  );
   const dir = lang === 'ar' ? 'rtl' : 'ltr';
 
   return (
     <html lang={lang} dir={dir} suppressHydrationWarning className={`${geistSans.variable} ${loraSerif.variable} ${notoSansArabic.variable}`}>
       <body className="min-h-screen bg-background font-sans antialiased">
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
-          <I18nProvider>
+          <I18nProvider initialLanguage={lang}>
             <OverlayProvider>
               <AuthProvider>
                 <StorageProvider>

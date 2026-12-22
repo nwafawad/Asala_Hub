@@ -115,9 +115,11 @@ export function Hero({ onWatch, motion }: { onWatch: () => void; motion: Landing
       <source media={mobileQuery} type="image/avif" srcSet="/landing/mobile.avif" />
       <source media={mobileQuery} srcSet="/landing/mobile.webp" />
       <source type="image/avif" srcSet="/landing/desktop.avif" />
-      {/* Next deduplicates onLoad by src. Capture native loads when only the picture source changes. */}
+      {/* Lazy, so a signed-in reload, which hides this page, never requests it. Browsers
+          without JavaScript load it at once.
+          Next deduplicates onLoad by src. Capture native loads when only the picture source changes. */}
       <Image src="/landing/desktop.webp" alt="" width={1448} height={756}
-        unoptimized loading="eager" fetchPriority="high"
+        unoptimized loading="lazy" fetchPriority="high"
         onLoad={posterLoaded} onLoadCapture={posterLoaded}
         onError={() => setFailed(true)} />
     </picture>}

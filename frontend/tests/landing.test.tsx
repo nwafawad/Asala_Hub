@@ -6,16 +6,27 @@ import { dictionary } from '@/lib/dictionary';
 import { GuestEntry } from '@/components/landing/GuestEntry';
 import { allowAutoplay } from '@/components/landing/useMotion';
 import { HomeContent } from '@/components/HomeContent';
+import { HomeEntry } from '@/components/HomeEntry';
+import { renderToString } from 'react-dom/server';
 
-const { auth, router } = vi.hoisted(() => ({
-  auth: vi.fn(), router: { replace: vi.fn() },
-}));
+const { auth, router, shellReady, loginChunk } = vi.hoisted(() => {
+  let arrive!: () => void;
+  const loaded = new Promise<void>(resolve => { arrive = resolve; });
+  return { auth: vi.fn(), router: { replace: vi.fn() }, shellReady: vi.fn(), loginChunk: { loaded, arrive } };
+});
+vi.mock('@/lib/appShell', () => ({ confirmShellReady: shellReady }));
+vi.mock('@/components/auth/LoginForm', async () => {
+  await loginChunk.loaded;
+  return { LoginForm: () => <form /> };
+});
 vi.mock('@/context/I18nContext', () => ({ useI18n: () => ({ t: dictionary.en, language: 'en' }) }));
 vi.mock('@/context/SyncContext', () => ({ useSync: () => ({ isOnline: true }) }));
 vi.mock('@/context/AuthContext', () => ({ useAuth: auth }));
 vi.mock('@/context/OverlayContext', () => ({ useOverlay: () => ({ showToast: vi.fn() }) }));
 vi.mock('@/components/shell/AppShell', () => ({ AppShell: () => <div>Account</div> }));
-vi.mock('@/components/ui/Skeletons', () => ({ AppShellSkeleton: () => <div>Restoring</div> }));
+vi.mock('@/components/ui/Skeletons', () => ({
+  AppShellSkeleton: () => <div>Restoring</div>, SkeletonCard: () => <div>Loading</div>,
+}));
 vi.mock('next/navigation', () => ({ useRouter: () => router, useSearchParams: () => new URLSearchParams('tab=courses') }));
 vi.mock('next/image', () => ({ default: (props: React.ImgHTMLAttributes<HTMLImageElement>) => React.createElement('img', props) }));
 
@@ -77,7 +88,9 @@ beforeEach(() => {
       disconnect() { this.targets.clear(); }
     },
   }));
-  vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible', getElementById: () => null }));
+  vi.stubGlobal('document', Object.assign(new EventTarget(), {
+    visibilityState: 'visible', getElementById: () => null, documentElement: { removeAttribute: vi.fn() },
+  }));
   vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key), setItem: (key: string, value: string) => stored.set(key, value) });
   vi.stubGlobal('navigator', { onLine: true, connection });
 });
@@ -99,6 +112,39 @@ it('skips landing assets during restoration, signed-in sessions and admin redire
   }
   expect(router.replace).toHaveBeenCalledWith('/admin');
   expect(requests).toEqual([]);
+});
+
+it('renders the landing page for a guest without waiting for session restoration', async () => {
+  vi.stubGlobal('sessionStorage', { getItem: () => null });
+  auth.mockReturnValue({ user: null, isRestoring: true });
+  await mount(<HomeEntry />);
+  expect(tree.root.findAllByType(GuestEntry)).toHaveLength(1);
+  expect(tree.root.findAllByType('h1')).toHaveLength(1);
+});
+
+it('keeps the landing page away from a signed-in tab, except in the server markup', async () => {
+  vi.stubGlobal('sessionStorage', { getItem: (key: string) => key === 'asala_tab_key' ? 'key' : null });
+  auth.mockReturnValue({ user: null, isRestoring: true });
+  // The server cannot see the tab key. page.tsx hides this markup until React takes over.
+  expect(renderToString(<HomeEntry />)).toContain('<h1>');
+  await mount(<HomeEntry />);
+  expect(tree.root.findAllByType(GuestEntry)).toHaveLength(0);
+  expect(tree.root.findAllByType('picture')).toHaveLength(0);
+  // A key that opens nothing ends on the landing page.
+  auth.mockReturnValue({ user: null, isRestoring: false });
+  await act(async () => tree.update(<HomeEntry />));
+  expect(tree.root.findAllByType(GuestEntry)).toHaveLength(1);
+});
+
+it('confirms the offline shell only once the app and sign-in chunks have loaded', async () => {
+  vi.stubGlobal('sessionStorage', { getItem: () => null });
+  Object.assign(document, { readyState: 'complete' });
+  auth.mockReturnValue({ user: null, isRestoring: false });
+  await mount(<HomeEntry />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(shellReady).not.toHaveBeenCalled();
+  loginChunk.arrive();
+  await vi.waitFor(() => expect(shellReady).toHaveBeenCalledTimes(1));
 });
 
 it('opens the existing login directly even when offline and responds to history navigation', async () => {

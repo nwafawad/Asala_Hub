@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, Bookmark, CirclePause, CirclePlay, Globe,
@@ -201,15 +201,21 @@ function Landing() {
   </div>;
 }
 
+function onHashChange(change: () => void) {
+  window.addEventListener('hashchange', change);
+  return () => window.removeEventListener('hashchange', change);
+}
+
 export function GuestEntry({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
-  const [login, setLogin] = useState(() => typeof window !== 'undefined' && window.location.hash === '#sign-in');
+  const login = useSyncExternalStore(onHashChange, () => window.location.hash === '#sign-in', () => false);
+  // Server-rendered markup may already be scrolled, so hydrating it must not move the page.
+  const hydrating = useSyncExternalStore(onHashChange, () => false, () => true);
+  const keepScroll = useRef(hydrating);
   useEffect(() => {
-    const change = () => setLogin(window.location.hash === '#sign-in');
-    window.addEventListener('hashchange', change);
-    return () => window.removeEventListener('hashchange', change);
-  }, []);
-  useEffect(() => {
+    const keep = keepScroll.current;
+    keepScroll.current = false;
+    if (keep && !login) return;
     const fragment = window.location.hash.slice(1);
     if (login || !fragment || fragment === 'home') window.scrollTo(0, 0);
     else document.getElementById(fragment)?.scrollIntoView();

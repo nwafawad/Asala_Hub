@@ -13,13 +13,19 @@ interface I18nContextType {
 
 const I18nContext = createContext<I18nContextType | undefined>(undefined);
 
-export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [language, setLanguageState] = useState<Language>('en');
+const saveCookie = (lang: Language) => {
+  document.cookie = `asala_lang=${lang}; path=/; max-age=31536000`;
+};
+
+export const I18nProvider: React.FC<{ children: React.ReactNode; initialLanguage?: Language }> = ({ children, initialLanguage = 'en' }) => {
+  const [language, setLanguageState] = useState<Language>(initialLanguage);
 
   useEffect(() => {
     const savedLang = localStorage.getItem('asala_lang') as Language;
     if (savedLang === 'ar' || savedLang === 'en') {
       setLanguageState(savedLang);
+      // The server only sees the cookie, so restore it for the next render.
+      saveCookie(savedLang);
     }
   }, []);
 
@@ -27,7 +33,7 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setLanguageState(lang);
     localStorage.setItem('asala_lang', lang);
     if (typeof document !== 'undefined') {
-      document.cookie = `asala_lang=${lang}; path=/; max-age=31536000`;
+      saveCookie(lang);
     }
   }, []);
 
@@ -36,7 +42,7 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const next = prev === 'en' ? 'ar' : 'en';
       localStorage.setItem('asala_lang', next);
       if (typeof document !== 'undefined') {
-        document.cookie = `asala_lang=${next}; path=/; max-age=31536000`;
+        saveCookie(next);
       }
       return next;
     });
