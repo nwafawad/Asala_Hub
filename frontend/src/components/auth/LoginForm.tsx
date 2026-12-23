@@ -248,7 +248,7 @@ export const LoginForm: React.FC<LoginFormProps> = React.memo(({ onSuccess }) =>
           <button
             type="submit"
             disabled={isSubmitting || !hasAcceptedConsent}
-            className="w-full min-h-11 mt-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+            className="w-full min-h-11 mt-2 rounded-xl bg-action text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer shadow-sm"
           >
             <LogIn className="w-4 h-4 rtl:rotate-180" />
             <span>{isSubmitting ? t.auth.signingIn : firstLogin ? t.auth.savePassword : t.auth.signInButton}</span>

@@ -296,7 +296,7 @@ export const CourseDetail: React.FC<CourseDetailProps> = ({
                         e.stopPropagation();
                         onSelectModule(mod);
                       }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 text-white hover:bg-amber-600 shadow-xs transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 text-white dark:text-amber-950 hover:bg-amber-600 shadow-xs transition-colors cursor-pointer"
                     >
                       <ClipboardList className="w-4 h-4" />
                       <span>{t.assignmentPage.title}</span>

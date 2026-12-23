@@ -89,7 +89,7 @@ export const SuspendConfirmModal: React.FC<SuspendConfirmModalProps> = ({
           <form onSubmit={handleSuspend} className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="confirm-suspend-input" className="text-xs font-semibold text-foreground">
-                Type <span className="font-mono font-bold text-rose-600">SUSPEND</span> to confirm
+                Type <span className="font-mono font-bold text-rose-600 dark:text-rose-400">SUSPEND</span> to confirm
               </label>
               <input
                 id="confirm-suspend-input"

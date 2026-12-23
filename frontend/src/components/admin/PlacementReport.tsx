@@ -28,7 +28,7 @@ export function StudentPlacementReport({ stats, onManage }: {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h3 className="text-base font-semibold">{copy.placement}</h3>
       {onManage && <button type="button" onClick={onManage}
-        className="min-h-11 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground">{copy.manage}</button>}
+        className="min-h-11 rounded-xl bg-action px-4 text-sm font-medium text-primary-foreground">{copy.manage}</button>}
     </div>
     {stats.cohort_mode === 'prepare' && <p className="text-sm text-muted-foreground">{t.placement.prepare}</p>}
     <dl className="grid gap-3 sm:grid-cols-3">

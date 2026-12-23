@@ -64,6 +64,16 @@ The menu, language, theme and profile buttons in `frontend/src/components/shell/
 
 In `frontend/src/components/educator/CourseBuilder.tsx`, the three creation buttons stack when the banner has less than 32 rem of available width. The module and assignment editors give the preview tabs and save actions separate rows on phones. The grade book, student register and sync queue place row actions below the details on narrow screens. See the [mobile smoke checks](10-testing.md#frontend-smoke-checks).
 
+### Theme colors
+
+`frontend/src/app/globals.css` defines the light and dark palettes. Dark mode uses a cool slate background with a muted green. Use these tokens instead of fixed colors:
+
+- `bg-action` with `text-primary-foreground` for solid buttons, and `hover:bg-action-hover` for their hover state. Do not put text on `bg-primary`: in dark mode it is a light green meant for text, icons and progress bars.
+- `text-primary` for green text and icons.
+- `bg-destructive` with `text-destructive-foreground` for destructive buttons.
+
+In dark mode the Tailwind `emerald` 300 to 700 shades map to the same greens. Give amber and rose text a `dark:` shade. `frontend/tests/theme.test.ts` checks that the dark tokens meet WCAG AA. The landing page has its own light palette and ignores the theme.
+
 ## Assignments and grading
 
 - In `frontend/src/components/student/AssignmentWorkspace.tsx`, Arabic layouts prefer `assignmentSchema.instructionsAr`. The fallback order is the default instructions, module content and a translated empty state.

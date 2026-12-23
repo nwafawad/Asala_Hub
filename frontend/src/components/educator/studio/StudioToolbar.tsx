@@ -119,7 +119,7 @@ export const StudioToolbar: React.FC<StudioToolbarProps> = ({
         <button
           onClick={onSave}
           disabled={isSaving}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary hover:bg-accent-hover text-primary-foreground text-xs font-semibold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-action hover:bg-action-hover text-primary-foreground text-xs font-semibold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
         >
           <Save className="w-4 h-4" />
           <span>{isSaving ? 'Saving…' : 'Save Module'}</span>

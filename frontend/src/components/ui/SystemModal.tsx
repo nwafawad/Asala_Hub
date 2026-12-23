@@ -24,7 +24,7 @@ export const SystemModal: React.FC<SystemModalProps> = ({
       case 'warning':
         return <AlertTriangle className="w-6 h-6 text-amber-500 shrink-0" />;
       case 'error':
-        return <AlertCircle className="w-6 h-6 text-rose-500 shrink-0" />;
+        return <AlertCircle className="w-6 h-6 text-rose-500 dark:text-rose-400 shrink-0" />;
       case 'success':
         return <CheckCircle2 className="w-6 h-6 text-emerald-500 shrink-0" />;
       default:
@@ -42,7 +42,7 @@ export const SystemModal: React.FC<SystemModalProps> = ({
         <div className="flex justify-end">
           <button
             onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
+            className="px-4 py-2 rounded-xl bg-action text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
             aria-label="Acknowledge system message"
           >
             I Understand

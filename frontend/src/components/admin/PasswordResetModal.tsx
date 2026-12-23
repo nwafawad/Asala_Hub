@@ -125,7 +125,7 @@ export const PasswordResetModal: React.FC<PasswordResetModalProps> = ({
 
               <button
                 onClick={handleDone}
-                className="w-full py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
+                className="w-full py-2.5 rounded-xl bg-action text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
               >
                 Done & Close
               </button>
@@ -188,7 +188,7 @@ export const PasswordResetModal: React.FC<PasswordResetModalProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-4 py-2 rounded-xl bg-primary hover:bg-accent-hover text-primary-foreground text-xs font-semibold transition-colors disabled:opacity-50 flex items-center gap-2 cursor-pointer shadow-sm"
+                  className="px-4 py-2 rounded-xl bg-action hover:bg-action-hover text-primary-foreground text-xs font-semibold transition-colors disabled:opacity-50 flex items-center gap-2 cursor-pointer shadow-sm"
                 >
                   {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Reset Password'}
                 </button>

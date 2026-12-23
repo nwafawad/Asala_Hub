@@ -351,7 +351,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
       </p>
       <button type="button" disabled={!isOnline && !loadingMedia}
         onClick={() => setPreview(loadingMedia ? undefined : { path: hostedPath, state: 'loading' })}
-        className="min-h-11 rounded-xl bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">
+        className="min-h-11 rounded-xl bg-action px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">
         {loadingMedia ? t.coursesPage.cancelMedia : currentPreview ? t.coursesPage.retryMedia : t.coursesPage.loadMedia}
       </button>
     </div>
@@ -425,7 +425,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                   aria-pressed={modalLang === 'en'}
                   onClick={() => setModalLang('en')}
                   className={`px-2 py-0.5 text-xs font-semibold rounded ${
-                    modalLang === 'en' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'
+                    modalLang === 'en' ? 'bg-action text-primary-foreground' : 'text-muted-foreground'
                   }`}
                 >
                   EN
@@ -436,7 +436,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                   aria-pressed={modalLang === 'ar'}
                   onClick={() => setModalLang('ar')}
                   className={`px-2 py-0.5 text-xs font-semibold rounded ${
-                    modalLang === 'ar' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'
+                    modalLang === 'ar' ? 'bg-action text-primary-foreground' : 'text-muted-foreground'
                   }`}
                 >
                   العربية
@@ -451,7 +451,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                 onClick={() => setFontSize('sm')}
                 aria-label={lessonText.smallFont}
                 aria-pressed={fontSize === 'sm'}
-                className={`px-2 py-0.5 text-xs font-mono rounded ${fontSize === 'sm' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`}
+                className={`px-2 py-0.5 text-xs font-mono rounded ${fontSize === 'sm' ? 'bg-action text-primary-foreground' : 'text-muted-foreground'}`}
               >
                 A-
               </button>
@@ -460,7 +460,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                 onClick={() => setFontSize('base')}
                 aria-label={lessonText.normalFont}
                 aria-pressed={fontSize === 'base'}
-                className={`px-2 py-0.5 text-xs font-mono rounded ${fontSize === 'base' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`}
+                className={`px-2 py-0.5 text-xs font-mono rounded ${fontSize === 'base' ? 'bg-action text-primary-foreground' : 'text-muted-foreground'}`}
               >
                 A
               </button>
@@ -469,7 +469,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                 onClick={() => setFontSize('lg')}
                 aria-label={lessonText.largeFont}
                 aria-pressed={fontSize === 'lg'}
-                className={`px-2 py-0.5 text-xs font-mono rounded ${fontSize === 'lg' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`}
+                className={`px-2 py-0.5 text-xs font-mono rounded ${fontSize === 'lg' ? 'bg-action text-primary-foreground' : 'text-muted-foreground'}`}
               >
                 A+
               </button>
@@ -520,7 +520,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                 <button
                   onClick={handleDownload}
                   disabled={downloading}
-                  className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-all cursor-pointer shadow-xs disabled:opacity-50"
+                  className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-action text-primary-foreground text-xs font-semibold hover:opacity-90 transition-all cursor-pointer shadow-xs disabled:opacity-50"
                 >
                   <Download className="w-4 h-4" />
                   <span>{downloading ? lessonText.downloading : t.coursesPage.downloadModule}</span>
@@ -552,7 +552,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                         onClick={() => setVideoTabMode('portal')}
                         className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                           videoTabMode === 'portal'
-                            ? 'bg-primary text-primary-foreground shadow-xs'
+                            ? 'bg-action text-primary-foreground shadow-xs'
                             : 'text-muted-foreground hover:text-foreground'
                         }`}
                       >
@@ -563,7 +563,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                         onClick={() => setVideoTabMode('transcript')}
                         className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                           videoTabMode === 'transcript'
-                            ? 'bg-primary text-primary-foreground shadow-xs'
+                            ? 'bg-action text-primary-foreground shadow-xs'
                             : 'text-muted-foreground hover:text-foreground'
                         }`}
                       >
@@ -599,7 +599,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
 
                           {/* Offline Overlay banner if student loses connection while in portal */}
                           {!isOnline && (
-                            <div className="absolute top-3 end-3 px-3 py-1.5 rounded-xl bg-amber-500/90 text-white backdrop-blur-md text-[11px] font-bold flex items-center gap-1.5 shadow-md">
+                            <div className="absolute top-3 end-3 px-3 py-1.5 rounded-xl bg-amber-500/90 text-white dark:text-amber-950 backdrop-blur-md text-[11px] font-bold flex items-center gap-1.5 shadow-md">
                               <WifiOff className="w-3.5 h-3.5" />
                               <span>{lessonText.videoOfflineHint}</span>
                             </div>
@@ -719,7 +719,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                           });
                         }
                       }}
-                      className="p-3 rounded-xl bg-primary text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
+                      className="p-3 rounded-xl bg-action text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
                     >
                       {isPlaying ? (
                         <Pause className="w-5 h-5" />
@@ -787,12 +787,12 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                   <div className="flex items-center justify-between border-b border-amber-500/20 pb-3">
                     <div className="flex items-center gap-2">
                       <ClipboardList className="w-5 h-5 text-amber-500" />
-                      <span className="text-xs font-bold text-amber-600 uppercase tracking-wider">
+                      <span className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
                         {lessonText.assignmentOverview}
                       </span>
                     </div>
                     {module.points && (
-                      <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-600 font-mono flex items-center gap-1">
+                      <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 font-mono flex items-center gap-1">
                         <Award className="w-3.5 h-3.5" />
                         {fillText(lessonText.pointsTotal, { n: module.points })}
                       </span>
@@ -832,7 +832,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                   {onOpenAssignment && (
                     <button
                       onClick={() => onOpenAssignment(module.id)}
-                      className="mt-2 w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
+                      className="mt-2 w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white dark:text-amber-950 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
                     >
                       <ExternalLink className="w-4 h-4" />
                       <span>{lessonText.openAssignment}</span>
@@ -871,7 +871,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
                           a.download = module.attachmentFile!.name;
                           a.click();
                         }}
-                        className="px-4 py-2 rounded-xl bg-cyan-600 text-white text-xs font-bold hover:bg-cyan-700 transition-colors cursor-pointer flex items-center gap-1.5"
+                        className="px-4 py-2 rounded-xl bg-cyan-600 dark:bg-cyan-700 text-white text-xs font-bold hover:bg-cyan-700 dark:hover:bg-cyan-800 transition-colors cursor-pointer flex items-center gap-1.5"
                       >
                         <Download className="w-4 h-4" />
                         <span>{lessonText.downloadPdf}</span>
@@ -926,7 +926,7 @@ export const ModuleViewerModal: React.FC<ModuleViewerModalProps> = ({
               onClick={toggleCompleted}
               className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
                 isCompletedState
-                  ? 'bg-emerald-500 text-white border-emerald-600 shadow-xs'
+                  ? 'bg-emerald-500 dark:bg-emerald-600 text-white border-emerald-600 shadow-xs'
                   : 'bg-background border-border text-foreground hover:bg-muted'
               }`}
             >
@@ -1110,7 +1110,7 @@ const QuizRunnerWidget: React.FC<QuizRunnerWidgetProps> = ({ module, modalLang =
                     >
                       <span>{optText}</span>
                       {submitted && isCorrectAnswer && (
-                        <span className="text-[10px] uppercase font-bold text-emerald-600">{lessonText.correct}</span>
+                        <span className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400">{lessonText.correct}</span>
                       )}
                     </button>
                   );
@@ -1127,7 +1127,7 @@ const QuizRunnerWidget: React.FC<QuizRunnerWidgetProps> = ({ module, modalLang =
           type="button"
           onClick={handleCalculateScore}
           disabled={saving || Object.keys(userAnswers).length === 0}
-          className="self-end px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-colors cursor-pointer disabled:opacity-50"
+          className="self-end px-5 py-2.5 rounded-xl bg-action text-primary-foreground text-xs font-bold hover:bg-action/90 transition-colors cursor-pointer disabled:opacity-50"
         >
           {lessonText.submitQuiz}
         </button>
@@ -1135,8 +1135,8 @@ const QuizRunnerWidget: React.FC<QuizRunnerWidgetProps> = ({ module, modalLang =
         <div
           className={`p-4 rounded-xl border flex items-center justify-between ${
             isPassed
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600'
-              : 'bg-rose-500/10 border-rose-500/30 text-rose-600'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+              : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400'
           }`}
         >
           <div>

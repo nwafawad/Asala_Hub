@@ -306,7 +306,7 @@ export const CourseBuilder: React.FC = () => {
               setActiveEditorState({ mode: 'module', module: 'new' });
             }}
             title={!activeCourse ? curriculum.chooseCourse : curriculum.addLearningModule}
-            className={`inline-flex min-h-11 items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold shadow-xs transition-all cursor-pointer ${
+            className={`inline-flex min-h-11 items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-action text-primary-foreground text-xs font-semibold shadow-xs transition-all cursor-pointer ${
               !activeCourse ? 'opacity-40 cursor-not-allowed' : 'hover:opacity-90'
             }`}
           >
@@ -324,7 +324,7 @@ export const CourseBuilder: React.FC = () => {
               setActiveEditorState({ mode: 'assignment', module: 'new' });
             }}
             title={!activeCourse ? curriculum.chooseCourse : curriculum.addAssignment}
-            className={`inline-flex min-h-11 items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-500 text-white text-xs font-semibold shadow-xs transition-all cursor-pointer ${
+            className={`inline-flex min-h-11 items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-500 text-white dark:text-amber-950 text-xs font-semibold shadow-xs transition-all cursor-pointer ${
               !activeCourse ? 'opacity-40 cursor-not-allowed' : 'hover:bg-amber-600'
             }`}
           >
@@ -413,7 +413,7 @@ export const CourseBuilder: React.FC = () => {
               </p>
               <button
                 onClick={() => setIsCreatingCourse(true)}
-                className="max-sm:w-full min-h-11 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 transition-opacity"
+                className="max-sm:w-full min-h-11 px-4 py-2 rounded-xl bg-action text-primary-foreground text-xs font-bold hover:opacity-90 transition-opacity"
               >
                 {curriculum.newCourse}
               </button>
@@ -431,7 +431,7 @@ export const CourseBuilder: React.FC = () => {
                 </button>
                 <button
                   onClick={() => setActiveEditorState({ mode: 'assignment', module: 'new' })}
-                  className="min-h-11 px-3.5 py-2 rounded-lg bg-amber-500/10 text-amber-600 text-xs font-semibold hover:bg-amber-500/20 transition-colors"
+                  className="min-h-11 px-3.5 py-2 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 text-xs font-semibold hover:bg-amber-500/20 transition-colors"
                 >
                   {curriculum.addAssignment}
                 </button>
@@ -456,7 +456,7 @@ export const CourseBuilder: React.FC = () => {
                       <div
                         className={`w-8 h-8 rounded-lg border flex items-center justify-center font-mono text-xs font-bold shrink-0 ${
                           isAssign
-                            ? 'bg-amber-500/10 text-amber-600 border-amber-500/30'
+                            ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
                             : 'bg-card text-muted-foreground border-border'
                         }`}
                       >
@@ -633,7 +633,7 @@ const CreateCourseModal: React.FC<CreateCourseModalProps> = ({ onSave, onClose }
             <button
               type="submit"
               disabled={isSaving}
-              className="min-h-11 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer"
+              className="min-h-11 px-4 py-2 rounded-xl bg-action text-primary-foreground text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer"
             >
               {isSaving ? 'Creating...' : 'Create Course Offline'}
             </button>

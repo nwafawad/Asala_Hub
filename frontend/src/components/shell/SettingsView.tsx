@@ -333,7 +333,7 @@ export const SettingsView: React.FC = () => {
                     />
                   </div>
                   {confirmPin.length > 0 && confirmPin !== pin && (
-                    <span className="text-[10px] text-rose-500 font-semibold mt-0.5">
+                    <span className="text-[10px] text-rose-500 dark:text-rose-400 font-semibold mt-0.5">
                       Passcode numbers do not match
                     </span>
                   )}
@@ -343,7 +343,7 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="submit"
                     disabled={!pin || pin.length < 4 || pin !== confirmPin}
-                    className="sm:flex-1 min-h-11 lg:min-h-10 w-full rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                    className="sm:flex-1 min-h-11 lg:min-h-10 w-full rounded-xl bg-action text-primary-foreground text-xs font-semibold hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity flex items-center justify-center gap-2 cursor-pointer shadow-xs"
                   >
                     {isSaved ? (
                       <>
@@ -438,7 +438,7 @@ export const SettingsView: React.FC = () => {
               </div>
               <button
                 onClick={handleExportData}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs max-lg:min-h-11 lg:self-start"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-action text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs max-lg:min-h-11 lg:self-start"
               >
                 <Download className="w-4 h-4" />
                 <span>Export My Data</span>

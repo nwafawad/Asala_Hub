@@ -9,7 +9,7 @@ import { useI18n } from '@/context/I18nContext';
 const iconMap: Record<ToastType, React.ReactNode> = {
   success: <CheckCircle2 className="w-5 h-5 text-emerald-500" />,
   warning: <AlertTriangle className="w-5 h-5 text-amber-500" />,
-  error: <AlertCircle className="w-5 h-5 text-rose-500" />,
+  error: <AlertCircle className="w-5 h-5 text-rose-500 dark:text-rose-400" />,
   info: <Info className="w-5 h-5 text-sky-500" />,
 };
 

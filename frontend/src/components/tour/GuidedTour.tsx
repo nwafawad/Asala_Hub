@@ -181,7 +181,7 @@ function TourDialog({ steps, index, move, close }: DialogProps) {
               <ArrowLeft aria-hidden className="size-4 rtl:rotate-180" />{t.tour.back}
             </button>}
             <button ref={next} type="button" onClick={last ? close : () => move(current + 1)}
-              className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-xl bg-primary px-3 text-primary-foreground hover:opacity-90 dark:bg-emerald-800">
+              className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-xl bg-action px-3 text-primary-foreground hover:opacity-90">
               {last ? t.tour.finish : t.tour.next}
               {last ? <Check aria-hidden className="size-4" /> : <ArrowRight aria-hidden className="size-4 rtl:rotate-180" />}
             </button>
