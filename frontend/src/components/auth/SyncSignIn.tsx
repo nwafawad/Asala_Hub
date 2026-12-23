@@ -40,7 +40,7 @@ export function SyncSignIn({ onClose }: { onClose: () => void }) {
           disabled={busy} dir="ltr" className="rounded-lg border border-border bg-background p-3" />
       </label>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <button disabled={busy} className="rounded-lg bg-primary p-3 text-primary-foreground disabled:opacity-60">
+      <button disabled={busy} className="rounded-lg bg-action p-3 text-primary-foreground disabled:opacity-60">
         {busy ? t.auth.signingIn : t.syncStatus.signIn}
       </button>
       <button type="button" onClick={onClose} className="p-2 text-sm">{t.syncStatus.later}</button>

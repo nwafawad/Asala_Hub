@@ -28,7 +28,7 @@ type Confirmation = {
 const groupLabel = (g?: Group) => g ? [g.code, g.name, g.term].filter(Boolean).join(' · ') : '';
 const input = 'min-w-0 w-full min-h-11 rounded-xl bg-background border border-border px-3 py-2 text-base sm:text-sm';
 const button = 'rounded-xl min-h-11 px-4 py-2 text-sm font-semibold border border-border hover:bg-muted disabled:opacity-50';
-const primary = 'rounded-xl min-h-11 px-4 py-2 text-sm font-semibold bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50';
+const primary = 'rounded-xl min-h-11 px-4 py-2 text-sm font-semibold bg-action text-primary-foreground hover:opacity-90 disabled:opacity-50';
 const surface = 'rounded-2xl border border-border bg-card p-4 sm:p-6 space-y-4 min-w-0';
 
 async function readPages<T>(path: string, signal: AbortSignal) {

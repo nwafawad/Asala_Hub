@@ -238,7 +238,7 @@ export const BulkUserImportModal: React.FC<BulkUserImportModalProps> = ({
                   type="button"
                   disabled={!selectedFile || isUploading}
                   onClick={handleUpload}
-                  className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-primary hover:bg-accent-hover disabled:opacity-50 text-primary-foreground text-xs font-semibold transition-colors shadow-xs cursor-pointer"
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-action hover:bg-action-hover disabled:opacity-50 text-primary-foreground text-xs font-semibold transition-colors shadow-xs cursor-pointer"
                 >
                   {isUploading ? (
                     <>
@@ -327,7 +327,7 @@ export const BulkUserImportModal: React.FC<BulkUserImportModalProps> = ({
               {result.errors.length > 0 && (
                 <div className="flex flex-col gap-2">
                   <span className="text-xs font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
-                    <AlertCircle className="w-4 h-4 text-rose-500" />
+                    <AlertCircle className="w-4 h-4 text-rose-500 dark:text-rose-400" />
                     Skipped Rows ({result.errors.length})
                   </span>
 
@@ -360,7 +360,7 @@ export const BulkUserImportModal: React.FC<BulkUserImportModalProps> = ({
                 <button
                   type="button"
                   onClick={handleResetModal}
-                  className="px-4 py-2 rounded-xl bg-primary hover:bg-accent-hover text-primary-foreground text-xs font-semibold transition-colors cursor-pointer shadow-xs"
+                  className="px-4 py-2 rounded-xl bg-action hover:bg-action-hover text-primary-foreground text-xs font-semibold transition-colors cursor-pointer shadow-xs"
                 >
                   Done
                 </button>

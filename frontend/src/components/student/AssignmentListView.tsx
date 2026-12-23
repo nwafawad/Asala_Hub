@@ -138,7 +138,7 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
             onClick={() => setFilterTab('all')}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
               filterTab === 'all'
-                ? 'bg-primary text-primary-foreground shadow-xs'
+                ? 'bg-action text-primary-foreground shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
@@ -148,7 +148,7 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
             onClick={() => setFilterTab('pending')}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
               filterTab === 'pending'
-                ? 'bg-primary text-primary-foreground shadow-xs'
+                ? 'bg-action text-primary-foreground shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
@@ -158,7 +158,7 @@ export const AssignmentListView: React.FC<AssignmentListViewProps> = ({ onSelect
             onClick={() => setFilterTab('submitted')}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
               filterTab === 'submitted'
-                ? 'bg-primary text-primary-foreground shadow-xs'
+                ? 'bg-action text-primary-foreground shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >

@@ -159,7 +159,7 @@ export function PlatformOverview({ cohortsEnabled, onNavigate }: PlatformOvervie
                     <span className="sr-only">{fillText(t.about.stepLabel, { n: step.number })}</span>
                     <span
                       aria-hidden="true"
-                      className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground dark:bg-emerald-800"
+                      className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-action text-sm font-bold text-primary-foreground"
                     >
                       {step.number}
                     </span>
@@ -356,7 +356,7 @@ export function PlatformOverview({ cohortsEnabled, onNavigate }: PlatformOvervie
                 onClick={() => onNavigate(tabId)}
                 className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${FOCUS_RING} ${
                   isHelp
-                    ? 'bg-primary text-primary-foreground shadow-xs hover:opacity-90 dark:bg-emerald-800'
+                    ? 'bg-action text-primary-foreground shadow-xs hover:opacity-90'
                     : 'border border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 dark:text-emerald-200'
                 }`}
               >

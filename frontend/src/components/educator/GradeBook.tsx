@@ -152,7 +152,7 @@ export const GradeBook: React.FC = () => {
         <div role="group" aria-label={labels.filterStatus} className="grid grid-cols-3 gap-1 text-xs lg:max-w-2xl">
           {filters.map(([key, label, count]) => <button key={key} type="button"
             aria-pressed={statusFilter === key} onClick={() => setStatusFilter(key)}
-            className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-xl bg-muted/50 p-2 text-balance font-semibold wrap-anywhere aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+            className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-xl bg-muted/50 p-2 text-balance font-semibold wrap-anywhere aria-pressed:bg-action aria-pressed:text-primary-foreground">
             {label} <span className="tabular-nums">{count}</span>
           </button>)}
         </div>
@@ -212,7 +212,7 @@ export const GradeBook: React.FC = () => {
                             {sub.attachments?.length} {labels.files}
                           </span>
                         ) : (
-                          <span className="hidden xl:inline text-muted-foreground/60">—</span>
+                          <span className="hidden xl:inline text-muted-foreground/60 dark:text-muted-foreground">—</span>
                         )}
                       </td>
                       <td className="xl:py-3.5 xl:px-4 xl:text-center font-bold text-foreground">

@@ -146,7 +146,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 <PlaceStudentsButton created={[creationResult.user]} onPlaceStudents={onPlaceStudents} onClose={handleClose} />
                 <button
                   onClick={handleClose}
-                  className="px-4 py-2 rounded-xl bg-primary hover:bg-accent-hover text-primary-foreground text-xs font-semibold transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-action hover:bg-action-hover text-primary-foreground text-xs font-semibold transition-colors cursor-pointer"
                 >
                   Done
                 </button>
@@ -284,7 +284,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-primary hover:bg-accent-hover disabled:opacity-50 text-primary-foreground text-xs font-semibold transition-colors shadow-xs cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-action hover:bg-action-hover disabled:opacity-50 text-primary-foreground text-xs font-semibold transition-colors shadow-xs cursor-pointer"
                   >
                     {isSubmitting ? (
                       <>

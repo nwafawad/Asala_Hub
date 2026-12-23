@@ -223,7 +223,7 @@ export const AssignmentStudio: React.FC<AssignmentStudioProps> = ({
                     onClick={() => setActiveLangTab('en')}
                     className={`max-lg:min-h-11 px-1 sm:px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                       activeLangTab === 'en'
-                        ? 'bg-primary text-primary-foreground shadow-xs'
+                        ? 'bg-action text-primary-foreground shadow-xs'
                         : 'bg-card text-muted-foreground hover:text-foreground'
                     }`}
                   >
@@ -233,7 +233,7 @@ export const AssignmentStudio: React.FC<AssignmentStudioProps> = ({
                     onClick={() => setActiveLangTab('ar')}
                     className={`max-lg:min-h-11 px-1 sm:px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                       activeLangTab === 'ar'
-                        ? 'bg-primary text-primary-foreground shadow-xs'
+                        ? 'bg-action text-primary-foreground shadow-xs'
                         : 'bg-card text-muted-foreground hover:text-foreground'
                     }`}
                   >
@@ -392,7 +392,7 @@ export const AssignmentStudio: React.FC<AssignmentStudioProps> = ({
             <div className="flex flex-col gap-6 p-3 sm:p-6 wrap-anywhere rounded-2xl bg-card border border-border shadow-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
                 <div className="flex flex-wrap items-center gap-3">
-                  <span className="px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-600 text-xs font-bold uppercase tracking-wider">
+                  <span className="px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 text-xs font-bold uppercase tracking-wider">
                     Graded Assignment
                   </span>
                   <span className="text-xs text-muted-foreground font-semibold flex items-center gap-1">
@@ -400,7 +400,7 @@ export const AssignmentStudio: React.FC<AssignmentStudioProps> = ({
                     {points} Points
                   </span>
                 </div>
-                <div className="text-xs font-bold text-amber-600 bg-amber-500/10 px-3 py-1.5 rounded-xl flex items-center gap-1.5">
+                <div className="text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-3 py-1.5 rounded-xl flex items-center gap-1.5">
                   <Calendar className="w-3.5 h-3.5" />
                   <span>Due: {dueDate ? new Date(dueDate).toLocaleString() : 'No Deadline'}</span>
                 </div>
@@ -420,7 +420,7 @@ export const AssignmentStudio: React.FC<AssignmentStudioProps> = ({
                 </div>
                 <button
                   disabled
-                  className="max-lg:min-h-11 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold opacity-80"
+                  className="max-lg:min-h-11 px-4 py-2 rounded-xl bg-action text-primary-foreground text-xs font-bold opacity-80"
                 >
                   Submit Assignment (Preview)
                 </button>
@@ -441,7 +441,7 @@ export const AssignmentStudio: React.FC<AssignmentStudioProps> = ({
           <button
             onClick={handleSave}
             disabled={isSaving}
-            className="flex items-center justify-center max-lg:min-h-11 gap-1 sm:gap-2 px-1 sm:px-5 py-1.5 sm:py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-md transition-all cursor-pointer disabled:opacity-50"
+            className="flex items-center justify-center max-lg:min-h-11 gap-1 sm:gap-2 px-1 sm:px-5 py-1.5 sm:py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white dark:text-amber-950 font-bold text-xs shadow-md transition-all cursor-pointer disabled:opacity-50"
           >
             <Save className="w-4 h-4 shrink-0" />
             <span>{isSaving ? 'Saving Assignment...' : 'Save Assignment'}</span>

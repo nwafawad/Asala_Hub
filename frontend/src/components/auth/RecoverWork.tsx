@@ -50,7 +50,7 @@ export function RecoverWork({ recovery, onSuccess, onClose }: Props) {
       className="rounded-xl border border-border bg-background p-3 focus:ring-2 focus:ring-primary"
       value={password} onChange={event => setPassword(event.target.value)} />
     {error && <p role="alert" className="text-destructive">{error}</p>}
-    <button disabled={busy} className="min-h-11 rounded-xl bg-primary text-primary-foreground disabled:opacity-60">
+    <button disabled={busy} className="min-h-11 rounded-xl bg-action text-primary-foreground disabled:opacity-60">
       {t.auth.recoverWork}
     </button>
     {recovery && <button type="button" disabled={busy} onClick={() => submit(true)}

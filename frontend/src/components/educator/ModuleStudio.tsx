@@ -421,7 +421,7 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
             type="button"
             onClick={handleSubmit}
             disabled={isSaving}
-            className="inline-flex items-center justify-center max-lg:min-h-11 gap-2 px-2 sm:px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs disabled:opacity-50"
+            className="inline-flex items-center justify-center max-lg:min-h-11 gap-2 px-2 sm:px-4 py-2 rounded-xl bg-action text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs disabled:opacity-50"
           >
             <Save className="w-4 h-4" />
             <span>{isSaving ? 'Saving...' : 'Save & Publish'}</span>
@@ -569,7 +569,7 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
 
                     <div className="flex flex-col gap-1.5">
                       <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5 text-rose-500" />
+                        <Calendar className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400" />
                         <span>Due Date</span>
                       </label>
                       <input
@@ -642,7 +642,7 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
             {type === 'video' && (
               <div className="p-6 rounded-2xl bg-card border border-border flex flex-col gap-5">
                 <h3 className="text-sm font-bold font-heading flex items-center gap-2">
-                  <Video className="w-4 h-4 text-rose-500" />
+                  <Video className="w-4 h-4 text-rose-500 dark:text-rose-400" />
                   <span>Video Lesson (YouTube Link & Offline Text Fallback)</span>
                 </h3>
 
@@ -818,7 +818,7 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
                   {audioUrl && (
                     <button
                       onClick={toggleAudioPlayback}
-                      className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center max-lg:min-h-11 gap-2 cursor-pointer"
+                      className="px-4 py-2 rounded-xl bg-action text-primary-foreground text-xs font-bold flex items-center justify-center max-lg:min-h-11 gap-2 cursor-pointer"
                     >
                       {isPlayingAudio ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                       <span>{isPlayingAudio ? 'Pause Audio' : 'Play Audio'}</span>
@@ -846,7 +846,7 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
                 )}
                 {videoOfflineText && (
                   <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20">
-                    <h5 className="text-xs font-bold text-amber-600 mb-1">Offline Study Summary</h5>
+                    <h5 className="text-xs font-bold text-amber-600 dark:text-amber-400 mb-1">Offline Study Summary</h5>
                     <p className="text-xs text-muted-foreground whitespace-pre-wrap">{videoOfflineText}</p>
                   </div>
                 )}
@@ -882,7 +882,7 @@ export const ModuleStudio: React.FC<ModuleStudioProps> = ({
             {type === 'assignment' && (
               <div className="p-6 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex flex-col gap-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-amber-600">Assignment Submission</span>
+                  <span className="text-xs font-bold text-amber-600 dark:text-amber-400">Assignment Submission</span>
                   <span className="text-xs font-bold text-foreground">Points: {points}</span>
                 </div>
                 <p className="text-xs text-muted-foreground whitespace-pre-wrap">

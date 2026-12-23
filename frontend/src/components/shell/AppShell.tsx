@@ -85,7 +85,7 @@ export const AppShell: React.FC<AppShellProps> = ({ currentTab, children, onTabC
     <div dir={direction} className="min-h-screen bg-background text-foreground flex antialiased selection:bg-primary/20 selection:text-primary transition-colors relative">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:start-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-primary focus:text-primary-foreground focus:rounded-xl focus:shadow-lg focus:outline-none"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:start-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-action focus:text-primary-foreground focus:rounded-xl focus:shadow-lg focus:outline-none"
       >
         {t.ui.skipToContent}
       </a>
@@ -172,7 +172,7 @@ export const AppShell: React.FC<AppShellProps> = ({ currentTab, children, onTabC
               autoFocus
               onClick={() => syncNow(true)}
               disabled={!isOnline}
-              className="inline-flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+              className="inline-flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-action text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <RefreshCw className="w-4 h-4" />
               <span>{t.ui.storage.syncNow}</span>

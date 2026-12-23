@@ -13,10 +13,13 @@
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-tint: var(--accent-tint);
+  --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
 
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-destructive: var(--destructive);
   --color-muted-foreground: var(--muted-foreground);
   --color-muted: var(--muted);
@@ -48,6 +51,8 @@
   --accent: #1b4d3e;           /* Deep forest green */
   --accent-hover: #12352a;
   --accent-tint: #f0f4f1;
+  --action: var(--accent);     /* Solid button fill, paired with --primary-foreground */
+  --action-hover: var(--accent-hover);
   --danger: #c62828;
 
   --background: var(--bg);
@@ -63,6 +68,7 @@
   --muted: #f4f3ef;
   --muted-foreground: var(--text-muted);
   --destructive: var(--danger);
+  --destructive-foreground: var(--text);
   --border: var(--border-color);
   --input: var(--border-color);
   --ring: var(--accent);
@@ -70,15 +76,26 @@
 }
 
 .dark {
-  --bg: #121211;               /* Warm dark charcoal */
-  --surface: #1c1c1a;
-  --text: #f4f3ef;
-  --text-muted: #9e9a90;
-  --border-color: #2e2d2a;
-  --accent: #2e8b57;           /* Sea green */
-  --accent-hover: #3cb371;
-  --accent-tint: rgba(46, 139, 87, 0.15);
-  --danger: #f44336;
+  /* Cool slate with muted green. Green text needs a lighter shade than a button
+     fill under white text, so --accent and --action differ here. */
+  --bg: #111315;
+  --surface: #1a1d20;
+  --text: #f1f3f4;
+  --text-muted: #a5acb2;
+  --border-color: #33383d;
+  --accent: #9ccbb3;           /* Text, icons, focus rings, progress */
+  --accent-hover: #b5dac7;
+  --accent-tint: rgba(156, 203, 179, 0.15);
+  --action: #2f7058;           /* Solid buttons */
+  --action-hover: #275f4a;
+  --danger: #ff8a80;
+
+  /* Keep Tailwind's emerald status shades in the same green family. */
+  --color-emerald-300: var(--accent);
+  --color-emerald-400: var(--accent);
+  --color-emerald-500: var(--accent);
+  --color-emerald-600: var(--action);
+  --color-emerald-700: var(--action-hover);
 
   --background: var(--bg);
   --foreground: var(--text);
@@ -88,13 +105,14 @@
   --popover-foreground: var(--text);
   --primary: var(--accent);
   --primary-foreground: #ffffff;
-  --secondary: #262624;
+  --secondary: #25292d;
   --secondary-foreground: var(--text);
-  --muted: #262624;
+  --muted: #25292d;
   --muted-foreground: var(--text-muted);
   --destructive: var(--danger);
+  --destructive-foreground: #2a0a08;
   --border: var(--border-color);
-  --input: var(--border-color);
+  --input: #727a82;
   --ring: var(--accent);
 }
 

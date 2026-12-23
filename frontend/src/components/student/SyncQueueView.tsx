@@ -133,7 +133,7 @@ export const SyncQueueView: React.FC = () => {
             {review.quizScore != null && <p>{recovery.quiz} {review.quizScore}%</p>}
             <button type="button" disabled={isActionLoading || !isOnline}
               onClick={() => handleRetryItem(review.log, review)}
-              className="min-h-11 rounded-xl bg-primary text-primary-foreground font-semibold disabled:opacity-50">
+              className="min-h-11 rounded-xl bg-action text-primary-foreground font-semibold disabled:opacity-50">
               {isActionLoading ? recovery.checking : recovery.send}
             </button>
           </div>
@@ -165,7 +165,7 @@ export const SyncQueueView: React.FC = () => {
             onClick={handleManualSync}
             disabled={isActionLoading || syncState === 'syncing' || pendingCount === 0}
             title={pendingCount === 0 ? 'Queue is clean — Nothing to sync' : 'Trigger Sync'}
-            className="inline-flex items-center justify-center min-h-[44px] gap-2 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-xs"
+            className="inline-flex items-center justify-center min-h-[44px] gap-2 px-4 py-2.5 rounded-xl bg-action text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-xs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncState === 'syncing' ? 'animate-spin' : ''}`} />
             <span>{t.syncStatus.syncNow || 'Trigger Sync'}</span>
@@ -347,7 +347,7 @@ export const SyncQueueView: React.FC = () => {
                             {isPendingOrFailed && (
                               <button
                                 onClick={() => handleRetryItem(log)}
-                                className="inline-flex items-center justify-center max-xl:min-h-11 gap-1 px-1 sm:px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
+                                className="inline-flex items-center justify-center max-xl:min-h-11 gap-1 px-1 sm:px-2.5 py-1 rounded-lg bg-action text-primary-foreground text-[11px] font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
                                 disabled={isActionLoading}
                               >
                                 <RefreshCw className="w-3 h-3" />

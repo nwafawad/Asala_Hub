@@ -90,7 +90,7 @@ export const CourseBrowser: React.FC<CourseBrowserProps> = ({ onOpenAssignment }
   const toggleModule = (module: CachedModule) => setCache(module.courseId, !module.isCachedOffline, module.id);
   const refreshButton = (
     <button type="button" onClick={refresh} disabled={!isOnline || refreshingAccess}
-      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60">
+      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-action px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60">
       <RefreshCw aria-hidden className="size-4" />
       {refreshingAccess ? text.checking : text.refresh}
     </button>

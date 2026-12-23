@@ -200,7 +200,7 @@ export function HelpView({ role, cohortsEnabled = false, onNavigate, onStartTour
           <button
             type="button"
             onClick={onStartTour}
-            className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-xs hover:opacity-90 transition-opacity motion-reduce:transition-none cursor-pointer self-start ${FOCUS_RING}`}
+            className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-action px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-xs hover:opacity-90 transition-opacity motion-reduce:transition-none cursor-pointer self-start ${FOCUS_RING}`}
           >
             <Compass aria-hidden="true" className="size-4 shrink-0" />
             <span>{t.tour.start}</span>
@@ -344,7 +344,7 @@ export function HelpView({ role, cohortsEnabled = false, onNavigate, onStartTour
           <button
             type="button"
             onClick={() => handleQueryChange('')}
-            className={`mt-1 inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 transition-opacity motion-reduce:transition-none cursor-pointer ${FOCUS_RING}`}
+            className={`mt-1 inline-flex min-h-11 items-center justify-center rounded-xl bg-action px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 transition-opacity motion-reduce:transition-none cursor-pointer ${FOCUS_RING}`}
           >
             {t.help.clearSearch}
           </button>

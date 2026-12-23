@@ -84,7 +84,7 @@ export const QuizBuilder: React.FC<QuizBuilderProps> = ({
         <button
           type="button"
           onClick={addQuizQuestion}
-          className="inline-flex items-center justify-center max-lg:min-h-11 sm:shrink-0 gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-colors cursor-pointer"
+          className="inline-flex items-center justify-center max-lg:min-h-11 sm:shrink-0 gap-1.5 px-3 py-1.5 rounded-xl bg-action text-primary-foreground text-xs font-bold hover:bg-action/90 transition-colors cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>Add Question</span>
@@ -128,7 +128,7 @@ export const QuizBuilder: React.FC<QuizBuilderProps> = ({
               <button
                 type="button"
                 onClick={() => removeQuizQuestion(q.id)}
-                className="inline-flex items-center justify-center max-lg:size-11 shrink-0 p-1 rounded-lg text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center max-lg:size-11 shrink-0 p-1 rounded-lg text-rose-500 dark:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />
               </button>

@@ -53,7 +53,7 @@ export const MediaVariantPanel: React.FC<MediaVariantPanelProps> = ({
             <button
               type="button"
               onClick={startRecording}
-              className="inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-colors cursor-pointer"
+              className="inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-action text-primary-foreground text-xs font-bold hover:bg-action/90 transition-colors cursor-pointer"
             >
               <Mic className="w-4 h-4" />
               <span>Start Recording</span>

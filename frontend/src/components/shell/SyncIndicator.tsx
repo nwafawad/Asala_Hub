@@ -86,7 +86,7 @@ export const SyncIndicator: React.FC = () => {
                 onClick={handleSyncClick}
                 disabled={!isOnline || syncState === 'syncing' || (!needsLogin && pendingCount === 0)}
                 title={needsLogin ? t.syncStatus.signInHelp : pendingCount === 0 ? t.syncStatus.queueClean : t.syncStatus.triggerSync}
-                className="inline-flex items-center justify-center shrink-0 max-lg:min-h-11 gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                className="inline-flex items-center justify-center shrink-0 max-lg:min-h-11 gap-1.5 px-3 py-1.5 rounded-lg bg-action text-primary-foreground text-xs font-medium hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${syncState === 'syncing' ? 'animate-spin' : ''}`} />
                 {needsLogin ? t.syncStatus.signIn : t.syncStatus.syncNow}

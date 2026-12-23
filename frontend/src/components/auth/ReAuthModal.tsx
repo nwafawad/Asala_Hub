@@ -143,7 +143,7 @@ export const ReAuthModal: React.FC = () => {
                 </button>
               </div>
               {errorMsg && (
-                <p className="text-xs font-semibold text-rose-500 animate-in fade-in-0 mt-0.5 flex items-center gap-1">
+                <p className="text-xs font-semibold text-rose-500 dark:text-rose-400 animate-in fade-in-0 mt-0.5 flex items-center gap-1">
                   <span>{errorMsg}</span>
                 </p>
               )}
@@ -153,7 +153,7 @@ export const ReAuthModal: React.FC = () => {
               <button
                 type="submit"
                 disabled={isSubmitting || !pinOrPass.trim()}
-                className="w-full h-10 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                className="w-full h-10 rounded-xl bg-action text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer shadow-sm"
               >
                 {isSubmitting ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -168,7 +168,7 @@ export const ReAuthModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => logout()}
-                className="w-full h-9 rounded-xl text-muted-foreground hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-medium transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full h-9 rounded-xl text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-medium transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>{t.auth.switchAccount}</span>

@@ -227,7 +227,7 @@ export const UserManagementView: React.FC<{ onPlaceStudents?: PlaceStudents }> =
         <div className="flex flex-wrap items-center gap-2.5 md:shrink-0 self-start md:self-center">
           <button
             onClick={() => setIsCreateModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary hover:bg-accent-hover text-primary-foreground text-xs font-semibold transition-colors cursor-pointer shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-action hover:bg-action-hover text-primary-foreground text-xs font-semibold transition-colors cursor-pointer shadow-xs"
           >
             <UserPlus className="w-4 h-4" />
             <span>Add Account</span>
@@ -264,7 +264,7 @@ export const UserManagementView: React.FC<{ onPlaceStudents?: PlaceStudents }> =
           onClick={() => handleRoleTabChange('student')}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
             activeRoleTab === 'student'
-              ? 'bg-primary text-primary-foreground shadow-sm'
+              ? 'bg-action text-primary-foreground shadow-sm'
               : 'bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground'
           }`}
         >
@@ -276,7 +276,7 @@ export const UserManagementView: React.FC<{ onPlaceStudents?: PlaceStudents }> =
           onClick={() => handleRoleTabChange('educator')}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
             activeRoleTab === 'educator'
-              ? 'bg-primary text-primary-foreground shadow-sm'
+              ? 'bg-action text-primary-foreground shadow-sm'
               : 'bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground'
           }`}
         >

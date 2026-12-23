@@ -44,7 +44,7 @@ export const SecuritySettingsPanel: React.FC<SecuritySettingsPanelProps> = ({
 
           <button
             onClick={onConfigurePin}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer self-start"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-action text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer self-start"
           >
             <Lock className="w-3.5 h-3.5" />
             <span>{hasPinConfigured ? 'Change PIN' : 'Configure PIN'}</span>
